@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgis/postgis:15-3.4
+    container_name: civix-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-civix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-civix}
+      POSTGRES_DB: ${POSTGRES_DB:-civix}
+    ports:
+      - "5432:5432"
+    volumes:
+      - civix-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-civix} -d ${POSTGRES_DB:-civix}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: civix-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-civix}:${POSTGRES_PASSWORD:-civix}@db:5432/${POSTGRES_DB:-civix}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-civix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-civix}
+      POSTGRES_DB: ${POSTGRES_DB:-civix}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+    ports:
+      - "8000:8000"
+
+volumes:
+  civix-pgdata:
