@@ -1,0 +1,131 @@
+"""Application-layer repositories.
+
+Thin, async query functions that translate between the domain models and the
+API-facing schemas. Keeping these here (rather than in route handlers) ensures
+route handlers contain no business or persistence logic, only orchestration.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.application.geometry import geometry_to_point
+from app.application.schemas import (
+    IncidentEventSchema,
+    IncidentSchema,
+    ObservationSchema,
+)
+from app.domain.models import Incident, Observation
+
+
+async def list_incidents(
+    session: AsyncSession,
+    *,
+    status: str | None = None,
+    category: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[IncidentSchema]:
+    """Return a page of incidents, optionally filtered by status/category."""
+    stmt = select(Incident).order_by(Incident.updated_at.desc())
+    if status is not None:
+        stmt = stmt.where(Incident.status == status)
+    if category is not None:
+        stmt = stmt.where(Incident.canonical_category == category)
+    stmt = stmt.limit(limit).offset(offset)
+    result = await session.execute(stmt)
+    incidents = result.scalars().all()
+    return [
+        IncidentSchema(
+            **_incident_kwargs(incident),
+        )
+        for incident in incidents
+    ]
+
+
+async def get_incident(session: AsyncSession, incident_id: str) -> IncidentSchema | None:
+    """Return a single incident (with its event history) or ``None``."""
+    stmt = select(Incident).where(Incident.id == incident_id)
+    result = await session.execute(stmt)
+    incident = result.scalars().first()
+    if incident is None:
+        return None
+    return IncidentSchema(**_incident_kwargs(incident))
+
+
+async def count_incidents(session: AsyncSession) -> int:
+    """Return the total number of incidents."""
+    result = await session.execute(select(func.count()).select_from(Incident))
+    return int(result.scalar_one())
+
+
+async def get_observation(
+    session: AsyncSession, observation_id: str
+) -> ObservationSchema | None:
+    """Return a single observation or ``None``."""
+    stmt = select(Observation).where(Observation.id == observation_id)
+    result = await session.execute(stmt)
+    observation = result.scalars().first()
+    if observation is None:
+        return None
+    return ObservationSchema(
+        id=str(observation.id),
+        source_type=observation.source_type,
+        source_provider_id=observation.source_provider_id,
+        data_type=observation.data_type,
+        event_category=observation.event_category,
+        location=geometry_to_point(observation.location),
+        observed_at=observation.observed_at,
+        received_at=observation.received_at,
+        media_reference=observation.media_reference,
+        description=observation.description,
+        model_confidence=observation.model_confidence,
+        source_confidence=observation.source_confidence,
+        provenance=observation.provenance,
+        freshness_metadata=observation.freshness_metadata,
+        created_at=observation.created_at,
+        incident_id=str(observation.incident_id) if observation.incident_id else None,
+    )
+
+
+def _incident_kwargs(incident: Incident) -> dict[str, Any]:
+    return {
+        "id": str(incident.id),
+        "canonical_category": incident.canonical_category,
+        "location": geometry_to_point(incident.location),
+        "status": incident.status,
+        "severity_score": incident.severity_score,
+        "impact_score": incident.impact_score,
+        "priority_score": incident.priority_score,
+        "confidence": incident.confidence,
+        "first_seen_at": incident.first_seen_at,
+        "last_seen_at": incident.last_seen_at,
+        "resolved_at": incident.resolved_at,
+        "observation_count": incident.observation_count,
+        "assigned_authority": incident.assigned_authority,
+        "created_at": incident.created_at,
+        "updated_at": incident.updated_at,
+        "events": [
+            IncidentEventSchema(
+                id=str(ev.id),
+                event_type=ev.event_type,
+                previous_state=ev.previous_state,
+                new_state=ev.new_state,
+                actor=ev.actor,
+                timestamp=ev.timestamp,
+                metadata=ev.event_metadata,
+            )
+            for ev in incident.events
+        ],
+    }
+
+
+__all__ = [
+    "list_incidents",
+    "get_incident",
+    "count_incidents",
+    "get_observation",
+]
