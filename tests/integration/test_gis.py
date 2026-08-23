@@ -102,8 +102,32 @@ async def test_enrichment_creates_snapshot(db_session) -> None:
     assert snapshot is not None
 
 
+@pytest.mark.asyncio
+async def test_list_critical_facilities_endpoint(api_client, db_session) -> None:
+    from app.domain.gis_models import CriticalFacility
+    from app.infrastructure.database import init_db
+
+    await init_db()
+    facility = CriticalFacility(
+        osm_id="node/api-facility",
+        name="API Test Fire Station",
+        facility_type="fire",
+        geometry=_point(),
+        osm_metadata={"operator": "test"},
+    )
+    db_session.add(facility)
+    await db_session.commit()
+
+    response = await api_client.get("/api/v1/gis/facilities?facility_type=fire")
+    assert response.status_code == 200
+    body = response.json()
+    assert any(item["id"] == str(facility.id) for item in body)
+    assert any(item["location"]["latitude"] == 27.70 for item in body)
+
+
 __all__ = [
     "test_spatial_road_query",
     "test_spatial_facility_queries",
     "test_enrichment_creates_snapshot",
+    "test_list_critical_facilities_endpoint",
 ]

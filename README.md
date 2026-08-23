@@ -43,6 +43,10 @@ Or with Docker:
 docker compose up --build
 ```
 
+## Frontend
+
+The production-oriented Next.js command-center interface lives in [`frontend/`](frontend/README.md). It runs in a typed Kathmandu demo mode by default and can switch to the existing FastAPI incident endpoints through environment configuration.
+
 ## Tests & quality
 
 ```bash

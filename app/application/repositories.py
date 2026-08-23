@@ -71,6 +71,28 @@ async def get_observation(
     observation = result.scalars().first()
     if observation is None:
         return None
+    return _observation_schema(observation)
+
+
+async def list_observations(
+    session: AsyncSession,
+    *,
+    source_type: str | None = None,
+    category: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[ObservationSchema]:
+    """Return recent observations with optional canonical filters."""
+    stmt = select(Observation).order_by(Observation.created_at.desc())
+    if source_type is not None:
+        stmt = stmt.where(Observation.source_type == source_type)
+    if category is not None:
+        stmt = stmt.where(Observation.event_category == category)
+    result = await session.execute(stmt.limit(limit).offset(offset))
+    return [_observation_schema(observation) for observation in result.scalars().all()]
+
+
+def _observation_schema(observation: Observation) -> ObservationSchema:
     return ObservationSchema(
         id=str(observation.id),
         source_type=observation.source_type,
@@ -128,4 +150,5 @@ __all__ = [
     "get_incident",
     "count_incidents",
     "get_observation",
+    "list_observations",
 ]

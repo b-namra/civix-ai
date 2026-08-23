@@ -117,3 +117,24 @@ async def test_get_observation_not_found(api_client: object) -> None:  # type: i
     client = api_client  # type: ignore[assignment]
     response = await client.get("/api/v1/observations/00000000-0000-0000-0000-000000000000")
     assert response.status_code == 404
+
+
+async def test_list_observations(
+    api_client: object, db_session: object  # type: ignore[valid-type]
+) -> None:
+    client = api_client  # type: ignore[assignment]
+    session = db_session  # type: ignore[assignment]
+    observation = Observation(
+        source_type=ObservationSourceType.CAMERA,
+        data_type=ObservationDataType.IMAGE,
+        event_category=IncidentCategory.ROAD_OBSTRUCTION,
+        location=_point(),
+        description="Camera signal",
+    )
+    session.add(observation)
+    await session.commit()
+
+    response = await client.get("/api/v1/observations?source_type=CAMERA")
+    assert response.status_code == 200
+    body = response.json()
+    assert any(item["id"] == str(observation.id) for item in body)

@@ -88,6 +88,21 @@ class IncidentSchema(BaseModel):
     events: list[IncidentEventSchema] = Field(default_factory=list)
 
 
+class CriticalFacilitySchema(BaseModel):
+    """Read representation of a persisted PostGIS critical facility."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    osm_id: str
+    name: str | None = None
+    facility_type: str
+    location: GeoPointModel | None = None
+    metadata: dict[str, Any] | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
 class HealthSchema(BaseModel):
     """Service health response."""
 
@@ -101,5 +116,6 @@ __all__ = [
     "ObservationSchema",
     "IncidentEventSchema",
     "IncidentSchema",
+    "CriticalFacilitySchema",
     "HealthSchema",
 ]

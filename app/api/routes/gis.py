@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.criticality import extract_context_features
+from app.application.gis_repositories import list_critical_facilities
+from app.application.schemas import CriticalFacilitySchema
 from app.domain.gis_models import GISContextSnapshot
 from app.infrastructure.database import get_db
 from app.services.context_enrichment import enrich_incident_context
@@ -17,6 +19,23 @@ from app.services.context_enrichment import enrich_incident_context
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["gis"])
+
+
+@router.get("/gis/facilities", response_model=list[CriticalFacilitySchema])
+async def get_critical_facilities(
+    session: AsyncSession = Depends(get_db),
+    facility_type: str | None = Query(default=None, description="Filter by facility type"),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[CriticalFacilitySchema]:
+    """Return a page of persisted critical facilities."""
+    facilities = await list_critical_facilities(
+        session,
+        facility_type=facility_type,
+        limit=limit,
+        offset=offset,
+    )
+    return facilities
 
 
 @router.get("/gis/context")

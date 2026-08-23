@@ -1,0 +1,55 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root {
+  --bg: #070a0d;
+  --panel: #0d1217;
+  --panel-raised: #111820;
+  --line: #202a33;
+  --line-strong: #2b3945;
+  --text: #e8edf1;
+  --muted: #8896a3;
+  --cyan: #39c8d7;
+  --amber: #e5aa48;
+  --red: #ef6262;
+  --green: #55c89a;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #33404b; border-radius: 99px; }
+
+.panel { background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--line); }
+.panel-header { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.eyebrow { color: #7f909e; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.maplibregl-map { font-family: inherit; background: #071016; }
+.maplibregl-ctrl-group { background: #10171d !important; border: 1px solid #293641; box-shadow: 0 8px 24px #0008 !important; }
+.maplibregl-ctrl-group button { border-color: #293641 !important; filter: invert(.85); }
+.maplibregl-popup-content { background: #10171d; color: var(--text); border: 1px solid #2a3945; border-radius: 4px; padding: 0; box-shadow: 0 12px 36px #000c; }
+.maplibregl-popup-tip { border-top-color: #10171d !important; }
+
+@keyframes pulse-ring { 0% { transform: scale(.85); opacity: .8 } 70%,100% { transform: scale(1.65); opacity: 0 } }
+@keyframes sweep { from { transform: translateX(-100%) } to { transform: translateX(350%) } }
+.live-pulse::before { content: ""; position: absolute; inset: -4px; border: 1px solid currentColor; border-radius: 999px; animation: pulse-ring 2s infinite; }
+.skeleton { position: relative; overflow: hidden; background: #15202a; }
+.skeleton::after { content: ""; position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, #ffffff0d, transparent); animation: sweep 1.5s infinite; }
+
+@media (max-width: 900px) {
+  body { overflow: auto; }
+}
