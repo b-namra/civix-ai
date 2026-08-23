@@ -62,9 +62,7 @@ async def count_incidents(session: AsyncSession) -> int:
     return int(result.scalar_one())
 
 
-async def get_observation(
-    session: AsyncSession, observation_id: str
-) -> ObservationSchema | None:
+async def get_observation(session: AsyncSession, observation_id: str) -> ObservationSchema | None:
     """Return a single observation or ``None``."""
     stmt = select(Observation).where(Observation.id == observation_id)
     result = await session.execute(stmt)

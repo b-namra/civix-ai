@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, BarChart3, Bell, Building2, ChevronDown, CloudRain, Database, Droplets, Gauge, LayoutDashboard, Map, Menu, RadioTower, Search, Settings, ShieldAlert, TrafficCone, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Bell, Building2, ChevronDown, CloudRain, Database, Droplets, Gauge, LayoutDashboard, Map, Menu, Navigation, RadioTower, Search, Settings, ShieldAlert, TrafficCone, X } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { FreshnessBadge } from "@/components/ui/badges";
 
 const primary = [
-  ["Command Center", "/", LayoutDashboard], ["Live Map", "/map", Map], ["Incidents", "/incidents", AlertTriangle], ["Observations", "/observations", RadioTower], ["Infrastructure", "/infrastructure", Building2], ["Weather", "/weather", CloudRain], ["Hydrology", "/hydrology", Droplets], ["Hazards", "/hazards", ShieldAlert], ["Traffic", "/traffic", TrafficCone], ["Analytics", "/analytics", BarChart3],
+  ["Command Center", "/", LayoutDashboard], ["Live Map", "/map", Map], ["Safe Route", "/route", Navigation], ["Incidents", "/incidents", AlertTriangle], ["Observations", "/observations", RadioTower], ["Infrastructure", "/infrastructure", Building2], ["Weather", "/weather", CloudRain], ["Hydrology", "/hydrology", Droplets], ["Hazards", "/hazards", ShieldAlert], ["Traffic", "/traffic", TrafficCone], ["Analytics", "/analytics", BarChart3],
 ] as const;
 const secondary = [["Data Sources", "/data-sources", Database], ["System Health", "/system-health", Activity], ["Settings", "/settings", Settings]] as const;
 

@@ -30,9 +30,7 @@ async def test_gateway_calls_provider_async() -> None:
     mock_ingestion = MagicMock(spec=SnapshotIngestionService)
     mock_ingestion.get_latest_weather_snapshot.return_value = None
 
-    gateway = DataGateway(
-        weather_provider=mock_provider, ingestion=mock_ingestion
-    )
+    gateway = DataGateway(weather_provider=mock_provider, ingestion=mock_ingestion)
     result = await gateway.get_current_weather(GeoPoint(27.7, 85.3))
 
     mock_provider.get_current_conditions.assert_called_once_with(27.7, 85.3)
@@ -48,9 +46,7 @@ async def test_gateway_provider_failure() -> None:
     mock_ingestion = MagicMock(spec=SnapshotIngestionService)
     mock_ingestion.get_latest_weather_snapshot.return_value = None
 
-    gateway = DataGateway(
-        weather_provider=mock_provider, ingestion=mock_ingestion
-    )
+    gateway = DataGateway(weather_provider=mock_provider, ingestion=mock_ingestion)
     result = await gateway.get_current_weather(GeoPoint(27.7, 85.3))
 
     assert result is None
@@ -72,9 +68,7 @@ async def test_gateway_returns_normalized_data() -> None:
     mock_ingestion = MagicMock(spec=SnapshotIngestionService)
     mock_ingestion.get_latest_hazard_observations.return_value = []
 
-    gateway = DataGateway(
-        hazard_provider=mock_provider, ingestion=mock_ingestion
-    )
+    gateway = DataGateway(hazard_provider=mock_provider, ingestion=mock_ingestion)
     result = await gateway.get_active_hazards(GeoPoint(27.7, 85.3))
 
     assert len(result) == 1
@@ -96,9 +90,7 @@ async def test_gateway_returns_stale_data_on_provider_failure() -> None:
     mock_ingestion = MagicMock(spec=SnapshotIngestionService)
     mock_ingestion.get_latest_weather_snapshot.return_value = stale_snapshot
 
-    gateway = DataGateway(
-        weather_provider=mock_provider, ingestion=mock_ingestion
-    )
+    gateway = DataGateway(weather_provider=mock_provider, ingestion=mock_ingestion)
     result = await gateway.get_current_weather(GeoPoint(27.7, 85.3))
 
     assert result is not None

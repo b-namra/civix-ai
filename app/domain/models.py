@@ -34,10 +34,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.base import Base
 from app.domain.enums import (
+    EvidenceStatus,
     IncidentCategory,
     IncidentStatus,
     ObservationDataType,
     ObservationSourceType,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
 )
 
 SRID_WGS84 = 4326
@@ -86,9 +90,7 @@ class Observation(Base):
         "Incident", back_populates="observations", foreign_keys=[incident_id]
     )
 
-    __table_args__ = (
-        Index("ix_observations_location", "location", postgresql_using="gist"),
-    )
+    __table_args__ = (Index("ix_observations_location", "location", postgresql_using="gist"),)
 
 
 class Incident(Base):
@@ -140,9 +142,7 @@ class Incident(Base):
         order_by="IncidentEvent.timestamp",
     )
 
-    __table_args__ = (
-        Index("ix_incidents_location", "location", postgresql_using="gist"),
-    )
+    __table_args__ = (Index("ix_incidents_location", "location", postgresql_using="gist"),)
 
 
 class IncidentEvent(Base):
@@ -200,9 +200,7 @@ class UrbanState(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        Index("ix_urban_states_location", "location", postgresql_using="gist"),
-    )
+    __table_args__ = (Index("ix_urban_states_location", "location", postgresql_using="gist"),)
 
 
 class WeatherSnapshot(Base):
@@ -229,9 +227,7 @@ class WeatherSnapshot(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        Index("ix_weather_snapshots_location", "location", postgresql_using="gist"),
-    )
+    __table_args__ = (Index("ix_weather_snapshots_location", "location", postgresql_using="gist"),)
 
 
 class HydrologySnapshot(Base):
@@ -292,6 +288,128 @@ class HazardObservation(Base):
     )
 
 
+class RoutingNode(Base):
+    """A routable topology node imported from an attributed road dataset."""
+
+    __tablename__ = "routing_nodes"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    external_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    location: Mapped[object] = mapped_column(Geometry("POINT", srid=SRID_WGS84), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="OpenStreetMap")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    import_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_tags: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    __table_args__ = (Index("ix_routing_nodes_location", "location", postgresql_using="gist"),)
+
+
+class RoutingEdge(Base):
+    """A directed routing edge with travel-cost and OSM provenance attributes."""
+
+    __tablename__ = "routing_edges"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    external_id: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    physical_segment_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    from_node_id: Mapped[str] = mapped_column(
+        ForeignKey("routing_nodes.external_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    to_node_id: Mapped[str] = mapped_column(
+        ForeignKey("routing_nodes.external_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    highway_class: Mapped[str] = mapped_column(String(64), nullable=False)
+    length_m: Mapped[float] = mapped_column(Float, nullable=False)
+    speed_kph: Mapped[float] = mapped_column(Float, nullable=False)
+    speed_source: Mapped[str] = mapped_column(String(128), nullable=False)
+    one_way: Mapped[bool] = mapped_column(nullable=False, default=False)
+    bridge: Mapped[bool] = mapped_column(nullable=False, default=False)
+    geometry: Mapped[object] = mapped_column(
+        Geometry("LINESTRING", srid=SRID_WGS84), nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="OpenStreetMap")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    import_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_tags: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    __table_args__ = (Index("ix_routing_edges_geometry", "geometry", postgresql_using="gist"),)
+
+
+class RoadConditionEvidence(Base):
+    """Time-bounded evidence that may influence road risk and closures."""
+
+    __tablename__ = "road_condition_evidence"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    source_type: Mapped[RoadEvidenceSource] = mapped_column(nullable=False, index=True)
+    road_segment_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    location: Mapped[object | None] = mapped_column(
+        Geometry("POINT", srid=SRID_WGS84), nullable=True
+    )
+    condition: Mapped[RoadCondition] = mapped_column(nullable=False, index=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verification_status: Mapped[EvidenceStatus] = mapped_column(
+        nullable=False, default=EvidenceStatus.PENDING, index=True
+    )
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    media_reference: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_road_evidence_location", "location", postgresql_using="gist"),)
+
+
+class RoadRiskState(Base):
+    """Persisted derived risk state for a physical road segment and time frame."""
+
+    __tablename__ = "road_risk_states"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    road_segment_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    frame: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(32), nullable=False)
+    contributing_factors: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RouteRequest(Base):
+    """Auditable persisted route calculation result."""
+
+    __tablename__ = "route_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    mode: Mapped[RoutingMode] = mapped_column(nullable=False, index=True)
+    origin: Mapped[object] = mapped_column(Geometry("POINT", srid=SRID_WGS84), nullable=False)
+    destination: Mapped[object] = mapped_column(Geometry("POINT", srid=SRID_WGS84), nullable=False)
+    route_geometry: Mapped[object | None] = mapped_column(
+        Geometry("LINESTRING", srid=SRID_WGS84), nullable=True
+    )
+    distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    result_metadata: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSONB, nullable=True)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    data_freshness: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    __table_args__ = (
+        Index("ix_route_requests_origin", "origin", postgresql_using="gist"),
+        Index("ix_route_requests_destination", "destination", postgresql_using="gist"),
+        Index("ix_route_requests_geometry", "route_geometry", postgresql_using="gist"),
+    )
+
+
 __all__ = [
     "Base",
     "Observation",
@@ -301,5 +419,10 @@ __all__ = [
     "WeatherSnapshot",
     "HydrologySnapshot",
     "HazardObservation",
+    "RoutingNode",
+    "RoutingEdge",
+    "RoadConditionEvidence",
+    "RoadRiskState",
+    "RouteRequest",
     "SRID_WGS84",
 ]

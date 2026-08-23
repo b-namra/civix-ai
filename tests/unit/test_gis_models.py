@@ -13,6 +13,7 @@ from app.domain.gis_models import (
     GISContextSnapshot,
     PointOfInterest,
     RoadSegment,
+    Waterway,
 )
 
 
@@ -122,10 +123,7 @@ def test_gis_context_snapshot_with_values() -> None:
 
 
 def test_road_segment_has_gist_index_on_geometry() -> None:
-    assert any(
-        idx.name == "ix_road_segments_geometry"
-        for idx in RoadSegment.__table__.indexes
-    )
+    assert any(idx.name == "ix_road_segments_geometry" for idx in RoadSegment.__table__.indexes)
 
 
 def test_administrative_boundary_has_gist_index_on_geometry() -> None:
@@ -137,16 +135,26 @@ def test_administrative_boundary_has_gist_index_on_geometry() -> None:
 
 def test_critical_facility_has_gist_index_on_geometry() -> None:
     assert any(
-        idx.name == "ix_critical_facilities_geometry"
-        for idx in CriticalFacility.__table__.indexes
+        idx.name == "ix_critical_facilities_geometry" for idx in CriticalFacility.__table__.indexes
     )
 
 
 def test_point_of_interest_has_gist_index_on_geometry() -> None:
     assert any(
-        idx.name == "ix_points_of_interest_geometry"
-        for idx in PointOfInterest.__table__.indexes
+        idx.name == "ix_points_of_interest_geometry" for idx in PointOfInterest.__table__.indexes
     )
+
+
+def test_waterway_has_gist_index_and_source_identity() -> None:
+    waterway = Waterway(
+        osm_id="way/42",
+        name="Demo stream",
+        waterway_type="stream",
+        geometry=_linestring(),
+        osm_metadata={"source": "OpenStreetMap"},
+    )
+    assert waterway.osm_id == "way/42"
+    assert any(idx.name == "ix_waterways_geometry" for idx in Waterway.__table__.indexes)
 
 
 __all__ = [
@@ -160,4 +168,5 @@ __all__ = [
     "test_administrative_boundary_has_gist_index_on_geometry",
     "test_critical_facility_has_gist_index_on_geometry",
     "test_point_of_interest_has_gist_index_on_geometry",
+    "test_waterway_has_gist_index_and_source_identity",
 ]

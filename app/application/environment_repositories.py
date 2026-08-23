@@ -12,11 +12,7 @@ async def get_latest_weather_snapshot(
     session: AsyncSession,
 ) -> WeatherSnapshot | None:
     """Return the most recent weather snapshot, or None."""
-    stmt = (
-        select(WeatherSnapshot)
-        .order_by(desc(WeatherSnapshot.fetched_at))
-        .limit(1)
-    )
+    stmt = select(WeatherSnapshot).order_by(desc(WeatherSnapshot.fetched_at)).limit(1)
     result = await session.execute(stmt)
     return result.scalars().first()
 
@@ -39,11 +35,7 @@ async def get_latest_hazard_observations(
     session: AsyncSession, limit: int = 50
 ) -> list[HazardObservation]:
     """Return the most recent hazard observations."""
-    stmt = (
-        select(HazardObservation)
-        .order_by(desc(HazardObservation.fetched_at))
-        .limit(limit)
-    )
+    stmt = select(HazardObservation).order_by(desc(HazardObservation.fetched_at)).limit(limit)
     result = await session.execute(stmt)
     return list(result.scalars().all())
 

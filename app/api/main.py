@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import environment, gis, health, incidents, observations
+from app.api.routes import environment, gis, health, incidents, observations, routing
 from app.infrastructure.config import settings
 
 DESCRIPTION = (
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
+    app.include_router(routing.router, prefix=settings.api_v1_prefix)
 
     return app
 

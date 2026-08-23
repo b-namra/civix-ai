@@ -53,9 +53,7 @@ class RoadSegment(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        Index("ix_road_segments_geometry", "geometry", postgresql_using="gist"),
-    )
+    __table_args__ = (Index("ix_road_segments_geometry", "geometry", postgresql_using="gist"),)
 
 
 class AdministrativeBoundary(Base):
@@ -132,9 +130,30 @@ class PointOfInterest(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        Index("ix_points_of_interest_geometry", "geometry", postgresql_using="gist"),
+    __table_args__ = (Index("ix_points_of_interest_geometry", "geometry", postgresql_using="gist"),)
+
+
+class Waterway(Base):
+    """An OSM river, stream, canal or drain used as geographic context."""
+
+    __tablename__ = "waterways"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    osm_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    waterway_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    geometry: Mapped[object | None] = mapped_column(
+        Geometry("GEOMETRY", srid=SRID_WGS84), nullable=True
     )
+    osm_metadata: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_waterways_geometry", "geometry", postgresql_using="gist"),)
 
 
 class GISContextSnapshot(Base):
@@ -169,6 +188,7 @@ __all__ = [
     "AdministrativeBoundary",
     "CriticalFacility",
     "PointOfInterest",
+    "Waterway",
     "GISContextSnapshot",
     "SRID_WGS84",
 ]

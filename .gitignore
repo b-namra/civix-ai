@@ -18,6 +18,9 @@ frontend/out/
 frontend/.env.local
 frontend/*.tsbuildinfo
 
+# Reproducible generated geospatial artifacts
+data/generated/
+
 # Editors and operating systems
 .DS_Store
 Thumbs.db

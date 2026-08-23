@@ -19,6 +19,12 @@ EXPECTED_TABLES = {
     "weather_snapshots",
     "hydrology_snapshots",
     "hazard_observations",
+    "routing_nodes",
+    "routing_edges",
+    "waterways",
+    "road_condition_evidence",
+    "road_risk_states",
+    "route_requests",
 }
 
 
@@ -26,10 +32,7 @@ async def test_all_phase0a_tables_exist(db_engine: object) -> None:  # type: ign
     engine = db_engine  # type: ignore[assignment]
     async with engine.connect() as conn:
         result = await conn.execute(
-            text(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema = 'public'"
-            )
+            text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
         )
         tables = {row[0] for row in result.fetchall()}
 
@@ -41,10 +44,7 @@ async def test_geometry_columns_use_postgis(db_engine: object) -> None:  # type:
     engine = db_engine  # type: ignore[assignment]
     async with engine.connect() as conn:
         result = await conn.execute(
-            text(
-                "SELECT f_geometry_column FROM geometry_columns "
-                "WHERE f_table_name = 'incidents'"
-            )
+            text("SELECT f_geometry_column FROM geometry_columns WHERE f_table_name = 'incidents'")
         )
         columns = {row[0] for row in result.fetchall()}
     assert "location" in columns
@@ -56,4 +56,4 @@ async def test_alembic_version_is_recorded(db_engine: object) -> None:  # type: 
         result = await conn.execute(text("SELECT version_num FROM alembic_version"))
         version = result.scalar_one_or_none()
     assert version is not None
-    assert version.startswith("0001_")
+    assert version == "0003_phase2_flood_routing"

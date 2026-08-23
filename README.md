@@ -1,6 +1,6 @@
 # Civix AI
 
-Urban civic intelligence platform — Phase 0A foundation.
+Urban civic intelligence platform with a Phase 2 flood-aware routing prototype.
 
 Civix AI ingests heterogeneous observations about the urban environment,
 correlates them into canonical incidents, derives an UrbanState view of critical
@@ -46,6 +46,10 @@ docker compose up --build
 ## Frontend
 
 The production-oriented Next.js command-center interface lives in [`frontend/`](frontend/README.md). It runs in a typed Kathmandu demo mode by default and can switch to the existing FastAPI incident endpoints through environment configuration.
+
+The `/route` workspace compares fastest and safest paths, visualizes nowcast frames and road risk, demonstrates impact-aware rerouting, accepts pending road-condition evidence, and simulates navigation along calculated geometry. Bundled routing and flood values are visibly labelled simulated/modelled.
+
+See [`docs/routing-architecture.md`](docs/routing-architecture.md), [`docs/flood-risk-model.md`](docs/flood-risk-model.md), and [`docs/kathmandu-data-pipeline.md`](docs/kathmandu-data-pipeline.md).
 
 ## Tests & quality
 

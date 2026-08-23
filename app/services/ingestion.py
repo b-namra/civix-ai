@@ -166,17 +166,11 @@ class SnapshotIngestionService:
     async def get_latest_weather_snapshot(
         self,
     ) -> WeatherSnapshot | None:
-        stmt = (
-            select(WeatherSnapshot)
-            .order_by(desc(WeatherSnapshot.fetched_at))
-            .limit(1)
-        )
+        stmt = select(WeatherSnapshot).order_by(desc(WeatherSnapshot.fetched_at)).limit(1)
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
-    async def get_latest_hydrology_snapshot(
-        self, station_id: str
-    ) -> HydrologySnapshot | None:
+    async def get_latest_hydrology_snapshot(self, station_id: str) -> HydrologySnapshot | None:
         stmt = (
             select(HydrologySnapshot)
             .where(HydrologySnapshot.station_id == station_id)
@@ -186,14 +180,8 @@ class SnapshotIngestionService:
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
-    async def get_latest_hazard_observations(
-        self, limit: int = 50
-    ) -> list[HazardObservation]:
-        stmt = (
-            select(HazardObservation)
-            .order_by(desc(HazardObservation.fetched_at))
-            .limit(limit)
-        )
+    async def get_latest_hazard_observations(self, limit: int = 50) -> list[HazardObservation]:
+        stmt = select(HazardObservation).order_by(desc(HazardObservation.fetched_at)).limit(limit)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 

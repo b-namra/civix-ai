@@ -37,9 +37,7 @@ class BipadProvider(HazardProvider):
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 response = await client.get(f"{self._base_url}/disasters")
                 if response.status_code in (200, 404, 501):
-                    return ProviderHealth(
-                        ok=True, provider=self.name, detail="operational"
-                    )
+                    return ProviderHealth(ok=True, provider=self.name, detail="operational")
                 return ProviderHealth(
                     ok=False,
                     provider=self.name,
@@ -73,17 +71,13 @@ class BipadProvider(HazardProvider):
 
         return hazards
 
-    async def _request(
-        self, url: str, params: dict[str, Any]
-    ) -> Any:
+    async def _request(self, url: str, params: dict[str, Any]) -> Any:
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
             return response.json()
 
-    def _normalize_hazard(
-        self, item: dict[str, Any], area: GeoPoint
-    ) -> dict[str, Any]:
+    def _normalize_hazard(self, item: dict[str, Any], area: GeoPoint) -> dict[str, Any]:
         hazard_type = self._extract_hazard_type(item)
         severity = self._extract_severity(item)
         description = item.get("description") or item.get("title") or ""

@@ -137,9 +137,7 @@ class DataGateway:
         if self._ingestion is not None:
             snapshot = await self._ingestion.get_latest_hydrology_snapshot(station_id)
             if snapshot is not None:
-                freshness = self._ingestion.evaluate_freshness(
-                    snapshot.fetched_at, "hydrology"
-                )
+                freshness = self._ingestion.evaluate_freshness(snapshot.fetched_at, "hydrology")
                 if freshness == FRESH:
                     return self._hydrology_snapshot_to_dict(snapshot)
 
@@ -181,9 +179,7 @@ class DataGateway:
             "forecast_horizon_hours": snapshot.forecast_horizon_hours,
         }
 
-    def _hydrology_snapshot_to_dict(
-        self, snapshot: HydrologySnapshot
-    ) -> dict[str, Any]:
+    def _hydrology_snapshot_to_dict(self, snapshot: HydrologySnapshot) -> dict[str, Any]:
         return {
             "provider": snapshot.provider,
             "upstream_source": snapshot.upstream_source,
@@ -198,9 +194,7 @@ class DataGateway:
             "confidence": snapshot.confidence,
         }
 
-    def _hazard_observation_to_dict(
-        self, observation: HazardObservation
-    ) -> dict[str, Any]:
+    def _hazard_observation_to_dict(self, observation: HazardObservation) -> dict[str, Any]:
         return {
             "provider": observation.provider,
             "upstream_source": observation.upstream_source,

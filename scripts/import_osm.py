@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 from geoalchemy2.shape import from_shape
-from shapely.geometry import LineString, MultiPolygon, Point
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -32,6 +32,20 @@ logger = logging.getLogger(__name__)
 
 OVERPASS_BBOX = "85.25,27.65,85.40,27.75"
 OVERPASS_URL = "https://overpass-api.de/api/map"
+
+CRITICAL_FACILITY_TAGS = {
+    ("amenity", "hospital"): "hospital",
+    ("amenity", "clinic"): "clinic",
+    ("amenity", "police"): "police",
+    ("amenity", "fire_station"): "fire_station",
+    ("amenity", "school"): "school",
+}
+POI_TAGS = {
+    ("amenity", "marketplace"): "marketplace",
+    ("amenity", "bus_station"): "transport",
+    ("tourism", "attraction"): "tourism",
+    ("shop", "supermarket"): "retail",
+}
 
 
 def _download_overpass_bbox(bbox: str) -> bytes:
@@ -182,7 +196,11 @@ def _extract_admin_boundaries(
                         if not poly.is_valid:
                             poly = poly.buffer(0)
                         polygons.append(poly)
-                geom = MultiPolygon([polygons[0]]) if len(polygons) == 1 else MultiPolygon(polygons[:1])
+                geom = (
+                    MultiPolygon([polygons[0]])
+                    if len(polygons) == 1
+                    else MultiPolygon(polygons[:1])
+                )
         except Exception as exc:
             logger.warning("Failed to build polygon for relation %s: %s", rel_id, exc)
             continue

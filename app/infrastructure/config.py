@@ -49,6 +49,53 @@ class Settings(BaseSettings):
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
 
+    #: Phase 2 routing prototype parameters. These are operational defaults,
+    #: not scientifically calibrated safety coefficients.
+    routing_demo_mode: bool = True
+    routing_max_snap_distance_m: float = 1_500.0
+    routing_safety_buffer_m: float = 20.0
+    routing_max_hazard_retries: int = 6
+    routing_default_evidence_ttl_minutes: int = 120
+    routing_trusted_closure_confidence: float = 0.9
+    routing_bounds: dict[str, float] = Field(
+        default_factory=lambda: {
+            "west": 85.26,
+            "south": 27.65,
+            "east": 85.40,
+            "north": 27.75,
+        }
+    )
+    routing_condition_multipliers: dict[str, float] = Field(
+        default_factory=lambda: {
+            "PASSABLE": 0.92,
+            "SHALLOW": 2.5,
+            "DIFFICULT": 6.0,
+            "DANGEROUS": 15.0,
+            "IMPASSABLE": 1_000_000.0,
+        }
+    )
+    routing_default_speeds_kph: dict[str, float] = Field(
+        default_factory=lambda: {
+            "motorway": 60.0,
+            "trunk": 50.0,
+            "primary": 40.0,
+            "secondary": 35.0,
+            "tertiary": 30.0,
+            "residential": 22.0,
+            "service": 15.0,
+            "unclassified": 20.0,
+        }
+    )
+    flood_grid_cell_m: float = 400.0
+    flood_risk_weights: dict[str, float] = Field(
+        default_factory=lambda: {
+            "rainfall": 0.50,
+            "station_signal": 0.20,
+            "river_proximity": 0.18,
+            "static_susceptibility": 0.12,
+        }
+    )
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def effective_database_url(self) -> str:

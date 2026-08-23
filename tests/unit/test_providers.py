@@ -139,17 +139,13 @@ async def test_concrete_hydrology_provider_implements_contract() -> None:
         "station_id": "s1",
         "level_m": 1.2,
     }
-    assert await provider.get_recent_levels("s1") == [
-        {"station_id": "s1", "level_m": 1.2}
-    ]
+    assert await provider.get_recent_levels("s1") == [{"station_id": "s1", "level_m": 1.2}]
     assert (await provider.health()).ok is True
 
 
 async def test_concrete_hazard_provider_implements_contract() -> None:
     provider = DummyHazardProvider()
-    hazards = await provider.get_active_hazards(
-        GeoPoint(latitude=27.7, longitude=85.3)
-    )
+    hazards = await provider.get_active_hazards(GeoPoint(latitude=27.7, longitude=85.3))
     assert hazards == [{"type": "flood", "lat": 27.7, "lon": 85.3}]
 
 
@@ -160,9 +156,7 @@ async def test_concrete_map_context_provider_implements_contract() -> None:
         "lat": 27.7,
         "lon": 85.3,
     }
-    facilities = await provider.get_nearby_critical_facilities(
-        27.7, 85.3, 100.0
-    )
+    facilities = await provider.get_nearby_critical_facilities(27.7, 85.3, 100.0)
     assert facilities == [{"name": "hospital", "distance_m": 50.0}]
 
 

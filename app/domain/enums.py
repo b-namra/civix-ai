@@ -129,3 +129,42 @@ class ConfidenceLevel(IntEnum):
     LOW = 1
     MEDIUM = 2
     HIGH = 3
+
+
+class RoutingMode(StrEnum):
+    """Supported route optimization policies."""
+
+    FASTEST = "FASTEST"
+    SAFEST = "SAFEST"
+
+
+class RoadCondition(StrEnum):
+    """Operational road passability classification."""
+
+    PASSABLE = "PASSABLE"
+    SHALLOW = "SHALLOW"
+    DIFFICULT = "DIFFICULT"
+    DANGEROUS = "DANGEROUS"
+    IMPASSABLE = "IMPASSABLE"
+
+
+class EvidenceStatus(StrEnum):
+    """Server-controlled road evidence lifecycle."""
+
+    PENDING = "PENDING"
+    VERIFIED = "VERIFIED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+
+
+class RoadEvidenceSource(StrEnum):
+    """Controlled source classes for road-condition evidence."""
+
+    CITIZEN_REPORT = "CITIZEN_REPORT"
+    MUNICIPALITY_REPORT = "MUNICIPALITY_REPORT"
+    SENSOR_OBSERVATION = "SENSOR_OBSERVATION"
+    CAMERA_OBSERVATION = "CAMERA_OBSERVATION"
+    HAZARD_MODEL = "HAZARD_MODEL"
+    FLOOD_MODEL = "FLOOD_MODEL"
+    EMERGENCY_SERVICE_REPORT = "EMERGENCY_SERVICE_REPORT"
+    SIMULATED = "SIMULATED"

@@ -22,9 +22,7 @@ PILOT_AREA_CENTER: dict[str, float] = {
 
 OSM_GEOFABRIK_URL: str = "https://download.geofabrik.de/asia/nepal-latest.osm.pbf"
 
-OSM_OVERPASS_BBOX_URL: str = (
-    "https://overpass-api.de/api/map?bbox=85.25,27.65,85.40,27.75"
-)
+OSM_OVERPASS_BBOX_URL: str = "https://overpass-api.de/api/map?bbox=85.25,27.65,85.40,27.75"
 
 ROAD_CLASSES: list[str] = [
     "motorway",

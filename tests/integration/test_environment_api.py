@@ -26,7 +26,8 @@ def _point(lon: float = 85.324, lat: float = 27.717) -> object:
 
 
 async def test_weather_endpoint_returns_normalized_data(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -53,7 +54,8 @@ async def test_weather_endpoint_returns_normalized_data(
 
 
 async def test_hydrology_endpoint_returns_normalized_data(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -83,7 +85,8 @@ async def test_hydrology_endpoint_returns_normalized_data(
 
 
 async def test_hazards_endpoint_returns_normalized_data(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -112,7 +115,8 @@ async def test_hazards_endpoint_returns_normalized_data(
 
 
 async def test_environment_endpoint_metadata(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -141,7 +145,8 @@ async def test_environment_endpoint_metadata(
 
 
 async def test_weather_endpoint_404_when_no_data(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
 
@@ -150,7 +155,8 @@ async def test_weather_endpoint_404_when_no_data(
 
 
 async def test_hydrology_endpoint_404_when_no_data(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
 

@@ -35,7 +35,8 @@ async def test_health_endpoint(api_client: object) -> None:  # type: ignore[vali
 
 
 async def test_get_incidents_empty_then_seeded(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -83,7 +84,8 @@ async def test_get_incident_not_found(api_client: object) -> None:  # type: igno
 
 
 async def test_get_observation(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]
@@ -120,7 +122,8 @@ async def test_get_observation_not_found(api_client: object) -> None:  # type: i
 
 
 async def test_list_observations(
-    api_client: object, db_session: object  # type: ignore[valid-type]
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
 ) -> None:
     client = api_client  # type: ignore[assignment]
     session = db_session  # type: ignore[assignment]

@@ -67,9 +67,7 @@ class PostgisMapContextProvider(MapContextProvider):
             ORDER BY ST_Distance(geometry, :point::geography)
             """
         )
-        result = await self._session.execute(
-            stmt, {"point": point, "radius": radius_m}
-        )
+        result = await self._session.execute(stmt, {"point": point, "radius": radius_m})
         return [
             {
                 "name": row[0],

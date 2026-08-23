@@ -26,6 +26,21 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 SRID = 4326
+PHASE0A_TABLE_NAMES = [
+    "observations",
+    "incidents",
+    "incident_events",
+    "urban_states",
+    "weather_snapshots",
+    "hydrology_snapshots",
+    "hazard_observations",
+]
+
+
+def _create_phase0a_tables(conn: Connection) -> None:
+    """Create only this revision's tables, even as later models are added."""
+    tables = [Base.metadata.tables[name] for name in PHASE0A_TABLE_NAMES]
+    Base.metadata.create_all(conn, tables=tables)
 
 
 def upgrade() -> None:
@@ -37,9 +52,9 @@ def upgrade() -> None:
     if isinstance(bind, AsyncConnection):
         import asyncio
 
-        asyncio.run(bind.run_sync(lambda conn: Base.metadata.create_all(conn)))
+        asyncio.run(bind.run_sync(_create_phase0a_tables))
     else:
-        Base.metadata.create_all(bind)
+        _create_phase0a_tables(bind)
 
 
 def downgrade() -> None:

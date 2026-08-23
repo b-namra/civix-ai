@@ -36,12 +36,8 @@ class OpenMeteoWeatherProvider(WeatherProvider):
     name = "open-meteo"
 
     def __init__(self) -> None:
-        self._base_url = getattr(
-            settings, "openmeteo_base_url", OPENMETEO_BASE_URL_DEFAULT
-        )
-        self._timeout = getattr(
-            settings, "openmeteo_timeout_seconds", OPENMETEO_TIMEOUT_DEFAULT
-        )
+        self._base_url = getattr(settings, "openmeteo_base_url", OPENMETEO_BASE_URL_DEFAULT)
+        self._timeout = getattr(settings, "openmeteo_timeout_seconds", OPENMETEO_TIMEOUT_DEFAULT)
         self._rate_limit_retries = getattr(
             settings, "openmeteo_rate_limit_retries", OPENMETEO_RATE_LIMIT_RETRIES_DEFAULT
         )
@@ -49,16 +45,17 @@ class OpenMeteoWeatherProvider(WeatherProvider):
     async def health(self) -> ProviderHealth:
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.get(f"{self._base_url}/forecast", params={
-                    "latitude": 0.0,
-                    "longitude": 0.0,
-                    "current": "temperature_2m",
-                    "timezone": "auto",
-                })
+                response = await client.get(
+                    f"{self._base_url}/forecast",
+                    params={
+                        "latitude": 0.0,
+                        "longitude": 0.0,
+                        "current": "temperature_2m",
+                        "timezone": "auto",
+                    },
+                )
                 if response.status_code == 200:
-                    return ProviderHealth(
-                        ok=True, provider=self.name, detail="operational"
-                    )
+                    return ProviderHealth(ok=True, provider=self.name, detail="operational")
                 return ProviderHealth(
                     ok=False,
                     provider=self.name,
@@ -94,9 +91,7 @@ class OpenMeteoWeatherProvider(WeatherProvider):
         data = await self._request_with_retry(url, params)
         return self._normalize_forecast(data, lat, lon, hours)
 
-    async def _request_with_retry(
-        self, url: str, params: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def _request_with_retry(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
         last_exc: Exception | None = None
         for attempt in range(1, self._rate_limit_retries + 1):
             try:
@@ -137,9 +132,7 @@ class OpenMeteoWeatherProvider(WeatherProvider):
             raise last_exc
         return {}
 
-    def _normalize_current(
-        self, data: dict[str, Any], lat: float, lon: float
-    ) -> dict[str, Any]:
+    def _normalize_current(self, data: dict[str, Any], lat: float, lon: float) -> dict[str, Any]:
         current = data.get("current", {})
         return {
             "provider": self.name,
