@@ -18,6 +18,11 @@ frontend/.next/
 frontend/out/
 frontend/.env.local
 frontend/*.tsbuildinfo
+citizen-mobile/node_modules/
+citizen-mobile/.expo/
+citizen-mobile/dist/
+citizen-mobile/coverage/
+citizen-mobile/.env.local
 
 # Reproducible generated geospatial artifacts
 data/generated/

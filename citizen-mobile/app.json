@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Citizen Civix",
+    "slug": "citizen-civix",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Civix uses your location to show nearby public disruptions and alerts.",
+        "NSCameraUsageDescription": "Civix uses the camera only when you choose to document a civic issue.",
+        "NSPhotoLibraryUsageDescription": "Civix accesses a selected photo or video only when you submit a report."
+      }
+    },
+    "android": {
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA"],
+      "package": "ai.civix.citizen"
+    },
+    "web": { "bundler": "metro" },
+    "plugins": ["expo-location", "expo-image-picker"]
+  }
+}
