@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,8 +11,9 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.geometry import geometry_to_point
+from app.application.scoring import civic_pressure
 from app.domain.core_models import IncidentObservation, MediaAsset, ObservationMedia
-from app.domain.enums import PublicVisibilityState
+from app.domain.enums import PublicVerificationState, PublicVisibilityState
 from app.domain.models import Incident, Observation
 from app.infrastructure.database import get_db
 
@@ -101,3 +103,92 @@ async def public_incident(
         # A private/suppressed record is indistinguishable from a missing one.
         raise HTTPException(status_code=404, detail="Incident not found")
     return await _serialize(session, incident)
+
+
+@router.get("/public/map/heatmap")
+async def public_heatmap(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+    radius_m: int = Query(default=12000, ge=500, le=20000),
+    session: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Build a public-safe heat surface solely from already-public incidents.
+
+    Internal heat cells can contain private contributors and are never reused
+    here. MapLibre blends these explainable points into a continuous surface.
+    """
+
+    target = func.ST_SetSRID(func.ST_MakePoint(longitude, latitude), 4326)
+    result = await session.execute(
+        select(Incident).where(
+            Incident.public_visibility_status.in_(PUBLIC_STATES),
+            func.ST_DWithin(
+                cast(Incident.location, Geography),
+                cast(target, Geography),
+                radius_m,
+            ),
+        )
+    )
+    now = datetime.now(UTC)
+    rows: list[dict[str, Any]] = []
+    for incident in result.scalars().all():
+        point = geometry_to_point(incident.location)
+        if point is None:
+            continue
+        last_seen = incident.last_seen_at or incident.updated_at
+        hours_old = max(0.0, (now - last_seen).total_seconds() / 3600)
+        recency = max(0.1, 1 - hours_old / 72)
+        verified = (
+            1.0
+            if incident.public_verification_status is PublicVerificationState.HUMAN_VERIFIED
+            else 0.45
+        )
+        severity = incident.severity_score or 0
+        impact = incident.impact_score or severity
+        score = civic_pressure(
+            severity=severity,
+            impact=impact,
+            confidence=incident.confidence or 0,
+            recency=recency,
+            verification=verified,
+            road_disruption=impact if incident.road_segment_id else 0,
+        )
+        rows.append(
+            {
+                "id": str(incident.id),
+                "name": (incident.subtype or incident.canonical_category.value).replace("_", " "),
+                "latitude": point.latitude,
+                "longitude": point.longitude,
+                "score": score.score,
+                "level": "SEVERE"
+                if score.score >= 0.8
+                else "SIGNIFICANT"
+                if score.score >= 0.6
+                else "ELEVATED"
+                if score.score >= 0.35
+                else "NORMAL",
+                "rainfall": None,
+                "observed": True,
+                "incident_ids": [str(incident.id)],
+                "components": [
+                    {
+                        "label": label.replace("_", " ").title(),
+                        "value": value,
+                        "explanation": {
+                            "severity": "Published incident severity",
+                            "impact": "Published accessibility and exposure impact",
+                            "confidence": "Evidence confidence after source weighting",
+                            "recency": "Recent confirmations carry more weight",
+                            "verification": (
+                                "Municipal verification is weighted above provisional evidence"
+                            ),
+                            "road_disruption": "Published road accessibility effect",
+                        }[label],
+                    }
+                    for label, value in score.components.items()
+                ],
+                "computed_at": now,
+                "score_version": score.version,
+            }
+        )
+    return rows

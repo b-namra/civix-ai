@@ -7,15 +7,21 @@ skipped automatically when ``DATABASE_URL`` is not configured.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
+from app.domain.core_models import Municipality
 from app.domain.enums import (
     IncidentCategory,
     IncidentStatus,
     ObservationDataType,
     ObservationSourceType,
+    PublicVerificationState,
+    PublicVisibilityState,
 )
 from app.domain.models import Incident, Observation
 
@@ -141,3 +147,45 @@ async def test_list_observations(
     assert response.status_code == 200
     body = response.json()
     assert any(item["id"] == str(observation.id) for item in body)
+
+
+async def test_public_heatmap_uses_only_public_incident_contributors(
+    api_client: object,
+    db_session: object,  # type: ignore[valid-type]
+) -> None:
+    client = api_client  # type: ignore[assignment]
+    session = db_session  # type: ignore[assignment]
+    municipality = Municipality(code=f"KTM-{uuid4()}", name="Kathmandu test")
+    session.add(municipality)
+    await session.flush()
+    public = Incident(
+        municipality_id=municipality.id,
+        canonical_category=IncidentCategory.FLOOD,
+        location=_point(),
+        status=IncidentStatus.VERIFIED,
+        severity_score=0.9,
+        impact_score=0.8,
+        confidence=0.88,
+        last_seen_at=datetime.now(UTC),
+        public_visibility_status=PublicVisibilityState.VERIFIED_PUBLIC,
+        public_verification_status=PublicVerificationState.HUMAN_VERIFIED,
+    )
+    private = Incident(
+        municipality_id=municipality.id,
+        canonical_category=IncidentCategory.LANDSLIDE,
+        location=_point(85.325, 27.718),
+        status=IncidentStatus.UNVERIFIED,
+        severity_score=1,
+        public_visibility_status=PublicVisibilityState.PRIVATE_REVIEW,
+    )
+    session.add_all([public, private])
+    await session.commit()
+
+    response = await client.get(
+        "/api/v1/public/map/heatmap?latitude=27.717&longitude=85.324&radius_m=3000"
+    )
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["id"] for row in rows] == [str(public.id)]
+    assert rows[0]["components"]
+    assert rows[0]["score_version"] == "civic-pressure-v1"
