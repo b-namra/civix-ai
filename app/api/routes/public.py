@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.geometry import geometry_to_point
 from app.application.scoring import civic_pressure
-from app.domain.core_models import IncidentObservation, MediaAsset, ObservationMedia
-from app.domain.enums import PublicVerificationState, PublicVisibilityState
+from app.domain.core_models import Alert, IncidentObservation, MediaAsset, ObservationMedia
+from app.domain.enums import ApprovalState, PublicVerificationState, PublicVisibilityState
 from app.domain.models import Incident, Observation
 from app.infrastructure.database import get_db
 
@@ -192,3 +192,46 @@ async def public_heatmap(
             }
         )
     return rows
+
+
+@router.get("/public/alerts")
+async def public_alerts(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+    radius_m: int = Query(default=12000, ge=500, le=20000),
+    session: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Return only approved, published, geographically relevant alerts."""
+
+    target = func.ST_SetSRID(func.ST_MakePoint(longitude, latitude), 4326)
+    now = datetime.now(UTC)
+    result = await session.execute(
+        select(Alert, Incident)
+        .join(Incident, Alert.incident_id == Incident.id)
+        .where(
+            Alert.approval_state == ApprovalState.PUBLISHED,
+            Alert.published_at.is_not(None),
+            (Alert.expires_at.is_(None) | (Alert.expires_at > now)),
+            Incident.public_visibility_status.in_(PUBLIC_STATES),
+            func.ST_DWithin(
+                cast(Incident.location, Geography),
+                cast(target, Geography),
+                radius_m,
+            ),
+        )
+        .order_by(Alert.published_at.desc())
+        .limit(100)
+    )
+    return [
+        {
+            "id": str(alert.id),
+            "title": (incident.subtype or incident.canonical_category.value).replace("_", " "),
+            "body": alert.draft_text,
+            "severity": alert.severity,
+            "area": "Relevant public map area",
+            "issued_at": alert.published_at,
+            "incident_id": str(incident.id),
+            "zone_id": str(incident.id),
+        }
+        for alert, incident in result.all()
+    ]

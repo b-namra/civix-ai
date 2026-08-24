@@ -14,8 +14,9 @@ import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
-from app.domain.core_models import Municipality
+from app.domain.core_models import Alert, Municipality
 from app.domain.enums import (
+    ApprovalState,
     IncidentCategory,
     IncidentStatus,
     ObservationDataType,
@@ -179,6 +180,17 @@ async def test_public_heatmap_uses_only_public_incident_contributors(
         public_visibility_status=PublicVisibilityState.PRIVATE_REVIEW,
     )
     session.add_all([public, private])
+    await session.flush()
+    alert = Alert(
+        incident_id=public.id,
+        draft_text="Avoid the verified flooded corridor.",
+        generated_by="integration-test",
+        approval_state=ApprovalState.PUBLISHED,
+        published_at=datetime.now(UTC),
+        severity=0.9,
+        channels=["IN_APP"],
+    )
+    session.add(alert)
     await session.commit()
 
     response = await client.get(
@@ -189,3 +201,9 @@ async def test_public_heatmap_uses_only_public_incident_contributors(
     assert [row["id"] for row in rows] == [str(public.id)]
     assert rows[0]["components"]
     assert rows[0]["score_version"] == "civic-pressure-v1"
+
+    alerts = await client.get(
+        "/api/v1/public/alerts?latitude=27.717&longitude=85.324&radius_m=3000"
+    )
+    assert alerts.status_code == 200
+    assert [row["incident_id"] for row in alerts.json()] == [str(public.id)]
