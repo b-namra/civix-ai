@@ -9,7 +9,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.application.ai_contract import AIAnalysisResult
-from app.application.core_schemas import VisibilityDecisionCreate
+from app.application.core_schemas import (
+    IncidentAssignmentCreate,
+    IncidentResolutionCreate,
+    VisibilityDecisionCreate,
+)
 from app.application.fusion import FusionCandidate, evaluate_fusion
 from app.application.publication import (
     PublicationContext,
@@ -30,6 +34,7 @@ from app.domain.enums import (
     ApprovalState,
     FusionDecision,
     IncidentCategory,
+    IncidentStatus,
     PublicVisibilityState,
     ReviewRequirement,
     UserRole,
@@ -199,3 +204,12 @@ def test_workflows_make_human_boundaries_explicit() -> None:
     road = workflow_for("road.disruption_verified")
     assert any(step.requires_human for step in critical)
     assert any(step.name == "request_routing_approval" and step.requires_human for step in road)
+
+
+def test_assignment_and_resolution_commands_require_operational_evidence() -> None:
+    with pytest.raises(ValidationError):
+        IncidentAssignmentCreate(team="", due_at=datetime.now(UTC), notes="")
+    with pytest.raises(ValidationError):
+        IncidentResolutionCreate(resolution_type="CLEARED", notes="")
+    assert IncidentStatus.IN_PROGRESS.can_transition_to(IncidentStatus.RESOLVED)
+    assert not IncidentStatus.UNVERIFIED.can_transition_to(IncidentStatus.RESOLVED)

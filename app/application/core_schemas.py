@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -67,6 +67,19 @@ class ApprovalCommand(BaseModel):
     explanation: str = Field(min_length=1, max_length=4000)
 
 
+class IncidentAssignmentCreate(BaseModel):
+    team: str = Field(min_length=2, max_length=255)
+    due_at: datetime
+    notes: str = Field(min_length=4, max_length=4000)
+    priority: float | None = Field(default=None, ge=0, le=1)
+
+
+class IncidentResolutionCreate(BaseModel):
+    resolution_type: Literal["CLEARED", "REPAIRED", "FALSE_REPORT", "NATURALLY_SUBSIDED"]
+    notes: str = Field(min_length=4, max_length=4000)
+    evidence_media_asset_ids: list[UUID] = Field(default_factory=list, max_length=8)
+
+
 class RoutingActionCreate(BaseModel):
     trigger_incident_ids: list[UUID] = Field(min_length=1)
     affected_road_segment_ids: list[UUID] = Field(min_length=1)
@@ -106,6 +119,8 @@ __all__ = [
     "AlertCreate",
     "ApprovalCommand",
     "IncidentReviewCreate",
+    "IncidentAssignmentCreate",
+    "IncidentResolutionCreate",
     "MediaUploadCreate",
     "ObservationCreate",
     "PublicIncident",

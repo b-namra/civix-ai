@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.core_schemas import (
     AlertCreate,
     ApprovalCommand,
+    IncidentAssignmentCreate,
+    IncidentResolutionCreate,
     IncidentReviewCreate,
     VisibilityDecisionCreate,
 )
@@ -337,3 +339,185 @@ async def incident_actions(
         }
         for event in result.scalars().all()
     ]
+
+
+@router.post("/incidents/{incident_id}/assignment")
+async def assign_incident(
+    incident_id: str,
+    payload: IncidentAssignmentCreate,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.ASSIGN_INCIDENT)),
+) -> dict[str, str]:
+    incident = await _incident(session, incident_id, principal)
+    if incident.status not in {
+        IncidentStatus.VERIFIED,
+        IncidentStatus.ACKNOWLEDGED,
+        IncidentStatus.REOPENED,
+        IncidentStatus.ASSIGNED,
+    }:
+        raise HTTPException(status_code=409, detail="Incident is not ready for assignment")
+    previous = incident.status
+    if incident.status is IncidentStatus.VERIFIED:
+        session.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                event_type="incident_acknowledged",
+                previous_state=IncidentStatus.VERIFIED.value,
+                new_state=IncidentStatus.ACKNOWLEDGED.value,
+                actor_user_id=principal.user_id,
+                actor=str(principal.user_id),
+                explanation="Acknowledged during response assignment",
+            )
+        )
+        incident.status = IncidentStatus.ACKNOWLEDGED
+    incident.status = IncidentStatus.ASSIGNED
+    incident.operational_status = "ASSIGNED"
+    incident.assigned_entity = payload.team
+    if payload.priority is not None:
+        incident.priority_score = payload.priority
+    session.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="incident_assigned",
+            previous_state=previous.value,
+            new_state=IncidentStatus.ASSIGNED.value,
+            actor_user_id=principal.user_id,
+            actor=str(principal.user_id),
+            explanation=payload.notes,
+            event_metadata={"team": payload.team, "due_at": payload.due_at.isoformat()},
+        )
+    )
+    _audit(
+        session,
+        principal,
+        action="incident.assign",
+        resource_type="incident",
+        resource_id=incident_id,
+        previous={"status": previous.value},
+        new={"status": incident.status.value, "team": payload.team},
+        reason=payload.notes,
+    )
+    await enqueue_domain_event(
+        session,
+        aggregate_type="incident",
+        aggregate_id=incident.id,
+        event_type="incident.assigned",
+        payload={"team": payload.team, "due_at": payload.due_at.isoformat()},
+    )
+    await session.commit()
+    return {
+        "incident_id": incident_id,
+        "status": incident.status.value,
+        "assigned_team": payload.team,
+    }
+
+
+@router.post("/incidents/{incident_id}/resolution")
+async def resolve_incident(
+    incident_id: str,
+    payload: IncidentResolutionCreate,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.RESOLVE_INCIDENT)),
+) -> dict[str, str]:
+    incident = await _incident(session, incident_id, principal)
+    if not incident.status.can_transition_to(IncidentStatus.RESOLVED):
+        raise HTTPException(status_code=409, detail="Only an in-progress incident can be resolved")
+    previous = incident.status
+    incident.status = IncidentStatus.RESOLVED
+    incident.operational_status = "RESOLVED_PENDING_COMMUNITY_CONFIRMATION"
+    incident.resolved_at = datetime.now(UTC)
+    incident.public_verification_status = PublicVerificationState.RESOLUTION_PENDING
+    if incident.public_visibility_status not in {
+        PublicVisibilityState.PRIVATE_REVIEW,
+        PublicVisibilityState.SUPPRESSED,
+    }:
+        incident.public_visibility_status = PublicVisibilityState.RESOLVED_PUBLIC
+    session.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="incident_resolved",
+            previous_state=previous.value,
+            new_state=IncidentStatus.RESOLVED.value,
+            actor_user_id=principal.user_id,
+            actor=str(principal.user_id),
+            explanation=payload.notes,
+            event_metadata={
+                "resolution_type": payload.resolution_type,
+                "evidence_media_asset_ids": [
+                    str(value) for value in payload.evidence_media_asset_ids
+                ],
+                "community_confirmation_requested": True,
+            },
+        )
+    )
+    _audit(
+        session,
+        principal,
+        action="incident.resolve",
+        resource_type="incident",
+        resource_id=incident_id,
+        previous={"status": previous.value},
+        new={"status": IncidentStatus.RESOLVED.value, "resolution_type": payload.resolution_type},
+        reason=payload.notes,
+    )
+    await enqueue_domain_event(
+        session,
+        aggregate_type="incident",
+        aggregate_id=incident.id,
+        event_type="incident.resolved",
+        payload={
+            "resolution_type": payload.resolution_type,
+            "request_community_confirmation": True,
+        },
+    )
+    await session.commit()
+    return {
+        "incident_id": incident_id,
+        "status": incident.status.value,
+        "public_verification": incident.public_verification_status.value,
+    }
+
+
+@router.post("/incidents/{incident_id}/reopen")
+async def reopen_incident(
+    incident_id: str,
+    payload: ApprovalCommand,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.REOPEN_INCIDENT)),
+) -> dict[str, str]:
+    incident = await _incident(session, incident_id, principal)
+    if not incident.status.can_transition_to(IncidentStatus.REOPENED):
+        raise HTTPException(status_code=409, detail="Only a resolved incident can be reopened")
+    incident.status = IncidentStatus.REOPENED
+    incident.operational_status = "REOPENED_FROM_CONTRADICTING_EVIDENCE"
+    incident.resolved_at = None
+    session.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="incident_reopened",
+            previous_state=IncidentStatus.RESOLVED.value,
+            new_state=IncidentStatus.REOPENED.value,
+            actor_user_id=principal.user_id,
+            actor=str(principal.user_id),
+            explanation=payload.explanation,
+        )
+    )
+    _audit(
+        session,
+        principal,
+        action="incident.reopen",
+        resource_type="incident",
+        resource_id=incident_id,
+        previous={"status": IncidentStatus.RESOLVED.value},
+        new={"status": IncidentStatus.REOPENED.value},
+        reason=payload.explanation,
+    )
+    await enqueue_domain_event(
+        session,
+        aggregate_type="incident",
+        aggregate_id=incident.id,
+        event_type="incident.reopened",
+        payload={"reason": payload.explanation},
+    )
+    await session.commit()
+    return {"incident_id": incident_id, "status": incident.status.value}
