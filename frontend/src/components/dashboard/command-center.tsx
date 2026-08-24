@@ -1,41 +1,62 @@
 "use client";
 
-import { AlertCircle, Activity, CloudRain, Radio, ShieldCheck } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { AlertCircle, Building2, Eye, Gauge, ListChecks, Map, PanelLeft, Search, ShieldCheck, TrafficCone } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
-import { IncidentStream } from "@/components/dashboard/incident-stream";
-import { IntelligencePanel } from "@/components/dashboard/intelligence-panel";
 import { CityMap } from "@/components/map/city-map";
-import { FreshnessBadge } from "@/components/ui/badges";
+import { HeatExplanation } from "@/components/municipality/heat-explanation";
+import { IncidentInspector } from "@/components/municipality/incident-inspector";
+import { ReviewQueue } from "@/components/municipality/review-queue";
 import { useCivixDataset } from "@/hooks/use-civix";
+import type { CivicHeatCell } from "@/types";
+
+const rail = [{ label: "Situation map", icon: Map }, { label: "Review queue", icon: ListChecks }, { label: "Road access", icon: TrafficCone }, { label: "Facilities", icon: Building2 }];
 
 export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
   const { data, isLoading, isError } = useCivixDataset();
-  const { selectedIncidentId, setSelectedIncidentId } = useWorkspace();
-  if (isLoading) return <div className="grid h-full grid-rows-[44px_1fr] gap-px bg-slate-800"><div className="skeleton bg-[#0d1217]" /><div className="grid grid-cols-[280px_1fr_320px] gap-px"><div className="skeleton" /><div className="skeleton" /><div className="skeleton" /></div></div>;
-  if (isError || !data) return <div className="grid h-full place-items-center"><div className="text-center"><AlertCircle className="mx-auto mb-3 text-red-400" /><h2 className="font-semibold">Operational data unavailable</h2><p className="mt-1 text-xs text-slate-500">Check the API connection or enable demo mode.</p></div></div>;
-  const selected = data.incidents.find((item) => item.id === selectedIncidentId);
-  const high = data.incidents.filter((item) => item.severity === "critical" || item.severity === "high").length;
-  if (mapOnly) return <div className="h-full p-2"><CityMap incidents={data.incidents} facilities={data.facilities} className="h-full border border-slate-800" />{selected && <div className="absolute right-3 top-[60px] z-30 h-[calc(100%-76px)] w-[340px]"><IntelligencePanel dataset={data} selected={selected} /></div>}</div>;
-  return <div className="grid h-full grid-rows-[44px_minmax(0,1fr)_34px] bg-[#070a0d]">
-    <div className="flex items-center gap-4 overflow-x-auto border-b border-slate-800 bg-[#0b1014] px-3">
-      <div className="mr-1 flex items-center gap-2 border-r border-slate-800 pr-4"><span className="size-2 bg-amber-400" /><span className="text-[10px] font-black tracking-[.13em]">KATHMANDU VALLEY</span></div>
-      <div className="flex items-center gap-2 text-[10px] uppercase"><span className="text-slate-600">Operational status</span><strong className="text-amber-300">Elevated</strong></div>
-      <Metric label="Active incidents" value={data.incidents.length} critical />
-      <Metric label="High priority" value={high} />
-      <Metric label="Observations / 24h" value={124} />
-      <div className="ml-auto"><FreshnessBadge state="live" label="Data 47 sec" /></div>
-      {data.demo && <span className="border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[8px] font-bold uppercase tracking-wider text-violet-300">Demo scenario</span>}
+  const { selectedIncidentId, setSelectedIncidentId, publicPreview, setPublicPreview, setQueueOpen } = useWorkspace();
+  const [selectedCell, setSelectedCell] = useState<CivicHeatCell>();
+  const selectHeat = useCallback((cell: CivicHeatCell) => { setSelectedIncidentId(undefined); setSelectedCell(cell); }, [setSelectedIncidentId]);
+  const selectIncident = useCallback((id: string) => { setSelectedCell(undefined); setSelectedIncidentId(id); }, [setSelectedIncidentId]);
+  const selected = data?.incidents.find((item) => item.id === selectedIncidentId);
+  const metrics = useMemo(() => data ? {
+    critical: data.incidents.filter((item) => item.severity === "critical").length,
+    pending: data.incidents.filter((item) => item.verificationState !== "VERIFIED").length,
+    roads: data.incidents.filter((item) => item.roadImpact?.state === "CLOSED" || item.roadImpact?.state === "DISRUPTED").length,
+    overdue: data.incidents.filter((item) => item.priorityScore > .75 && !["RESOLVED", "CLOSED"].includes(item.status)).length,
+  } : undefined, [data]);
+  if (isLoading) return <div className="municipal-loading"><Gauge /><strong>Preparing the live municipal map…</strong></div>;
+  if (isError || !data || !metrics) return <div className="municipal-loading"><AlertCircle /><strong>Operational data unavailable</strong><span>Check the Civix API connection or use the validated demo scenario.</span></div>;
+  if (mapOnly) return <div className="h-full p-3"><CityMap incidents={data.incidents} facilities={data.facilities} heatCells={data.heatCells} className="h-full rounded-2xl" onHeatSelect={selectHeat} />{selected && <IncidentInspector incident={selected} />}</div>;
+
+  return <div className="command-center">
+    <header className="municipal-statusbar">
+      <button className="municipality-select"><span className="city-mark"><Building2 /></span><span><small>Municipality</small><strong>Kathmandu Metropolitan City</strong></span><span aria-hidden>⌄</span></button>
+      <div className="civic-condition"><span className="condition-dot" /><span><small>Overall civic condition</small><strong>Elevated</strong></span></div>
+      <StatusMetric label="Critical" value={metrics.critical} tone="danger" />
+      <StatusMetric label="Pending verification" value={metrics.pending} />
+      <StatusMetric label="Roads disrupted" value={metrics.roads} />
+      <StatusMetric label="Beyond SLA" value={metrics.overdue} />
+      <label className="municipal-search"><Search /><input placeholder="Search place or incident" aria-label="Search place or incident" /><kbd>⌘K</kbd></label>
+      <div className="freshness"><i /><span><strong>Live data</strong><small>Updated 47 sec ago</small></span></div>
+    </header>
+    <div className="map-workspace">
+      <nav className="map-rail" aria-label="Command center tools">
+        {rail.map(({ label, icon: Icon }, index) => <button key={label} className={index === 0 ? "active" : ""} onClick={() => label === "Review queue" && setQueueOpen(true)}><Icon /><span>{label}</span></button>)}
+        <div className="rail-spacer" />
+        <button className={publicPreview ? "public-active" : ""} onClick={() => setPublicPreview(!publicPreview)}><Eye /><span>{publicPreview ? "Exit public view" : "Public view"}</span></button>
+      </nav>
+      <main className="map-stage">
+        <CityMap incidents={data.incidents} facilities={data.facilities} heatCells={data.heatCells} className="h-full" onHeatSelect={selectHeat} />
+        <div className="map-summary" aria-label="City overview"><div><span>Civic condition</span><strong>Elevated</strong><small>Rainfall and road access drive current pressure</small></div><button onClick={() => setQueueOpen(true)}><span>Awaiting verification</span><strong>{metrics.pending}</strong><small>Open review queue</small></button><button onClick={() => selectIncident(data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].id)}><span>Top priority</span><strong>{data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].title}</strong><small>{data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].locationName}</small></button></div>
+      </main>
+      {selected && <IncidentInspector incident={selected} />}
+      {selectedCell && <HeatExplanation cell={selectedCell} incidents={data.incidents} onClose={() => setSelectedCell(undefined)} onIncident={selectIncident} />}
     </div>
-    <div className="grid min-h-0 gap-1.5 p-1.5 md:grid-cols-[250px_minmax(360px,1fr)] xl:grid-cols-[270px_minmax(480px,1fr)_320px]">
-      <IncidentStream incidents={data.incidents} selectedId={selectedIncidentId} onSelect={setSelectedIncidentId} />
-      <CityMap incidents={data.incidents} facilities={data.facilities} className="min-h-[380px] border border-slate-800" />
-      <div className="hidden min-h-0 xl:block"><IntelligencePanel dataset={data} selected={selected} /></div>
-    </div>
-    <div className="flex items-center gap-5 overflow-hidden border-t border-slate-800 bg-[#090e12] px-3 text-[9px] uppercase tracking-wider text-slate-600">
-      <span className="flex items-center gap-1.5 text-cyan-300"><Radio size={10} />Operational feed</span><Feed icon={CloudRain} text="Heavy precipitation · southern valley" time="14:38" /><Feed icon={Activity} text="Bagmati station rising" time="14:36" /><Feed icon={ShieldCheck} text="All core data services responding" time="14:35" />
-    </div>
+    <ReviewQueue incidents={data.incidents} />
+    <button className="mobile-queue-button" onClick={() => setQueueOpen(true)}><PanelLeft />Review queue</button>
+    {data.demo && <div className="demo-label"><ShieldCheck />Validated demo scenario · operational actions call policy-gated APIs when live</div>}
   </div>;
 }
 
-function Metric({ label, value, critical }: { label: string; value: number; critical?: boolean }) { return <div className="flex items-baseline gap-1.5 whitespace-nowrap"><strong className={`text-sm tabular-nums ${critical ? "text-red-300" : "text-slate-200"}`}>{value}</strong><span className="text-[9px] uppercase tracking-wider text-slate-600">{label}</span></div>; }
-function Feed({ icon: Icon, text, time }: { icon: typeof Activity; text: string; time: string }) { return <span className="hidden items-center gap-1.5 whitespace-nowrap lg:flex"><Icon size={10} />{text}<time className="text-slate-700">{time}</time></span>; }
+function StatusMetric({ label, value, tone }: { label: string; value: number; tone?: string }) { return <div className={`status-metric ${tone ?? ""}`}><strong>{value}</strong><span>{label}</span></div>; }

@@ -41,6 +41,17 @@ const incident = (
     { id: `${id}-4`, timestamp: ago(minutes + 9), title: "GIS context resolved", detail: "Road and critical facility proximity attached", source: "PostGIS context service", kind: "derived" },
     { id: `${id}-5`, timestamp: ago(minutes), title: "Operational state updated", source: "Civix state service", kind: "derived" },
   ],
+  verificationState: status === "UNVERIFIED" ? "AI_PROVISIONAL" : status === "ACKNOWLEDGED" ? "COMMUNITY_REPORTED" : "VERIFIED",
+  publicState: status === "UNVERIFIED" ? "AI_PROVISIONAL" : status === "ACKNOWLEDGED" ? "COMMUNITY_REPORTED" : "VERIFIED_PUBLIC",
+  ward: locationName.includes("Lalitpur") ? "Lalitpur Ward 3" : locationName.includes("Teku") ? "Kathmandu Ward 12" : locationName.includes("Kalanki") ? "Kathmandu Ward 14" : "Kathmandu Metropolitan Area",
+  road: category.includes("FLOOD") ? "Bagmati Corridor Road" : category.includes("ROAD") ? "Araniko Highway" : "Municipal road network",
+  aiAssessment: { classification: category, confidence: 0.88, characteristics: riskFactors, uncertainty: observations < 4 ? "Limited independent evidence" : "Location extent may change with new reports", modelVersion: "civix-vision-0.3.0" },
+  evidence: [
+    { id: `${id}-e1`, kind: "photo", source: "Citizen observation", timestamp: ago(minutes + 20), verification: "Privacy-redacted public media" },
+    { id: `${id}-e2`, kind: "official", source: "Municipal officer", timestamp: ago(minutes + 8), verification: status === "UNVERIFIED" ? "Awaiting review" : "Source verified" },
+  ],
+  assignment: severity === "critical" ? { team: "Ward rapid response", dueAt: ago(-26), notes: "Confirm access and place temporary barriers." } : undefined,
+  roadImpact: ["FLOOD", "ROAD_OBSTRUCTION", "LANDSLIDE", "WATERLOGGING"].includes(category) ? { state: severity === "critical" ? "CLOSED" : severity === "high" ? "DISRUPTED" : "CAUTION", segments: [category.includes("FLOOD") ? "Bagmati corridor southbound" : locationName], addedMinutes: severity === "critical" ? 14 : 7, confidence: 0.84 } : undefined,
 });
 
 export const demoIncidents: Incident[] = [
@@ -88,4 +99,18 @@ export const demoDataset: CivixDataset = {
   hazards: metrics([["Urban flood risk", "High", "Southern corridor", "high", "derived"], ["Landslide watch", "Elevated", "Western valley edge", "moderate", "prediction"], ["Seismic alerts", "None", "No active signals", "informational", "observed"]], "BIPAD persisted feed"),
   traffic: metrics([["Koteshwor westbound", "12 km/h", "↓ 64% baseline", "high", "observed"], ["Kalanki junction", "9 km/h", "Severe delay", "high", "observed"], ["Ring Road average", "31 km/h", "↓ 11% baseline", "moderate", "derived"]], "Civix traffic adapter"),
   fetchedAt: ago(1), demo: true,
+  heatCells: [
+    ["teku", "Teku–Bagmati corridor", 27.6924, 85.3006, 0.91, 0.94, 0.86, 0.96, ["CIV-KTM-2401", "CIV-KTM-2403"]],
+    ["kalanki", "Kalanki", 27.6931, 85.2811, 0.67, 0.74, 0.63, 0.51, ["CIV-KTM-2405"]],
+    ["koteshwor", "Koteshwor", 27.6787, 85.3498, 0.76, 0.82, 0.38, 0.22, ["CIV-KTM-2402"]],
+    ["chandragiri", "Chandragiri edge", 27.6817, 85.2279, 0.72, 0.81, 0.73, 0.34, ["CIV-KTM-2404"]],
+  ].map(([id, name, latitude, longitude, pressure, priority, rainfall, water, incidentIds]) => ({
+    id: id as string, name: name as string, center: { latitude: latitude as number, longitude: longitude as number }, pressure: pressure as number, priority: priority as number, rainfall: rainfall as number, water: water as number, updatedAt: ago(2), incidentIds: incidentIds as string[],
+    components: [
+      { label: "Incident severity", value: pressure as number, explanation: "Highest current severity among contributing public and operational incidents." },
+      { label: "Evidence confidence", value: 0.84, explanation: "Weighted by independent observations and verification state." },
+      { label: "Road disruption", value: priority as number, explanation: "Accessibility and network importance contribution." },
+      { label: "Recency", value: 0.93, explanation: "Recent evidence carries more weight and decays over time." },
+    ],
+  })),
 };

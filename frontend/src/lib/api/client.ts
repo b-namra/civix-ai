@@ -115,10 +115,38 @@ function facilityFromApi(item: ApiFacility): Facility {
   };
 }
 
-async function request<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json" } });
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: "include", ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers } });
   if (!response.ok) throw new Error(`Civix API ${response.status}: ${response.statusText}`);
   return response.json() as Promise<T>;
+}
+
+async function command<T>(path: string, payload: object): Promise<T | { demo: true }> {
+  if (DATA_MODE === "demo") return { demo: true };
+  return request<T>(path, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function reviewIncident(id: string, decision: "CONFIRMED" | "CORRECTED" | "REJECTED" | "NEEDS_EVIDENCE", evidenceNotes?: string) {
+  return command(`/incidents/${id}/review`, { decision, evidence_notes: evidenceNotes });
+}
+
+export function changeIncidentVisibility(id: string, state: string, reasonCode?: string, explanation?: string) {
+  return command(`/incidents/${id}/visibility`, { state, reason_code: reasonCode, explanation });
+}
+
+export function assignIncident(id: string, team: string, notes: string) {
+  return command(`/incidents/${id}/assignment`, { team, notes, due_at: new Date(Date.now() + 30 * 60_000).toISOString() });
+}
+
+export function resolveIncident(id: string, resolutionType: string, notes: string) {
+  return command(`/incidents/${id}/resolution`, { resolution_type: resolutionType, notes, evidence_media_asset_ids: [] });
+}
+
+export async function draftApproveAndPublishAlert(id: string, draftText: string, severity: number) {
+  const draft = await command<{ alert_id: string }>(`/incidents/${id}/actions/alerts`, { draft_text: draftText, severity, channels: ["IN_APP"] });
+  if ("demo" in draft) return draft;
+  await command(`/alerts/${draft.alert_id}/approval`, { approval_state: "APPROVED", explanation: "Human-reviewed municipal alert" });
+  return command(`/alerts/${draft.alert_id}/approval`, { approval_state: "PUBLISHED", explanation: "Approved for geographically relevant public delivery" });
 }
 
 export async function getCivixDataset(): Promise<CivixDataset> {

@@ -43,6 +43,36 @@ export interface Incident {
   riskFactors: string[];
   provenance: Provenance;
   timeline: IncidentEvent[];
+  verificationState?: "VERIFIED" | "COMMUNITY_REPORTED" | "AI_PROVISIONAL" | "REJECTED";
+  publicState?: "PRIVATE_REVIEW" | "COMMUNITY_REPORTED" | "AI_PROVISIONAL" | "VERIFIED_PUBLIC" | "PUBLIC_ALERT" | "SUPPRESSED" | "RESOLVED";
+  ward?: string;
+  road?: string;
+  aiAssessment?: { classification: string; confidence: number; characteristics: string[]; uncertainty: string; modelVersion: string };
+  evidence?: EvidenceItem[];
+  assignment?: { team: string; dueAt: string; notes: string };
+  roadImpact?: { state: "CAUTION" | "DISRUPTED" | "CLOSED"; segments: string[]; addedMinutes?: number; confidence: number };
+}
+
+export interface EvidenceItem {
+  id: string;
+  kind: "photo" | "video" | "official";
+  source: "Citizen observation" | "Municipal officer" | "Official provider";
+  timestamp: string;
+  verification: string;
+  thumbnail?: string;
+}
+
+export interface CivicHeatCell {
+  id: string;
+  name: string;
+  center: GeoPoint;
+  pressure: number;
+  priority: number;
+  rainfall: number;
+  water: number;
+  updatedAt: string;
+  incidentIds: string[];
+  components: { label: string; value: number; explanation: string }[];
 }
 
 export interface Observation {
@@ -91,4 +121,5 @@ export interface CivixDataset {
   traffic: EnvironmentMetric[];
   fetchedAt: string;
   demo: boolean;
+  heatCells?: CivicHeatCell[];
 }

@@ -1,0 +1,9 @@
+"use client";
+
+import { CloudRain, FileCheck, MapPin, X } from "lucide-react";
+import type { CivicHeatCell, Incident } from "@/types";
+
+export function HeatExplanation({ cell, incidents, onClose, onIncident }: { cell: CivicHeatCell; incidents: Incident[]; onClose: () => void; onIncident: (id: string) => void }) {
+  const contributors = incidents.filter((item) => cell.incidentIds.includes(item.id));
+  return <aside className="heat-explanation" aria-label="Heatmap explanation"><header><div><span>Selected map area</span><h2>{cell.name}</h2></div><button onClick={onClose} className="icon-button" aria-label="Close heatmap explanation"><X /></button></header><div className="heat-score"><strong>{Math.round(cell.pressure * 100)}</strong><div><span>Overall civic pressure</span><p>{cell.pressure > .8 ? "Severe operational conditions" : cell.pressure > .6 ? "Significant disruption" : "Elevated conditions"}</p></div></div><section><h3>Why this area has this value</h3>{cell.components.map((component) => <div className="explanation-row" key={component.label}><div><strong>{component.label}</strong><p>{component.explanation}</p></div><span>{Math.round(component.value * 100)}</span></div>)}</section><section><h3>Contributing incidents</h3>{contributors.map((incident) => <button className="contributor" onClick={() => onIncident(incident.id)} key={incident.id}><MapPin /><span><strong>{incident.title}</strong><small>{incident.severity} · {incident.verificationState?.replaceAll("_", " ")} · {incident.observationCount} observations</small></span></button>)}</section><div className="environment-note"><CloudRain /><span><strong>Environmental context</strong><small>Observed rainfall index {Math.round(cell.rainfall * 100)} · water incident index {Math.round(cell.water * 100)}</small></span></div><footer><FileCheck />Updated {new Date(cell.updatedAt).toLocaleTimeString()} · sources and transformations available per contributor</footer></aside>;
+}
