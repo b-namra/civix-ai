@@ -1,27 +1,29 @@
 # Civix AI
 
-Urban civic intelligence platform with a Phase 2 flood-aware routing prototype.
+Research-grade urban civic intelligence platform for Nepal.
 
 Civix AI ingests heterogeneous observations about the urban environment,
 correlates them into canonical incidents, derives an UrbanState view of critical
 entities, and fuses external risk signals (weather, hydrology, hazards, traffic,
 map context) with explicit, auditable provenance.
 
-## Phase 0A scope
+## Canonical backend core
 
-This repository currently contains the foundational layer:
+The repository now contains:
 
-* **Domain** — `Observation`, `Incident`, `IncidentEvent`, `UrbanState` and
-  normalized external snapshot models, plus the core enumerations.
-* **Provider abstraction** — abstract base classes for weather, hydrology,
-  hazard, map-context and traffic providers (no concrete implementations yet).
-* **Infrastructure** — async SQLAlchemy + PostGIS engine, session factory and
-  Alembic migrations.
-* **API skeleton** — FastAPI app with `/health` and read-only incident /
-  observation endpoints.
+* distinct source `Observation` and persistent fused `Incident` models;
+* normalized media, review, visibility, alert, road/routing, notification,
+  provider-health, heatmap, outbox, snapshot, and audit records;
+* consequence-aware review, explainable fusion, rule-based scoring, staleness,
+  and publication safety gates;
+* server-side RBAC behind a trusted OIDC identity-proxy boundary;
+* private/public API separation and privacy-processed media rules;
+* Open-Meteo, published BIPAD alert, PostGIS/OSM context, and flood-routing
+  adapters with provenance;
+* Redis/Celery and MinIO local infrastructure; and
+* Nepal dataset/DVC scaffolding with split-leakage validation.
 
-See [`docs/architecture-phase-0a.md`](docs/architecture-phase-0a.md) for the
-full architecture.
+Start with [`docs/civix-system-architecture.md`](docs/civix-system-architecture.md).
 
 ## Tech stack
 
