@@ -12,7 +12,7 @@ from app.providers.base import GeoPoint, HazardProvider, ProviderHealth
 
 logger = logging.getLogger(__name__)
 
-BIPAD_BASE_URL_DEFAULT = "https://bipad.gov.np/api/v1"
+BIPAD_BASE_URL_DEFAULT = "https://bipadportal.gov.np/api/v1"
 BIPAD_TIMEOUT_DEFAULT = 15
 
 
@@ -35,7 +35,7 @@ class BipadProvider(HazardProvider):
     async def health(self) -> ProviderHealth:
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.get(f"{self._base_url}/disasters")
+                response = await client.get(f"{self._base_url}/alert/")
                 if response.status_code in (200, 404, 501):
                     return ProviderHealth(ok=True, provider=self.name, detail="operational")
                 return ProviderHealth(
@@ -48,12 +48,11 @@ class BipadProvider(HazardProvider):
             return ProviderHealth(ok=False, provider=self.name, detail=str(exc))
 
     async def get_active_hazards(self, area: GeoPoint) -> list[dict[str, Any]]:
-        url = f"{self._base_url}/disasters"
-        params = {
-            "latitude": area.latitude,
-            "longitude": area.longitude,
-            "status": "active",
-        }
+        # ``alert`` is present in BIPAD's published OpenAPI contract. Spatial
+        # filtering is performed locally because the contract does not promise
+        # latitude/longitude query parameters.
+        url = f"{self._base_url}/alert/"
+        params: dict[str, Any] = {}
 
         try:
             data = await self._request(url, params)
@@ -61,6 +60,8 @@ class BipadProvider(HazardProvider):
             logger.warning("BIPAD get_active_hazards failed: %s", exc)
             return []
 
+        if isinstance(data, dict):
+            data = data.get("results", [])
         if not isinstance(data, list):
             return []
 

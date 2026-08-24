@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from typing import cast
 
-from app.api.routes import environment, gis, health, incidents, observations, routing
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+
+from app.api.routes import (
+    core_observations,
+    environment,
+    gis,
+    health,
+    incidents,
+    map_products,
+    media,
+    observations,
+    operations,
+    public,
+    routing,
+    routing_actions,
+)
 from app.infrastructure.config import settings
 
 DESCRIPTION = (
@@ -32,9 +48,25 @@ def create_app() -> FastAPI:
         allow_headers=settings.cors_allow_headers,
     )
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next: object) -> Response:
+        response = await call_next(request)  # type: ignore[operator]
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(self)"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        return cast(Response, response)
+
     app.include_router(health.router)
     app.include_router(incidents.router, prefix=settings.api_v1_prefix)
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
+    app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
+    app.include_router(operations.router, prefix=settings.api_v1_prefix)
+    app.include_router(map_products.router, prefix=settings.api_v1_prefix)
+    app.include_router(media.router, prefix=settings.api_v1_prefix)
+    app.include_router(public.router, prefix=settings.api_v1_prefix)
+    app.include_router(routing_actions.router, prefix=settings.api_v1_prefix)
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)

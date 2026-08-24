@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from app.domain import (
+    core_models,  # noqa: F401  (ensures metadata registration)
     gis_models,  # noqa: F401  (ensures metadata registration)
     models,  # noqa: F401  (ensures metadata registration)
 )

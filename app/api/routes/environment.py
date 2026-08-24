@@ -29,14 +29,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["environment"])
 
 
-@router.get("/weather", response_model=WeatherResponse)
+@router.get("/environment/weather", response_model=WeatherResponse)
 async def get_weather(
     lat: float = Query(..., description="Latitude of the query point"),
     lon: float = Query(..., description="Longitude of the query point"),
     session: AsyncSession = Depends(get_db),
 ) -> WeatherResponse:
     """Return the latest normalized weather data with metadata."""
-    snapshot = await get_latest_weather_snapshot(session)
+    snapshot = await get_latest_weather_snapshot(session, latitude=lat, longitude=lon)
     if snapshot is None:
         raise HTTPException(
             status_code=404,
@@ -57,7 +57,7 @@ async def get_weather(
     )
 
 
-@router.get("/hydrology", response_model=HydrologyResponse)
+@router.get("/environment/hydrology", response_model=HydrologyResponse)
 async def get_hydrology(
     station_id: str = Query(..., description="Hydrology station identifier"),
     session: AsyncSession = Depends(get_db),
@@ -85,7 +85,7 @@ async def get_hydrology(
     )
 
 
-@router.get("/hazards", response_model=list[HazardResponse])
+@router.get("/environment/hazards", response_model=list[HazardResponse])
 async def get_hazards(
     lat: float = Query(..., description="Latitude of the query point"),
     lon: float = Query(..., description="Longitude of the query point"),

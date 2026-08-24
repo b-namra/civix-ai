@@ -6,6 +6,8 @@ When ``DATABASE_URL`` is not set they are skipped gracefully.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 
@@ -26,17 +28,22 @@ def _point(lon: float = 85.325, lat: float = 27.70) -> object:
     return from_shape(Point(lon, lat), srid=4326)
 
 
+def _line(lon: float = 85.325, lat: float = 27.70) -> object:
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import LineString
+
+    return from_shape(LineString([(lon - 0.001, lat), (lon + 0.001, lat)]), srid=4326)
+
+
 @pytest.mark.asyncio
 async def test_spatial_road_query(db_session) -> None:
     from app.domain.gis_models import RoadSegment
-    from app.infrastructure.database import init_db
 
-    await init_db()
     segment = RoadSegment(
-        osm_id="way/test-1",
+        osm_id=f"way/test-{uuid4()}",
         name="Test Road",
         road_class="primary",
-        geometry=_point(),
+        geometry=_line(),
         osm_metadata={},
     )
     db_session.add(segment)
@@ -49,11 +56,9 @@ async def test_spatial_road_query(db_session) -> None:
 @pytest.mark.asyncio
 async def test_spatial_facility_queries(db_session) -> None:
     from app.domain.gis_models import CriticalFacility, PointOfInterest
-    from app.infrastructure.database import init_db
 
-    await init_db()
     facility = CriticalFacility(
-        osm_id="node/test-fac",
+        osm_id=f"node/test-fac-{uuid4()}",
         name="Test Hospital",
         facility_type="hospital",
         geometry=_point(),
@@ -61,7 +66,7 @@ async def test_spatial_facility_queries(db_session) -> None:
     )
     db_session.add(facility)
     poi = PointOfInterest(
-        osm_id="node/test-poi",
+        osm_id=f"node/test-poi-{uuid4()}",
         name="Test POI",
         poi_type="tourism",
         geometry=_point(),
@@ -78,9 +83,6 @@ async def test_spatial_facility_queries(db_session) -> None:
 
 @pytest.mark.asyncio
 async def test_enrichment_creates_snapshot(db_session) -> None:
-    from app.infrastructure.database import init_db
-
-    await init_db()
     incident = models.Incident(
         canonical_category=IncidentCategory.POTHOLE,
         location=_point(),
@@ -105,11 +107,9 @@ async def test_enrichment_creates_snapshot(db_session) -> None:
 @pytest.mark.asyncio
 async def test_list_critical_facilities_endpoint(api_client, db_session) -> None:
     from app.domain.gis_models import CriticalFacility
-    from app.infrastructure.database import init_db
 
-    await init_db()
     facility = CriticalFacility(
-        osm_id="node/api-facility",
+        osm_id=f"node/api-facility-{uuid4()}",
         name="API Test Fire Station",
         facility_type="fire",
         geometry=_point(),

@@ -49,6 +49,22 @@ class Settings(BaseSettings):
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
 
+    #: Trusted OIDC identity-proxy boundary. Municipality APIs reject direct
+    #: role headers unless this secret matches the proxy configuration.
+    identity_proxy_shared_secret: str | None = None
+
+    #: Upload/object storage and background processing.
+    max_upload_bytes: int = 25 * 1024 * 1024
+    allowed_upload_mime_types: list[str] = Field(
+        default_factory=lambda: ["image/jpeg", "image/png", "video/mp4"]
+    )
+    redis_url: str = "redis://localhost:6379/0"
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_bucket_private: str = "civix-private"
+    s3_bucket_public: str = "civix-public"
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+
     #: Phase 2 routing prototype parameters. These are operational defaults,
     #: not scientifically calibrated safety coefficients.
     routing_demo_mode: bool = True

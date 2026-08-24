@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncGenerator
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -18,7 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.domain import models  # noqa: F401
+from app.domain.enums import UserRole
 from app.infrastructure.database import get_db
+from app.security.auth import get_principal
+from app.security.rbac import Principal
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
@@ -71,6 +75,11 @@ async def api_client(
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_principal] = lambda: Principal(
+        user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        role=UserRole.SYSTEM_ADMIN,
+        municipality_id=None,
+    )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client

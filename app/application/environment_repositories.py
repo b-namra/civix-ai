@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from sqlalchemy import desc, select
+from geoalchemy2 import Geography
+from sqlalchemy import cast, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.models import HazardObservation, HydrologySnapshot, WeatherSnapshot
@@ -10,9 +11,26 @@ from app.domain.models import HazardObservation, HydrologySnapshot, WeatherSnaps
 
 async def get_latest_weather_snapshot(
     session: AsyncSession,
+    *,
+    latitude: float,
+    longitude: float,
+    max_distance_m: int = 50_000,
 ) -> WeatherSnapshot | None:
-    """Return the most recent weather snapshot, or None."""
-    stmt = select(WeatherSnapshot).order_by(desc(WeatherSnapshot.fetched_at)).limit(1)
+    """Return the newest snapshot close enough to represent the query point."""
+    target = func.ST_SetSRID(func.ST_MakePoint(longitude, latitude), 4326)
+    stmt = (
+        select(WeatherSnapshot)
+        .where(
+            WeatherSnapshot.location.is_not(None),
+            func.ST_DWithin(
+                cast(WeatherSnapshot.location, Geography),
+                cast(target, Geography),
+                max_distance_m,
+            ),
+        )
+        .order_by(desc(WeatherSnapshot.fetched_at))
+        .limit(1)
+    )
     result = await session.execute(stmt)
     return result.scalars().first()
 

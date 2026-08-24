@@ -17,6 +17,7 @@ def test_incident_category_values_are_stable() -> None:
     expected = {
         "POTHOLE",
         "ROAD_DAMAGE",
+        "SINKHOLE",
         "ILLEGAL_DUMPING",
         "WATERLOGGING",
         "ROAD_OBSTRUCTION",
@@ -25,6 +26,7 @@ def test_incident_category_values_are_stable() -> None:
         "FLOOD",
         "CONSTRUCTION_DISRUPTION",
         "INFRASTRUCTURE_DAMAGE",
+        "UTILITY_DISRUPTION",
         "OTHER",
     }
     assert set(IncidentCategory.values()) == expected

@@ -28,9 +28,12 @@ async def list_incidents(
     category: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    municipality_id: str | None = None,
 ) -> list[IncidentSchema]:
     """Return a page of incidents, optionally filtered by status/category."""
     stmt = select(Incident).order_by(Incident.updated_at.desc())
+    if municipality_id is not None:
+        stmt = stmt.where(Incident.municipality_id == municipality_id)
     if status is not None:
         stmt = stmt.where(Incident.status == status)
     if category is not None:
@@ -46,9 +49,13 @@ async def list_incidents(
     ]
 
 
-async def get_incident(session: AsyncSession, incident_id: str) -> IncidentSchema | None:
+async def get_incident(
+    session: AsyncSession, incident_id: str, *, municipality_id: str | None = None
+) -> IncidentSchema | None:
     """Return a single incident (with its event history) or ``None``."""
     stmt = select(Incident).where(Incident.id == incident_id)
+    if municipality_id is not None:
+        stmt = stmt.where(Incident.municipality_id == municipality_id)
     result = await session.execute(stmt)
     incident = result.scalars().first()
     if incident is None:
@@ -62,9 +69,13 @@ async def count_incidents(session: AsyncSession) -> int:
     return int(result.scalar_one())
 
 
-async def get_observation(session: AsyncSession, observation_id: str) -> ObservationSchema | None:
+async def get_observation(
+    session: AsyncSession, observation_id: str, *, municipality_id: str | None = None
+) -> ObservationSchema | None:
     """Return a single observation or ``None``."""
     stmt = select(Observation).where(Observation.id == observation_id)
+    if municipality_id is not None:
+        stmt = stmt.where(Observation.municipality_id == municipality_id)
     result = await session.execute(stmt)
     observation = result.scalars().first()
     if observation is None:
@@ -79,9 +90,12 @@ async def list_observations(
     category: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    municipality_id: str | None = None,
 ) -> list[ObservationSchema]:
     """Return recent observations with optional canonical filters."""
     stmt = select(Observation).order_by(Observation.created_at.desc())
+    if municipality_id is not None:
+        stmt = stmt.where(Observation.municipality_id == municipality_id)
     if source_type is not None:
         stmt = stmt.where(Observation.source_type == source_type)
     if category is not None:

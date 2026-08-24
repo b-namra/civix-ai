@@ -32,6 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.domain import core_models as core_models  # noqa: F401
 from app.domain.base import Base
 from app.domain.enums import (
     EvidenceStatus,
@@ -39,6 +40,9 @@ from app.domain.enums import (
     IncidentStatus,
     ObservationDataType,
     ObservationSourceType,
+    ObservationVerificationState,
+    PublicVerificationState,
+    PublicVisibilityState,
     RoadCondition,
     RoadEvidenceSource,
     RoutingMode,
@@ -63,10 +67,18 @@ class Observation(Base):
     __tablename__ = "observations"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    municipality_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("municipalities.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    submitting_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     source_type: Mapped[ObservationSourceType] = mapped_column(nullable=False)
     source_provider_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     data_type: Mapped[ObservationDataType] = mapped_column(nullable=False)
     event_category: Mapped[IncidentCategory | None] = mapped_column(nullable=True)
+    submitter_category: Mapped[IncidentCategory | None] = mapped_column(nullable=True)
+    ai_category: Mapped[IncidentCategory | None] = mapped_column(nullable=True)
     location: Mapped[object | None] = mapped_column(
         Geometry("POINT", srid=SRID_WGS84), nullable=True
     )
@@ -77,6 +89,10 @@ class Observation(Base):
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     model_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     source_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_quality: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verification_state: Mapped[ObservationVerificationState] = mapped_column(
+        nullable=False, default=ObservationVerificationState.UNREVIEWED
+    )
     provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     freshness_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -104,7 +120,11 @@ class Incident(Base):
     __tablename__ = "incidents"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    municipality_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("municipalities.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     canonical_category: Mapped[IncidentCategory] = mapped_column(nullable=False, index=True)
+    subtype: Mapped[str | None] = mapped_column(String(128), nullable=True)
     location: Mapped[object | None] = mapped_column(
         Geometry("POINT", srid=SRID_WGS84), nullable=True
     )
@@ -112,13 +132,29 @@ class Incident(Base):
         nullable=False, default=IncidentStatus.DETECTED, index=True
     )
     severity_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    visual_severity: Mapped[float | None] = mapped_column(Float, nullable=True)
     impact_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     priority_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    recurrence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observation_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    road_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("road_segments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ward_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("wards.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    public_visibility_status: Mapped[PublicVisibilityState] = mapped_column(
+        nullable=False, default=PublicVisibilityState.PRIVATE_REVIEW, index=True
+    )
+    public_verification_status: Mapped[PublicVerificationState] = mapped_column(
+        nullable=False, default=PublicVerificationState.UNVERIFIED
+    )
+    operational_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    assigned_entity: Mapped[str | None] = mapped_column(String(255), nullable=True)
     assigned_authority: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -162,6 +198,10 @@ class IncidentEvent(Base):
     previous_state: Mapped[str | None] = mapped_column(String(64), nullable=True)
     new_state: Mapped[str | None] = mapped_column(String(64), nullable=True)
     actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     timestamp: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )

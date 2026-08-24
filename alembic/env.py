@@ -10,18 +10,20 @@ from __future__ import annotations
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
-from sqlalchemy import pool
-from sqlalchemy import engine_from_config, text
+from sqlalchemy import engine_from_config, pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.infrastructure.config import settings
+from alembic import context
+from app.domain import (
+    core_models,  # noqa: F401
+    gis_models,  # noqa: F401
+    models,  # noqa: F401
+)
 
 # Import domain models so their tables are registered on the metadata.
 from app.domain.base import Base  # noqa: F401
-from app.domain import models  # noqa: F401
-from app.domain import gis_models  # noqa: F401
+from app.infrastructure.config import settings
 
 config = context.config
 

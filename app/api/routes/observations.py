@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.repositories import get_observation, list_observations
 from app.application.schemas import ObservationSchema
 from app.infrastructure.database import get_db
+from app.security.auth import require_permission
+from app.security.rbac import Permission, Principal
 
 router = APIRouter(tags=["observations"])
 
@@ -25,6 +27,7 @@ async def get_observations(
     category: str | None = Query(default=None, description="Filter by event category"),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    principal: Principal = Depends(require_permission(Permission.VIEW_INTERNAL_OBSERVATIONS)),
 ) -> list[ObservationSchema]:
     """Return a page of recent persisted observations."""
     items = await list_observations(
@@ -33,6 +36,7 @@ async def get_observations(
         category=category,
         limit=limit,
         offset=offset,
+        municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
     )
     return items
 
@@ -41,9 +45,14 @@ async def get_observations(
 async def get_observation_by_id(
     observation_id: str,
     session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.VIEW_INTERNAL_OBSERVATIONS)),
 ) -> dict[str, Any]:
     """Return a single observation by id, or 404 if not found."""
-    observation = await get_observation(session, observation_id)
+    observation = await get_observation(
+        session,
+        observation_id,
+        municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
+    )
     if observation is None:
         raise HTTPException(status_code=404, detail="Observation not found")
     return observation.model_dump(mode="json")
