@@ -12,15 +12,19 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies first to leverage layer caching.
-COPY pyproject.toml ./
+# Install the package. Source is required by setuptools package discovery;
+# keeping this explicit also prevents the historical empty-wheel build.
+COPY pyproject.toml README.md ./
+COPY app ./app
 RUN pip install --upgrade pip \
     && pip install .
 
-# Copy application source.
-COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
+
+RUN useradd --create-home --uid 10001 civix \
+    && chown -R civix:civix /app
+USER civix
 
 EXPOSE 8000
 

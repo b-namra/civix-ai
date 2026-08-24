@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://civix.ai/schemas/dataset-manifest-v1.json",
+  "title": "Civix Nepal dataset manifest",
+  "type": "object",
+  "required": ["manifest_version", "dataset_version", "items"],
+  "properties": {
+    "manifest_version": {"const": "1.0"},
+    "dataset_version": {"type": "string", "minLength": 1},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "source", "license", "geographic_region", "captured_at",
+          "category", "annotation_version", "privacy_status", "split", "sha256"
+        ],
+        "properties": {
+          "id": {"type": "string"},
+          "source": {"type": "string"},
+          "license": {"type": "string"},
+          "geographic_region": {"type": "string"},
+          "captured_at": {"type": "string", "format": "date-time"},
+          "category": {"type": "string"},
+          "annotation_version": {"type": "string"},
+          "privacy_status": {"enum": ["RAW_PRIVATE", "REDACTED", "APPROVED_RESEARCH"]},
+          "split": {"enum": ["TRAIN", "VALIDATION", "TEST", "UNASSIGNED"]},
+          "group_id": {"type": "string", "description": "Geographic/video capture group"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

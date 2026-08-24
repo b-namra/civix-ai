@@ -5,6 +5,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .venv/
+*.egg-info/
 
 # Runtime configuration
 .env
@@ -20,6 +21,16 @@ frontend/*.tsbuildinfo
 
 # Reproducible generated geospatial artifacts
 data/generated/
+
+# DVC-managed Nepal dataset payloads (manifests and placeholders remain in Git)
+datasets/raw/**
+datasets/interim/**
+datasets/processed/**
+datasets/annotations/**
+datasets/splits/**
+!datasets/**/.gitkeep
+datasets/.dvc/cache/
+datasets/metadata/validation-report.json
 
 # Editors and operating systems
 .DS_Store

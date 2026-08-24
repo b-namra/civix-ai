@@ -1,0 +1,9 @@
+stages:
+  validate_manifest:
+    cmd: python scripts/validate_dataset_manifest.py datasets/metadata/manifest.json
+    deps:
+      - scripts/validate_dataset_manifest.py
+      - datasets/metadata/manifest.schema.json
+      - datasets/metadata/manifest.json
+    outs:
+      - datasets/metadata/validation-report.json

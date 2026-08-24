@@ -31,9 +31,50 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-civix}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-civix}
       POSTGRES_DB: ${POSTGRES_DB:-civix}
-      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+      CORS_ALLOW_ORIGINS: '${CORS_ALLOW_ORIGINS:-["*"]}'
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-civix}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-me-locally}
     ports:
       - "8000:8000"
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - civix-redis:/data
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-civix}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-locally}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - civix-minio:/data
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A app.worker.celery_app worker --loglevel=INFO
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-civix}:${POSTGRES_PASSWORD:-civix}@db:5432/${POSTGRES_DB:-civix}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-civix}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-me-locally}
+
 volumes:
   civix-pgdata:
+  civix-redis:
+  civix-minio:
