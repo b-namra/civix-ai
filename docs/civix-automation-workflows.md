@@ -33,3 +33,21 @@ observed/generated/fetched timestamps, units, quality/freshness, raw payload
 where useful, and provider health. A failure can serve explicitly stale cached
 data, never falsely fresh data.
 
+
+## What runs today for `observation.received`
+
+Only fusion, road snapping, scoring-input assessment and review policy are
+implemented. Media validation, privacy processing, AI inference, environmental
+enrichment and urban-state updates are still planned.
+
+- Celery beat polls the outbox every 5 seconds (`app/worker.py`). One row is
+  claimed with `FOR UPDATE SKIP LOCKED` (`app/services/outbox.py`).
+- A failed event records `attempts` and `last_error` and backs off; after 8
+  attempts it stays unprocessed for a person to inspect.
+- `app/services/report_pipeline.py` compares the report with open incidents
+  within 250 m and 48 h. It merges only on a score of at least 0.78, the same
+  known category, and 40 m or less (unless image similarity corroborates).
+  Anything uncertain becomes a separate incident marked `MERGE_REVIEW`.
+- Severity, confidence and priority stay null until real inputs exist.
+  Incidents stay `PRIVATE_REVIEW`.
+- Photo AI implements `PhotoAnalyser` (`app/application/photo_analysis.py`).
