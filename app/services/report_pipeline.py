@@ -57,10 +57,7 @@ async def process_observation(
 
     # One report at a time per municipality, so that two workers handling
     # reports of the same problem cannot both create an incident.
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"fusion:{observation.municipality_id}"},
-    )
+    await lock_municipality(session, observation.municipality_id)
     await session.refresh(observation)
     if observation.incident_id is not None:
         return observation.incident_id
@@ -156,6 +153,14 @@ async def process_observation(
     )
     await session.flush()
     return incident.id
+
+
+async def lock_municipality(session: AsyncSession, municipality_id: uuid.UUID) -> None:
+    """Hold, until commit, the right to change which reports belong to which incident."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"fusion:{municipality_id}"},
+    )
 
 
 def _geography(observation: Observation) -> Any:
@@ -291,4 +296,9 @@ def _apply_assessment(incident: Incident, road: RoadSegment | None) -> Assessmen
     return assessment
 
 
-__all__ = ["MERGE_REVIEW", "ROAD_SNAP_DISTANCE_M", "process_observation"]
+__all__ = [
+    "MERGE_REVIEW",
+    "ROAD_SNAP_DISTANCE_M",
+    "lock_municipality",
+    "process_observation",
+]
