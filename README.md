@@ -32,11 +32,14 @@ pytest · httpx.
 
 ## Quick start
 
+Install with the locked versions in `uv.lock` (needs [uv](https://docs.astral.sh/uv/)):
+
 ```bash
-pip install .
+uv sync --locked
 cp .env.example .env   # adjust DATABASE_URL / credentials
-alembic upgrade head
-uvicorn app.api.main:app --reload
+uv run alembic upgrade head
+uv run python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz
+uv run uvicorn app.api.main:app --reload
 ```
 
 Or with Docker:

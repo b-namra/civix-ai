@@ -103,12 +103,16 @@ class RerouteResponse(BaseModel):
 
 
 class RoadEvidenceCreate(BaseModel):
+    """A road report from the browser.
+
+    Source, confidence and verification status are not accepted: the server sets
+    them from who is signed in, so a request can't claim to be an official report.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     road_segment_id: str = Field(min_length=1, max_length=128)
     condition: RoadCondition
-    source_type: RoadEvidenceSource = RoadEvidenceSource.CITIZEN_REPORT
-    confidence: float | None = Field(default=None, ge=0, le=1)
     notes: str | None = Field(default=None, max_length=1000)
     media_reference: str | None = Field(default=None, max_length=1024)
 

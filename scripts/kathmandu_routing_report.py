@@ -3,7 +3,7 @@
 Run after ``scripts/build_kathmandu_routing_data.py`` has imported a map::
 
     python scripts/kathmandu_routing_report.py --out data/generated/routing-report
-    python scripts/kathmandu_routing_report.py --out data/generated/routing-report --plot   # also draws PNGs
+    python scripts/kathmandu_routing_report.py --plot   # also draws PNG maps
 
 The place coordinates below are approximate points in each neighbourhood, chosen by hand.
 Times are estimates from the configured road speeds, not measured traffic.

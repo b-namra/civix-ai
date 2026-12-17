@@ -457,6 +457,14 @@ class RoadNetwork:
             overlap |= self.overlapping(index)
         return closed, overlap - closed
 
+    def blocked_segment_ids(self, evidence: Sequence[EvidenceRecord], now: datetime) -> set[str]:
+        """Stretch IDs that routing must not use: closed ones and ones overlapping them.
+
+        Planning and rerouting both use this, so they can't disagree about a road.
+        """
+        closed, overlap = self.closures(evidence, now)
+        return {self.stretches[i].id for i in closed | overlap}
+
     # ------------------------------------------------------------------ search
 
     def route(

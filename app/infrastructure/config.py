@@ -74,7 +74,6 @@ class Settings(BaseSettings):
     #: Seconds between checks for a newer imported road network.
     routing_network_refresh_seconds: float = 60.0
     routing_default_evidence_ttl_minutes: int = 120
-    routing_trusted_closure_confidence: float = 0.9
     #: Another stretch counts as the same physical road as a closed stretch when
     #: at least ``routing_overlap_min_length_m`` of it lies within
     #: ``routing_overlap_tolerance_m`` of the closed line, on the same level,

@@ -24,7 +24,7 @@ from app.application.routing_schemas import (
     RouteResponse,
     RouteSegmentResponse,
 )
-from app.domain.enums import RoutingMode
+from app.domain.enums import RoadEvidenceSource, RoutingMode
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.risk import FRAMES, build_demo_grid
@@ -181,11 +181,13 @@ async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceRespo
         raise _http_error(exc) from exc
     if not network.segment_exists(payload.road_segment_id):
         raise HTTPException(status_code=422, detail="Unknown road segment")
+    # No login exists on this endpoint, so every report is an anonymous citizen
+    # report and stays PENDING. It never closes a road.
     record = service.submit_evidence(
         segment_id=payload.road_segment_id,
         condition=payload.condition,
-        source_type=payload.source_type,
-        confidence=payload.confidence,
+        source_type=RoadEvidenceSource.CITIZEN_REPORT,
+        confidence=None,
         notes=payload.notes,
         media_reference=payload.media_reference,
     )

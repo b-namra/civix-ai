@@ -5,16 +5,17 @@
 ## Run
 
 ```bash
-alembic upgrade head
+uv sync --locked          # installs the exact versions in uv.lock
+uv run alembic upgrade head
 
 # From a file you already have (.osm or .osm.gz):
-python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz
+uv run python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz
 
 # Or download it from Overpass first:
-python scripts/build_kathmandu_routing_data.py --download data/generated/kathmandu-valley.osm.gz
+uv run python scripts/build_kathmandu_routing_data.py --download data/generated/kathmandu-valley.osm.gz
 
 # Check the numbers without writing to the database:
-python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz --dry-run
+uv run python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz --dry-run
 ```
 
 The valley bounds default to west 85.18, south 27.57, east 85.56, north 27.83 (`routing_import_bounds` in config) and can be overridden with `--west`, `--south`, `--east` and `--north`. The Overpass query uses OSM's (south, west, north, east) order. A manifest with counts and the import version is written to `data/generated/`, which Git ignores. Never commit the map file itself.
@@ -36,9 +37,9 @@ If anything fails, the transaction rolls back and the previous map is untouched.
 ## Checking an import
 
 ```bash
-python scripts/kathmandu_routing_report.py --out data/generated/routing-report --plot
+uv run --with matplotlib python scripts/kathmandu_routing_report.py --plot
 ```
 
-This prints the network size and connectivity, times five sample trips for each vehicle, closes one stretch on the Kalanki to Thapathali route to show the detour, and with `--plot` (needs matplotlib) draws PNG maps. The trip end points are approximate neighbourhood points.
+This prints the network size and connectivity, times five sample trips for each vehicle, closes one stretch on the Kalanki to Thapathali route to show the detour, and with `--plot` draws PNG maps (matplotlib isn't a project dependency, hence `--with matplotlib`). The trip end points are approximate neighbourhood points.
 
 OSM data quality varies, and an imported road is not evidence that it is passable.

@@ -31,9 +31,9 @@ FASTEST minimises estimated travel time. SAFEST multiplies each stretch's time b
 
 ## Closures
 
-Verified `IMPASSABLE` evidence closes a stretch, which blocks both directions. Roads that only share a junction with it stay usable, so a trip starting beside a closure finds its detour instead of failing.
+Only verified `IMPASSABLE` evidence closes a stretch, which blocks both directions. A report from the browser can't name its own source, confidence or status: the server records it as a `PENDING` citizen report, and pending evidence never closes a road, whatever it claims. Roads that only share a junction with it stay usable, so a trip starting beside a closure finds its detour instead of failing.
 
-Some OSM data draws the same road twice. A stretch is also blocked when at least 10 m of it runs within 3 m of the closed stretch, on the same `layer` and with the same bridge flag, ignoring the 10 m next to each end of the closed stretch. A parallel road a lane away, a bridge over the closed road and a road underneath it are not blocked. If every path is blocked, the answer is `NO_SAFE_ROUTE`; a hazardous route is never returned silently.
+Some OSM data draws the same road twice. A stretch is also blocked when at least 10 m of it runs within 3 m of the closed stretch, on the same `layer` and with the same bridge flag, ignoring the 10 m next to each end of the closed stretch. A parallel road a lane away, a bridge over the closed road and a road underneath it are not blocked. If every path is blocked, the answer is `NO_SAFE_ROUTE`; a hazardous route is never returned silently. Planning and `/routes/reroute` both ask `RoadNetwork.blocked_segment_ids` which stretches are blocked, so they can't disagree about a road.
 
 ## API
 

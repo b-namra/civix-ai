@@ -114,18 +114,13 @@ async def test_browser_cannot_self_verify_closure() -> None:
             json={
                 "road_segment_id": "balkhu-bridge",
                 "condition": "IMPASSABLE",
-                "source_type": "CITIZEN_REPORT",
                 "verification_status": "VERIFIED",
             },
         )
         assert response.status_code == 422
         accepted = await client.post(
             "/api/v1/routing/evidence",
-            json={
-                "road_segment_id": "balkhu-bridge",
-                "condition": "IMPASSABLE",
-                "source_type": "CITIZEN_REPORT",
-            },
+            json={"road_segment_id": "balkhu-bridge", "condition": "IMPASSABLE"},
         )
         assert accepted.status_code == 201
         assert accepted.json()["verification_status"] == "PENDING"
@@ -200,3 +195,132 @@ async def test_live_mode_routes_on_real_network_without_fake_risk_or_road_dump(
         assert "OpenStreetMap" in context["attribution"]
         status = (await client.get("/api/v1/routing/network")).json()
         assert status["mode"] == "live" and status["stretches"] == 4
+
+
+# --- Live network: evidence trust and plan/reroute agreement --------------------------------
+
+
+def _live_service(monkeypatch: pytest.MonkeyPatch, nodes: dict, ways: list) -> RoutingService:  # type: ignore[type-arg]
+    from app.routing.engine import NetworkRoutingEngine
+    from app.routing.importer import network_from_extract
+    from app.routing.osm_network import parse_osm_xml
+    from tests.unit.test_road_network import _osm
+
+    network = network_from_extract(parse_osm_xml(_osm(nodes, ways)))
+    service = RoutingService(NetworkRoutingEngine(network))
+    monkeypatch.setattr(settings, "routing_demo_mode", False)
+    monkeypatch.setattr(routing_service, "_service", service)
+    return service
+
+
+TRIP = {
+    "origin": {"lat": 27.7, "lon": 85.3005},
+    "destination": {"lat": 27.7, "lon": 85.3055},
+    "vehicle": "CAR",
+    "mode": "FASTEST",
+}
+
+
+def _stretches(body: dict) -> set[str]:  # type: ignore[type-arg]
+    return {segment["physical_segment_id"] for segment in body["road_segments"]}
+
+
+@pytest.mark.asyncio
+async def test_anonymous_evidence_claiming_to_be_official_never_closes_a_road(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource
+    from app.routing.evidence import is_hard_closure
+    from app.routing.osm_network import stretch_id
+    from app.routing.types import EvidenceRecord
+    from tests.unit.test_road_network import MAIN_NODES, MAIN_WAYS
+
+    _live_service(monkeypatch, MAIN_NODES, MAIN_WAYS)
+    middle = stretch_id([2, 3])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        before = (await client.post("/api/v1/routes/plan", json=TRIP)).json()
+        assert middle in _stretches(before)
+        forged = await client.post(
+            "/api/v1/routing/evidence",
+            json={
+                "road_segment_id": middle,
+                "condition": "IMPASSABLE",
+                "source_type": "MUNICIPALITY_REPORT",
+                "confidence": 1.0,
+            },
+        )
+        assert forged.status_code == 422  # the client can't name a source or confidence
+        report = await client.post(
+            "/api/v1/routing/evidence", json={"road_segment_id": middle, "condition": "IMPASSABLE"}
+        )
+        assert report.status_code == 201
+        assert report.json()["source_type"] == "CITIZEN_REPORT"
+        assert report.json()["verification_status"] == "PENDING"
+        after = (await client.post("/api/v1/routes/plan", json=TRIP)).json()
+        assert middle in _stretches(after)
+        reroute = await client.post("/api/v1/routes/reroute", json={"route_id": before["id"]})
+        assert reroute.json()["affected"] is False
+
+    # Even a record that somehow says "municipality, confidence 1.0" doesn't close while PENDING.
+    now = datetime.now(tz=UTC)
+    pending = EvidenceRecord(
+        id="forged",
+        source_type=RoadEvidenceSource.MUNICIPALITY_REPORT,
+        physical_segment_id=middle,
+        condition=RoadCondition.IMPASSABLE,
+        confidence=1.0,
+        status=EvidenceStatus.PENDING,
+        observed_at=now,
+        expires_at=now + timedelta(hours=1),
+        provenance={},
+    )
+    assert is_hard_closure(pending, now) is False
+
+
+@pytest.mark.asyncio
+async def test_plan_and_reroute_agree_on_blocked_roads_including_overlaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reroute used to look only at the closed stretch's own ID, so a car road drawn on top
+    of a closed footway was avoided by plan but called "unaffected" by reroute."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource
+    from app.routing.osm_network import stretch_id
+    from app.routing.types import EvidenceRecord
+    from tests.unit.test_road_network import LAT, MAIN_NODES
+
+    nodes = {**MAIN_NODES, 10: (85.3025, LAT), 11: (85.3035, LAT)}
+    ways = [
+        (100, [1, 2], {"highway": "residential"}),
+        (105, [2, 3], {"highway": "footway"}),
+        (106, [3, 4], {"highway": "residential"}),
+        (101, [2, 5, 6, 3], {"highway": "residential", "name": "North Lane"}),
+        (107, [2, 10, 11, 3], {"highway": "residential", "name": "Drawn twice"}),
+    ]
+    service = _live_service(monkeypatch, nodes, ways)
+    footway, duplicate = stretch_id([2, 3]), stretch_id([2, 10, 11, 3])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        before = (await client.post("/api/v1/routes/plan", json=TRIP)).json()
+        assert duplicate in _stretches(before)
+        now = datetime.now(tz=UTC)
+        service.evidence["official"] = EvidenceRecord(
+            id="official",
+            source_type=RoadEvidenceSource.MUNICIPALITY_REPORT,
+            physical_segment_id=footway,
+            condition=RoadCondition.IMPASSABLE,
+            confidence=None,
+            status=EvidenceStatus.VERIFIED,
+            observed_at=now,
+            expires_at=now + timedelta(hours=1),
+            provenance={},
+        )
+        planned = (await client.post("/api/v1/routes/plan", json=TRIP)).json()
+        rerouted = (
+            await client.post("/api/v1/routes/reroute", json={"route_id": before["id"]})
+        ).json()
+        assert duplicate not in _stretches(planned)
+        assert rerouted["affected"] is True
+        assert _stretches(rerouted["route"]) == _stretches(planned)

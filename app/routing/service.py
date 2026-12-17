@@ -247,29 +247,26 @@ class RoutingService:
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
         current = self.routes[route_id]
-        active_segments = {
-            record.physical_segment_id
-            for record in self.active_evidence()
-            if record.status == EvidenceStatus.VERIFIED
-        }
-        route_segments = {edge.physical_segment_id for edge in current.edges}
-        affected = bool(active_segments & route_segments)
-        if not affected:
+        network = await self.network()
+        # Same rule as planning: a road is blocked when the router would refuse it.
+        blocked = network.blocked_segment_ids(self.active_evidence(), datetime.now(tz=UTC))
+        hits = [edge for edge in current.edges if edge.physical_segment_id in blocked]
+        if not hits:
             return current, False, "Current route is unaffected by the latest evidence."
         replacement = await self.plan(
-            current.origin, current.destination, RoutingMode.SAFEST, current.frame, current.vehicle
+            current.origin, current.destination, current.mode, current.frame, current.vehicle
         )
+        names = sorted({edge.name or "an unnamed road" for edge in hits})
         replacement.explanation.append(
             RouteExplanation(
                 type="DYNAMIC_REROUTE",
-                message=(
-                    "Route updated because verified road-condition evidence affects the "
-                    "active path."
-                ),
+                message=f"Route updated because {', '.join(names)} is closed on the old route.",
+                segment_id=hits[0].physical_segment_id,
+                segment_name=hits[0].name,
                 source="Civix routing impact service",
             )
         )
-        return replacement, True, "Route updated — flooding or a road closure was reported ahead."
+        return replacement, True, "Route updated: a road on your route is closed."
 
 
 def build_demo_service() -> RoutingService:
