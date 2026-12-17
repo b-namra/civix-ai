@@ -7,11 +7,20 @@ fixture and its simulated risk grid exist only when ``routing_demo_mode`` is on.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
+from app.application.road_update_schemas import (
+    PositionRequest,
+    ProposalAnswer,
+    ProposalResponse,
+    TripStatus,
+)
 from app.application.routing_schemas import (
     DemoScenarioRequest,
     RerouteRequest,
@@ -27,6 +36,7 @@ from app.application.routing_schemas import (
 from app.domain.enums import RoadEvidenceSource, RoutingMode
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
+from app.routing.live import Trip
 from app.routing.risk import FRAMES, build_demo_grid
 from app.routing.service import RoutingService, get_routing_service
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
@@ -34,13 +44,21 @@ from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
 router = APIRouter(tags=["routing"])
 
 #: Errors that mean "the server can't route right now", not "your request is bad".
-UNAVAILABLE_CODES = {"ROAD_NETWORK_NOT_IMPORTED", "ROAD_NETWORK_UNAVAILABLE"}
+UNAVAILABLE_CODES = {
+    "ROAD_NETWORK_NOT_IMPORTED",
+    "ROAD_NETWORK_UNAVAILABLE",
+    "ROAD_UPDATES_UNAVAILABLE",
+}
 NO_HAZARD_DATA = {"code": "NO_HAZARD_DATA", "message": "No hazard data yet."}
 
 
 def _http_error(exc: RoutingError) -> HTTPException:
     status = 503 if exc.code in UNAVAILABLE_CODES else 422
-    return HTTPException(status_code=status, detail={"code": exc.code, "message": str(exc)})
+    detail: dict[str, Any] = {"code": exc.code, "message": str(exc)}
+    details = {k: v for k, v in exc.details.items() if not k.startswith("_")}
+    if details:
+        detail["details"] = details
+    return HTTPException(status_code=status, detail=detail)
 
 
 def _route_response(route: CalculatedRoute, *, demo: bool) -> RouteResponse:
@@ -86,6 +104,10 @@ def _route_response(route: CalculatedRoute, *, demo: bool) -> RouteResponse:
             "evaluated_at": datetime.now(tz=UTC).isoformat(),
         },
         calculation_ms=route.calculation_ms,
+        depart_at=route.depart_at,
+        arrive_at=(
+            route.depart_at + timedelta(seconds=route.duration_seconds) if route.depart_at else None
+        ),
     )
 
 
@@ -114,6 +136,7 @@ async def _plan(payload: RoutePlanRequest, mode: RoutingMode | None = None) -> R
             mode or payload.mode,
             payload.frame,
             payload.vehicle,
+            payload.depart_at,
         )
     except RoutingError as exc:
         raise _http_error(exc) from exc
@@ -156,6 +179,149 @@ async def reroute(payload: RerouteRequest) -> RerouteResponse:
     return RerouteResponse(
         affected=affected, message=message, route=_route_response(route, demo=service.is_demo)
     )
+
+
+# ------------------------------------------------------------------ live trips
+
+
+def _trip_status(service: RoutingService, trip: Trip, *, with_route: bool = False) -> TripStatus:
+    now = datetime.now(tz=UTC)
+    progress = trip.progress_s(now)
+    proposal = trip.proposal
+    return TripStatus(
+        trip_id=trip.id,
+        revision=trip.revision,
+        state=trip.state,
+        route_id=trip.route.id,
+        progress_s=round(progress, 1),
+        remaining_s=round(trip.route.duration_seconds - progress, 1),
+        eta=trip.eta(now),
+        blockage=trip.blockage.as_dict() if trip.blockage else None,
+        proposal=None
+        if proposal is None
+        else ProposalResponse(
+            id=proposal.id,
+            kind=proposal.kind,
+            message=proposal.message,
+            created_at=proposal.created_at,
+            blockage=proposal.blockage.as_dict() if proposal.blockage else None,
+            old_eta=proposal.old_eta,
+            new_eta=proposal.new_eta,
+            old_remaining_s=proposal.old_remaining_s,
+            new_remaining_s=proposal.new_remaining_s,
+            saving_s=(
+                proposal.old_remaining_s - proposal.new_remaining_s
+                if proposal.old_remaining_s is not None and proposal.new_remaining_s is not None
+                else None
+            ),
+            retry_after=proposal.retry_after,
+            route=_route_response(proposal.route, demo=service.is_demo) if proposal.route else None,
+        ),
+        checked_at=trip.checked_at,
+        check_ms=round(trip.check_ms, 1),
+        route=_route_response(trip.route, demo=service.is_demo) if with_route else None,
+    )
+
+
+async def _open_trip(trip_id: str) -> tuple[RoutingService, Trip]:
+    service = get_routing_service()
+    trip = service.live.trips.get(trip_id)
+    if trip is None:
+        route = service.routes.get(trip_id)
+        if route is None:
+            raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
+        trip = service.live.open(route)
+        await _check(service, trip, force=True)
+    trip.touch()
+    return service, trip
+
+
+async def _check(service: RoutingService, trip: Trip, *, force: bool = False) -> None:
+    try:
+        await service.live.check(trip, force=force)
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/routes/{trip_id}/live", response_model=TripStatus)
+async def trip_status(trip_id: str) -> TripStatus:
+    """Polling fallback for the event stream."""
+    service, trip = await _open_trip(trip_id)
+    board = await service.conditions()
+    if trip.checked_version != board.version:
+        await _check(service, trip)
+    return _trip_status(service, trip)
+
+
+@router.get("/routes/{trip_id}/events")
+async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
+    """Server-Sent Events: a ``status`` event now and whenever the trip changes."""
+    service, trip = await _open_trip(trip_id)
+    queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
+    trip.queues.add(queue)
+
+    async def stream() -> AsyncIterator[str]:
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                status = _trip_status(service, trip)
+                yield f"event: status\nid: {trip.revision}\ndata: {status.model_dump_json()}\n\n"
+                while True:
+                    try:
+                        await asyncio.wait_for(queue.get(), timeout=15)
+                        break
+                    except TimeoutError:
+                        trip.touch()
+                        yield ": keep-alive\n\n"
+                    if await request.is_disconnected():
+                        return
+        finally:
+            trip.queues.discard(queue)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/routes/{trip_id}/position", response_model=TripStatus)
+async def trip_position(trip_id: str, payload: PositionRequest) -> TripStatus:
+    service, trip = await _open_trip(trip_id)
+    try:
+        off_route = await service.live.report_position(
+            trip, RoutePoint(payload.lat, payload.lon), datetime.now(tz=UTC)
+        )
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    status = _trip_status(service, trip)
+    status.off_route_m = round(off_route, 1)
+    return status
+
+
+@router.post("/routes/{trip_id}/accept", response_model=TripStatus)
+async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
+    service, trip = await _open_trip(trip_id)
+    try:
+        service.live.accept(trip, payload.proposal_id)
+    except KeyError as exc:
+        raise HTTPException(
+            409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
+        ) from exc
+    await _check(service, trip, force=True)
+    return _trip_status(service, trip, with_route=True)
+
+
+@router.post("/routes/{trip_id}/keep", response_model=TripStatus)
+async def trip_keep(trip_id: str, payload: ProposalAnswer) -> TripStatus:
+    service, trip = await _open_trip(trip_id)
+    try:
+        service.live.keep(trip, payload.proposal_id)
+    except KeyError as exc:
+        raise HTTPException(
+            409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
+        ) from exc
+    return _trip_status(service, trip)
 
 
 @router.get("/routes/{route_id}", response_model=RouteResponse)

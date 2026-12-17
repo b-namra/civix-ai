@@ -173,6 +173,28 @@ async def test_road_merely_near_a_closure_stays_usable() -> None:
 
 @pytest.mark.asyncio
 async def test_no_safe_route_when_every_path_is_closed() -> None:
+    a = TopologyNode("a", RoutePoint(27.7000, 85.3000))
+    b = TopologyNode("b", RoutePoint(27.7000, 85.3010))
+    d = TopologyNode("d", RoutePoint(27.7000, 85.3020))
+    g = TopologyNode("g", RoutePoint(27.7000, 85.3030))
+    engine = InMemoryRoutingEngine(
+        [a, b, d, g], [_edge("ab", "ab", a, b), _edge("bd", "bd", b, d), _edge("dg", "dg", d, g)]
+    )
+    with pytest.raises(RoutingError) as error:
+        await engine.calculate_route(
+            RoutePoint(27.7000, 85.3000),
+            RoutePoint(27.7000, 85.3030),
+            mode=RoutingMode.SAFEST,
+            frame="NOW",
+            evidence=[_verified_closure("bd")],
+        )
+    assert error.value.code == "NO_SAFE_ROUTE"
+    # The closure ends in an hour, so the error says when a route opens.
+    assert "retry_after" in error.value.details
+
+
+@pytest.mark.asyncio
+async def test_destination_on_a_closed_road_is_reported_not_moved() -> None:
     engine, _ = _safety_graph(False)
     with pytest.raises(RoutingError) as error:
         await engine.calculate_route(
@@ -182,7 +204,7 @@ async def test_no_safe_route_when_every_path_is_closed() -> None:
             frame="NOW",
             evidence=[_verified_closure("bd")],
         )
-    assert error.value.code == "NO_SAFE_ROUTE"
+    assert error.value.code == "DESTINATION_ON_CLOSED_ROAD"
 
 
 def test_snapping_uses_road_lines_and_rejects_excessive_distance() -> None:

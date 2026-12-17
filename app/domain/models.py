@@ -20,6 +20,7 @@ from typing import Any
 
 from geoalchemy2 import Geometry
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     Float,
     ForeignKey,
@@ -495,3 +496,91 @@ __all__ = [
     "RouteRequest",
     "SRID_WGS84",
 ]
+
+
+class OfficialCredential(Base):
+    """Password login for a municipal user. Created only by an administrator script."""
+
+    __tablename__ = "official_credentials"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    #: ``scrypt$n$r$p$salt$hash``; see :mod:`app.security.passwords`.
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class OfficialSession(Base):
+    """A signed-in official. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "official_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RoadUpdate(Base):
+    """An official closure, restriction, one-way change or slowdown. Never deleted."""
+
+    __tablename__ = "road_updates"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    municipality_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("municipalities.id"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    cause: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: ``[{"stretch_id": ..., "direction": "BOTH"|"FORWARD"|"BACKWARD"}, ...]``
+    segments: Mapped[list[dict[str, str]]] = mapped_column(JSONB, nullable=False)
+    allowed_vehicles: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    slowdown_factor: Mapped[float | None] = mapped_column(Float)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expected_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+    road_names: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    #: GeoJSON MultiLineString snapshot, so the update still shows after a map re-import.
+    geometry: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    import_version: Mapped[str | None] = mapped_column(String(128))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class RoadUpdateEvent(Base):
+    """Append-only history of a road update (the database refuses edits and deletes)."""
+
+    __tablename__ = "road_update_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    road_update_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("road_updates.id"), nullable=False, index=True
+    )
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)

@@ -269,3 +269,46 @@ class RoadEvidenceSource(StrEnum):
     FLOOD_MODEL = "FLOOD_MODEL"
     EMERGENCY_SERVICE_REPORT = "EMERGENCY_SERVICE_REPORT"
     SIMULATED = "SIMULATED"
+
+
+class RoadUpdateKind(StrEnum):
+    """What an official road update does to the selected stretches."""
+
+    CLOSED = "CLOSED"  # nobody passes
+    VEHICLE_RESTRICTION = "VEHICLE_RESTRICTION"  # only the listed vehicles pass
+    ONE_WAY = "ONE_WAY"  # only the selected direction stays open
+    SLOW = "SLOW"  # passable, but slower or difficult
+
+
+class RoadUpdateCause(StrEnum):
+    CONSTRUCTION = "CONSTRUCTION"
+    WATERLOGGING = "WATERLOGGING"
+    FLOOD = "FLOOD"
+    FALLEN_TREE = "FALLEN_TREE"
+    ACCIDENT = "ACCIDENT"
+    LANDSLIDE = "LANDSLIDE"
+    EVENT = "EVENT"
+    OTHER = "OTHER"
+
+
+class RoadUpdateDirection(StrEnum):
+    """Direction relative to the stretch's stored geometry (first point to last)."""
+
+    BOTH = "BOTH"
+    FORWARD = "FORWARD"
+    BACKWARD = "BACKWARD"
+
+
+class RoadUpdateStatus(StrEnum):
+    """Derived from the update's times; never stored."""
+
+    PLANNED = "PLANNED"
+    ACTIVE = "ACTIVE"
+    ENDED = "ENDED"
+
+
+class RoadUpdateAction(StrEnum):
+    CREATED = "CREATED"
+    EDITED = "EDITED"
+    ENDED_EARLY = "ENDED_EARLY"
+    EXTENDED = "EXTENDED"

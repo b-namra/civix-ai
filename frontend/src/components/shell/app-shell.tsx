@@ -7,7 +7,7 @@ import { Bell, ChevronDown, CircleUserRound, MapPinned, Search } from "lucide-re
 import { useWorkspace } from "@/app/providers";
 import { CommandPalette } from "@/components/shell/command-palette";
 
-const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["City overview", "/analytics"]] as const;
+const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["Road updates", "/official"], ["City overview", "/analytics"]] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

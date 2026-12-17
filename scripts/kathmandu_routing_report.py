@@ -251,8 +251,7 @@ def run(out: Path, plot: bool) -> dict[str, Any]:
         after["uses_closed_stretch"] = any(
             e.physical_segment_id == closed["stretch_id"] for e in after_route.edges
         )
-        after["closed_stretches"] = after_route.provenance.get("closed_stretches")
-        after["overlap_blocked_stretches"] = after_route.provenance.get("overlap_blocked_stretches")
+        after["conditions_version"] = after_route.provenance.get("conditions_version")
     except RoutingError as exc:
         after_route = None
         after = {"error": exc.code, "message": str(exc)}

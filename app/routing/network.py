@@ -13,9 +13,14 @@ How a route is found
    destination divided by the fastest speed any road allows this vehicle, so it
    can never overestimate. That keeps A* exact (the same answer as Dijkstra)
    while exploring far fewer junctions.
-4. **Closures.** A verified closure removes its stretch (both directions).
-   A different stretch is also removed only if it genuinely overlaps the closed
-   one: at least ``routing_overlap_min_length_m`` of it lies within
+4. **Time-aware conditions.** The search keeps, for every junction, the
+   estimated time the traveller gets there. Before using a road it asks
+   :class:`~app.routing.conditions.RoadConditions` about that road *at that
+   time*, for that vehicle: closed (skip it), slower (multiply its time) or
+   normal. A closure therefore only matters to trips that reach it while it
+   is in force.
+5. **Overlaps.** A full closure also removes other stretches that genuinely
+   overlap it: at least ``routing_overlap_min_length_m`` of them lies within
    ``routing_overlap_tolerance_m`` of the closed line, on the same level
    (same bridge flag and OSM layer), not counting the area within
    ``routing_overlap_junction_clearance_m`` of the closed stretch's ends.
@@ -33,10 +38,18 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.domain.enums import RoutingMode, Vehicle
 from app.infrastructure.config import settings
-from app.routing.evidence import condition_multiplier, influences_routing, is_hard_closure
+from app.routing.conditions import (
+    OPEN,
+    RoadConditions,
+    StretchCondition,
+    StretchEffect,
+    effects_from_evidence,
+)
+from app.routing.evidence import condition_multiplier, influences_routing
 from app.routing.types import (
     CalculatedRoute,
     EvidenceRecord,
@@ -58,9 +71,59 @@ VEHICLE_LABEL = {Vehicle.CAR: "cars", Vehicle.MOTORCYCLE: "motorbikes", Vehicle.
 class RoutingError(ValueError):
     """A stable routing failure surfaced by the application API."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.details: dict[str, Any] = details or {}
+
+
+CAUSE_TEXT = {
+    "CONSTRUCTION": "construction",
+    "WATERLOGGING": "waterlogging",
+    "FLOOD": "flooding",
+    "FALLEN_TREE": "a fallen tree",
+    "ACCIDENT": "an accident",
+    "LANDSLIDE": "a landslide",
+    "EVENT": "an event",
+    "OTHER": "other reasons",
+}
+
+
+def local_time(value: datetime) -> str:
+    """Kathmandu wall-clock time for messages, e.g. ``5:30 PM on 18 Dec``."""
+    local = value.astimezone(ZoneInfo(settings.display_timezone))
+    return f"{local.strftime('%I:%M %p').lstrip('0')} on {local.day} {local.strftime('%b')}"
+
+
+def describe_effect(effect: StretchEffect, vehicle: Vehicle | None = None) -> str:
+    """Plain words for an effect: ``closed for construction until 5:30 PM on 18 Dec``."""
+    if effect.kind == "SLOW":
+        what = f"slow ({effect.time_factor:g}x the usual time)"
+    elif effect.kind == "ONE_WAY":
+        what = "one-way in the other direction"
+    elif effect.kind == "VEHICLE_RESTRICTION" and vehicle is not None:
+        what = f"closed to {VEHICLE_LABEL[vehicle]}"
+    else:
+        what = "closed"
+    if effect.cause:
+        what += f" because of {CAUSE_TEXT.get(effect.cause, effect.cause.lower())}"
+    if effect.ends_at is not None:
+        what += f" until about {local_time(effect.ends_at)}"
+    return what
+
+
+def effect_details(effect: StretchEffect | None, road: str | None) -> dict[str, Any]:
+    if effect is None:
+        return {"road": road}
+    return {
+        "road": road or effect.road_name,
+        "kind": effect.kind,
+        "cause": effect.cause,
+        "source": effect.source.value,
+        "update_id": effect.update_id,
+        "starts_at": effect.starts_at.isoformat(),
+        "expected_end_at": effect.ends_at.isoformat() if effect.ends_at else None,
+    }
 
 
 @dataclass
@@ -184,6 +247,8 @@ class RoadNetwork:
                         self.grid[(cx, cy)].append((index, seg))
 
         self._main_component: dict[Vehicle, set[int]] = {}
+        self._overlap_cache: dict[int, set[int]] = {}
+        self.edge_id_index = {edge.id: index for index, edge in enumerate(self.edges)}
         self._usable_nodes: dict[Vehicle, int] = {}
         self.max_speed_mps: dict[Vehicle, float] = {}
         for vehicle in VEHICLES:
@@ -443,27 +508,33 @@ class RoadNetwork:
                     break
         return result
 
-    def closures(
-        self, evidence: Sequence[EvidenceRecord], now: datetime
-    ) -> tuple[set[int], set[int]]:
-        """Return (closed stretches, stretches blocked because they overlap one)."""
-        closed = {
-            self.stretch_index[record.physical_segment_id]
-            for record in evidence
-            if record.physical_segment_id in self.stretch_index and is_hard_closure(record, now)
-        }
-        overlap: set[int] = set()
-        for index in closed:
-            overlap |= self.overlapping(index)
-        return closed, overlap - closed
+    def overlapping_cached(self, closed: int) -> set[int]:
+        cached = self._overlap_cache.get(closed)
+        if cached is None:
+            cached = self.overlapping(closed)
+            self._overlap_cache[closed] = cached
+        return cached
 
-    def blocked_segment_ids(self, evidence: Sequence[EvidenceRecord], now: datetime) -> set[str]:
-        """Stretch IDs that routing must not use: closed ones and ones overlapping them.
+    def conditions_for(
+        self, evidence: Sequence[EvidenceRecord], now: datetime | None = None
+    ) -> RoadConditions:
+        """Conditions from verified road evidence alone (no official updates)."""
+        return RoadConditions(self, effects_from_evidence(evidence, now))
 
-        Planning and rerouting both use this, so they can't disagree about a road.
-        """
-        closed, overlap = self.closures(evidence, now)
-        return {self.stretches[i].id for i in closed | overlap}
+    def stretch_open(
+        self, stretch: int, at: float, vehicle: Vehicle, conditions: RoadConditions
+    ) -> StretchCondition:
+        """Open if at least one direction usable by the vehicle is passable at ``at``."""
+        item = self.stretches[stretch]
+        decision: StretchCondition | None = None
+        for edge in (item.forward, item.backward):
+            if edge < 0 or not math.isfinite(self.e_seconds[vehicle][edge]):
+                continue
+            state = conditions.edge_condition(edge, at, vehicle)
+            if state.passable:
+                return state
+            decision = decision or state
+        return decision or StretchCondition(passable=False)
 
     # ------------------------------------------------------------------ search
 
@@ -476,13 +547,24 @@ class RoadNetwork:
         mode: RoutingMode,
         frame: str = "NOW",
         evidence: Sequence[EvidenceRecord] = (),
+        conditions: RoadConditions | None = None,
+        depart_at: datetime | None = None,
+        suggest_wait: bool = True,
     ) -> CalculatedRoute:
+        """Fastest (or safest) route, judging every road at the time it is reached.
+
+        ``conditions`` holds official updates and verified evidence; when it is
+        not given, it is built from ``evidence``. A road is checked at the
+        moment the traveller would enter it, so a closure that starts in two
+        hours doesn't block a trip that passes in ten minutes.
+        """
         started = time.perf_counter()
         now = datetime.now(tz=UTC)
-        closed, overlap = self.closures(evidence, now)
-        blocked = closed | overlap
-        start = self.snap(origin, vehicle, blocked)
-        goal = self.snap(destination, vehicle, blocked)
+        depart_at = depart_at or now
+        board = conditions if conditions is not None else self.conditions_for(evidence, now)
+        depart = depart_at.timestamp()
+        start = self._snap_endpoint(origin, vehicle, depart, board, "ORIGIN")
+        goal = self._snap_endpoint(destination, vehicle, depart, board, "DESTINATION")
 
         unknown_factor = settings.routing_unknown_access_cost_factor
         multipliers: dict[int, float] = {}
@@ -497,11 +579,132 @@ class RoadNetwork:
                     multipliers[index] = condition_multiplier(
                         list(evidence), record.physical_segment_id, now
                     )
+        try:
+            legs, expanded = self._search(
+                start, goal, vehicle, mode, frame, board, depart, multipliers, unknown_factor
+            )
+        except RoutingError as error:
+            if error.code == "NO_SAFE_ROUTE" and suggest_wait:
+                self._suggest_wait(error, origin, destination, vehicle, mode, frame, board, depart)
+            raise
+        return self._build_route(
+            legs,
+            origin=origin,
+            destination=destination,
+            start=start,
+            goal=goal,
+            vehicle=vehicle,
+            mode=mode,
+            frame=frame,
+            now=now,
+            depart_at=depart_at,
+            board=board,
+            started=started,
+            expanded=expanded,
+        )
+
+    def _snap_endpoint(
+        self,
+        point: RoutePoint,
+        vehicle: Vehicle,
+        at: float,
+        board: RoadConditions,
+        role: str,
+    ) -> Snap:
+        """Snap without moving the point off a closed road.
+
+        If the nearest road is closed, an open road at practically the same
+        spot (for example another road at the same junction) is used instead.
+        Otherwise the request fails and says which road is closed, so the
+        point is never moved silently to somewhere the traveller didn't pick.
+        """
+        snap = self.snap(point, vehicle, set())
+        state = self.stretch_open(snap.stretch, at, vehicle, board)
+        if state.passable:
+            return snap
+        closed = {
+            index
+            for index in self._stretches_near(point, snap.distance_m + 3.0)
+            if not self.stretch_open(index, at, vehicle, board).passable
+        }
+        try:
+            alternative = self.snap(point, vehicle, closed)
+            if alternative.distance_m <= snap.distance_m + 3.0:
+                return alternative
+        except RoutingError:
+            pass
+        raise self._closed_endpoint_error(role, snap.stretch, state, vehicle, arriving=False)
+
+    def _stretches_near(self, point: RoutePoint, radius_m: float) -> set[int]:
+        px, py = self._xy((point.longitude, point.latitude))
+        found: set[int] = set()
+        reach = max(1, math.ceil(radius_m / GRID_CELL_M))
+        cx, cy = self._cx(point.longitude), self._cy(point.latitude)
+        for dx in range(-reach, reach + 1):
+            for dy in range(-reach, reach + 1):
+                for index, seg in self.grid.get((cx + dx, cy + dy), ()):
+                    stretch = self.stretches[index]
+                    ax, ay = self._xy(stretch.coords[seg])
+                    bx, by = self._xy(stretch.coords[seg + 1])
+                    if _point_segment(px, py, ax, ay, bx, by)[0] <= radius_m:
+                        found.add(index)
+        return found
+
+    def _closed_endpoint_error(
+        self,
+        role: str,
+        stretch: int,
+        state: StretchCondition,
+        vehicle: Vehicle,
+        *,
+        arriving: bool,
+    ) -> RoutingError:
+        road = self.road_name(stretch)
+        effect = state.effect
+        what = "starting point" if role == "ORIGIN" else "destination"
+        when = " by the time you get there" if arriving else ""
+        reason = describe_effect(effect, vehicle) if effect else "closed"
+        message = (
+            f"Your {what} is on {road}, which is {reason}{when}. "
+            f"Pick a {what} on an open road"
+            + (" or try later." if effect and effect.ends_at else ".")
+        )
+        return RoutingError(
+            f"{role}_ON_CLOSED_ROAD",
+            message,
+            details=effect_details(effect, road)
+            | {"segment_id": self.stretches[stretch].id, "via_overlap": state.via_overlap},
+        )
+
+    def _search(
+        self,
+        start: Snap,
+        goal: Snap,
+        vehicle: Vehicle,
+        mode: RoutingMode,
+        frame: str,
+        board: RoadConditions,
+        depart: float,
+        multipliers: dict[int, float],
+        unknown_factor: float,
+    ) -> tuple[list[tuple[int, float, float]], int]:
         seconds = self.e_seconds[vehicle]
         access = self.e_access[vehicle]
+        refused: dict[int, StretchEffect] = {}
 
-        def cost(edge: int, fraction: float = 1.0) -> float:
-            value = seconds[edge] * fraction
+        def state(edge: int, offset: float) -> StretchCondition:
+            if not board.has_rules(edge):
+                return OPEN
+            result = board.edge_condition(edge, depart + offset, vehicle)
+            if not result.passable and result.effect is not None:
+                refused[id(result.effect)] = result.effect
+            return result
+
+        def travel(edge: int, fraction: float, factor: float) -> float:
+            return seconds[edge] * fraction * factor
+
+        def cost(edge: int, fraction: float, factor: float) -> float:
+            value = travel(edge, fraction, factor)
             if access[edge] == ACCESS_UNKNOWN:
                 value *= unknown_factor
             value *= multipliers.get(self.e_stretch[edge], 1.0)
@@ -510,47 +713,32 @@ class RoadNetwork:
                 value *= 1.0 + max(0.0, min(1.0, flood.get(frame, 0.0))) * 4.0
             return value
 
-        # Virtual links: snapped origin -> stretch ends; stretch ends -> snapped goal.
-        sources: list[tuple[float, int, int, float]] = []  # (cost, node, edge, fraction)
         s = self.stretches[start.stretch]
-        for edge, node, fraction in (
-            (s.forward, s.end, 1 - start.offset_m / s.length_m if s.length_m else 0.0),
-            (s.backward, s.start, start.offset_m / s.length_m if s.length_m else 0.0),
-        ):
-            if edge >= 0 and math.isfinite(seconds[edge]):
-                sources.append((cost(edge, fraction), node, edge, fraction))
-        sinks: dict[int, tuple[float, int, float]] = {}  # node -> (cost, edge, fraction)
         g_stretch = self.stretches[goal.stretch]
-        for edge, node, fraction in (
-            (
-                g_stretch.forward,
-                g_stretch.start,
-                goal.offset_m / g_stretch.length_m if g_stretch.length_m else 0.0,
-            ),
-            (
-                g_stretch.backward,
-                g_stretch.end,
-                1 - goal.offset_m / g_stretch.length_m if g_stretch.length_m else 0.0,
-            ),
-        ):
-            if edge >= 0 and math.isfinite(seconds[edge]):
-                value = cost(edge, fraction)
-                if node not in sinks or value < sinks[node][0]:
-                    sinks[node] = (value, edge, fraction)
-
         best_total = math.inf
         best_plan: tuple[str, Any] | None = None
-        if start.stretch == goal.stretch:
+
+        # Same stretch: drive straight along it.
+        if start.stretch == goal.stretch and s.length_m:
             for edge, ok in (
                 (s.forward, goal.offset_m >= start.offset_m),
                 (s.backward, goal.offset_m <= start.offset_m),
             ):
-                if edge >= 0 and ok and math.isfinite(seconds[edge]) and s.length_m:
+                if edge >= 0 and ok and math.isfinite(seconds[edge]):
+                    here = state(edge, 0.0)
+                    if not here.passable:
+                        continue
                     fraction = abs(goal.offset_m - start.offset_m) / s.length_m
-                    value = cost(edge, fraction)
+                    value = cost(edge, fraction, here.time_factor)
                     if value < best_total:
-                        best_total, best_plan = value, ("direct", (edge, fraction))
+                        best_total, best_plan = value, ("direct", edge)
 
+        # Virtual links from the snapped origin to the ends of its stretch.
+        g: dict[int, float] = {}
+        arrival: dict[int, float] = {}  # node -> seconds after departure
+        previous: dict[int, int] = {}  # node -> edge used to reach it (-1: from origin)
+        first_edge: dict[int, int] = {}
+        heap: list[tuple[float, float, int]] = []
         factor = (
             0.98 * min(1.0, min(multipliers.values(), default=1.0)) / self.max_speed_mps[vehicle]
         )
@@ -561,16 +749,36 @@ class RoadNetwork:
             lon, lat = node_xy[node]
             return math.hypot(lon * DEG_M * self.cos_ref - gx, lat * DEG_M - gy) * factor
 
-        g: dict[int, float] = {}
-        previous: dict[int, int] = {}  # node -> edge used to reach it (-1: from origin)
-        first_edge: dict[int, tuple[int, float]] = {}
-        heap: list[tuple[float, float, int]] = []
-        for value, node, edge, fraction in sources:
-            if value < g.get(node, math.inf):
-                g[node] = value
-                previous[node] = -1
-                first_edge[node] = (edge, fraction)
-                heapq.heappush(heap, (value + heuristic(node), value, node))
+        if s.length_m:
+            for edge, node, fraction in (
+                (s.forward, s.end, 1 - start.offset_m / s.length_m),
+                (s.backward, s.start, start.offset_m / s.length_m),
+            ):
+                if edge < 0 or not math.isfinite(seconds[edge]):
+                    continue
+                here = state(edge, 0.0)
+                if not here.passable:
+                    continue
+                value = cost(edge, fraction, here.time_factor)
+                if value < g.get(node, math.inf):
+                    g[node] = value
+                    arrival[node] = travel(edge, fraction, here.time_factor)
+                    previous[node] = -1
+                    first_edge[node] = edge
+                    heapq.heappush(heap, (value + heuristic(node), value, node))
+
+        # Virtual links from the ends of the goal stretch to the snapped goal.
+        sinks: dict[int, list[tuple[int, float]]] = defaultdict(list)
+        if g_stretch.length_m:
+            for edge, node, fraction in (
+                (g_stretch.forward, g_stretch.start, goal.offset_m / g_stretch.length_m),
+                (g_stretch.backward, g_stretch.end, 1 - goal.offset_m / g_stretch.length_m),
+            ):
+                if edge >= 0 and math.isfinite(seconds[edge]):
+                    sinks[node].append((edge, fraction))
+        sink_choice: dict[int, int] = {}
+        sink_blocked: StretchCondition | None = None
+
         settled: set[int] = set()
         best_sink: int | None = None
         expanded = 0
@@ -582,36 +790,59 @@ class RoadNetwork:
                 continue
             settled.add(node)
             expanded += 1
-            sink = sinks.get(node)
-            if sink is not None and value + sink[0] < best_total:
-                best_total = value + sink[0]
-                best_sink = node
-                best_plan = ("graph", node)
+            at = arrival[node]
+            for edge, fraction in sinks.get(node, ()):
+                here = state(edge, at)
+                if not here.passable:
+                    sink_blocked = sink_blocked or here
+                    continue
+                total = value + cost(edge, fraction, here.time_factor)
+                if total < best_total:
+                    best_total = total
+                    best_sink = node
+                    sink_choice[node] = edge
+                    best_plan = ("graph", node)
             for edge in self.outgoing[node]:
-                if self.e_stretch[edge] in blocked or not math.isfinite(seconds[edge]):
+                if not math.isfinite(seconds[edge]):
+                    continue
+                here = state(edge, at)
+                if not here.passable:
                     continue
                 target = self.e_to[edge]
-                candidate = value + cost(edge)
+                candidate = value + cost(edge, 1.0, here.time_factor)
                 if candidate < g.get(target, math.inf):
                     g[target] = candidate
+                    arrival[target] = at + travel(edge, 1.0, here.time_factor)
                     previous[target] = edge
                     heapq.heappush(heap, (candidate + heuristic(target), candidate, target))
 
         if best_plan is None:
-            if blocked:
+            if sink_blocked is not None:
+                raise self._closed_endpoint_error(
+                    "DESTINATION", goal.stretch, sink_blocked, vehicle, arriving=True
+                )
+            if refused:
+                effects = list(refused.values())
+                roads = sorted({e.road_name or "a closed road" for e in effects})
                 raise RoutingError(
                     "NO_SAFE_ROUTE",
-                    "Every connected route is cut by a verified closure.",
+                    "No open route right now: every way there is cut by a closure on "
+                    + ", ".join(roads[:3])
+                    + (" and others" if len(roads) > 3 else "")
+                    + ".",
+                    details={
+                        "blocking": [effect_details(e, e.road_name) for e in effects[:10]],
+                        "_effects": effects,
+                    },
                 )
             raise RoutingError(
                 "NO_ROUTE",
                 f"These two points aren't connected by roads usable by {VEHICLE_LABEL[vehicle]}.",
             )
 
-        legs: list[tuple[int, float, float]] = []  # (edge, from offset, to offset) per stretch
+        legs: list[tuple[int, float, float]] = []  # (edge, from offset, to offset)
         if best_plan[0] == "direct":
-            edge, _ = best_plan[1]
-            legs.append((edge, start.offset_m, goal.offset_m))
+            legs.append((best_plan[1], start.offset_m, goal.offset_m))
         else:
             assert best_sink is not None
             chain: list[int] = []
@@ -620,7 +851,7 @@ class RoadNetwork:
                 chain.append(previous[cursor])
                 cursor = self.e_from[previous[cursor]]
             chain.reverse()
-            edge, _ = first_edge[cursor]
+            edge = first_edge[cursor]
             legs.append((edge, start.offset_m, s.length_m if self.e_along[edge] else 0.0))
             for item in chain:
                 stretch = self.stretches[self.e_stretch[item]]
@@ -629,25 +860,155 @@ class RoadNetwork:
                     if self.e_along[item]
                     else (item, stretch.length_m, 0.0)
                 )
-            _, sink_edge, _ = sinks[best_sink]
+            sink_edge = sink_choice[best_sink]
             legs.append(
                 (sink_edge, 0.0 if self.e_along[sink_edge] else g_stretch.length_m, goal.offset_m)
             )
-        return self._build_route(
-            legs,
-            origin=origin,
-            destination=destination,
-            start=start,
-            goal=goal,
-            vehicle=vehicle,
-            mode=mode,
-            frame=frame,
-            now=now,
-            closed=closed,
-            overlap=overlap,
-            started=started,
-            expanded=expanded,
-        )
+        return legs, expanded
+
+    def _suggest_wait(
+        self,
+        error: RoutingError,
+        origin: RoutePoint,
+        destination: RoutePoint,
+        vehicle: Vehicle,
+        mode: RoutingMode,
+        frame: str,
+        board: RoadConditions,
+        depart: float,
+    ) -> None:
+        """Add the earliest departure (when a blocking closure ends) that has a route."""
+        effects = error.details.pop("_effects", [])
+        candidates = board.blocking_ends_after(depart, effects)
+        for candidate in candidates[:6]:
+            try:
+                later = self.route(
+                    origin,
+                    destination,
+                    vehicle=vehicle,
+                    mode=mode,
+                    frame=frame,
+                    conditions=board,
+                    depart_at=datetime.fromtimestamp(candidate + 1, tz=UTC),
+                    suggest_wait=False,
+                )
+            except RoutingError:
+                continue
+            opens_at = later.depart_at or datetime.fromtimestamp(candidate + 1, tz=UTC)
+            error.details["retry_after"] = opens_at.isoformat()
+            error.details["retry_duration_seconds"] = later.duration_seconds
+            error.args = (
+                f"{error.args[0]} A route opens at {local_time(opens_at)}"
+                " when a closure is expected to end, so waiting may help.",
+            )
+            return
+        error.args = (f"{error.args[0]} No end time is known yet, so check again later.",)
+
+    # ------------------------------------------------------------------ selection
+
+    def snap_any(self, point: RoutePoint) -> Snap:
+        """Nearest road of any kind (used when officials pick roads on the map)."""
+        found: list[Snap] = []
+        for vehicle in VEHICLES:
+            try:
+                found.append(self._snap(point, vehicle, set(), None))
+            except RoutingError:
+                continue
+        if not found:
+            raise RoutingError(
+                "SNAP_DISTANCE_EXCEEDED",
+                f"No mapped road within {settings.routing_max_snap_distance_m:.0f} m.",
+            )
+        return min(found, key=lambda snap: snap.distance_m)
+
+    def path_between(
+        self, a: RoutePoint, b: RoutePoint, max_m: float = 8_000.0
+    ) -> list[tuple[int, bool]]:
+        """Whole stretches along the shortest road path between two clicks.
+
+        Direction of travel is ignored (an official may close a one-way road
+        "against" its flow) and footpaths count three times their length, so
+        the path keeps to the road the official clicked on. Each item is
+        ``(stretch, forward)`` where ``forward`` is the click-to-click direction.
+        """
+        sa, sb = self.snap_any(a), self.snap_any(b)
+        if sa.stretch == sb.stretch:
+            return [(sa.stretch, sb.offset_m >= sa.offset_m)]
+        if not hasattr(self, "_undirected"):
+            graph: dict[int, list[tuple[int, int, bool, float]]] = defaultdict(list)
+            for index, item in enumerate(self.stretches):
+                roads = [e for e in (item.forward, item.backward) if e >= 0]
+                motor = any(
+                    self.e_access[v][e] != ACCESS_NO
+                    for e in roads
+                    for v in (Vehicle.CAR, Vehicle.MOTORCYCLE)
+                )
+                weight = item.length_m * (1.0 if motor else 3.0)
+                graph[item.start].append((index, item.end, True, weight))
+                graph[item.end].append((index, item.start, False, weight))
+            self._undirected = graph
+        first, last = self.stretches[sa.stretch], self.stretches[sb.stretch]
+        dist: dict[int, float] = {first.end: 0.0, first.start: 0.0}
+        came: dict[int, tuple[int, int, bool] | None] = {first.end: None, first.start: None}
+        start_dir = {first.end: True, first.start: False}
+        heap = [(0.0, first.end), (0.0, first.start)]
+        goals = {last.start: True, last.end: False}  # node -> direction along last stretch
+        reached: int | None = None
+        while heap:
+            d, node = heapq.heappop(heap)
+            if d > dist.get(node, math.inf) or d > max_m * 3:
+                continue
+            if node in goals:
+                reached = node
+                break
+            for stretch, other, forward, weight in self._undirected.get(node, ()):
+                if stretch in (sa.stretch, sb.stretch):
+                    continue
+                candidate = d + weight
+                if candidate < dist.get(other, math.inf):
+                    dist[other] = candidate
+                    came[other] = (node, stretch, forward)
+                    heapq.heappush(heap, (candidate, other))
+        if reached is None:
+            raise RoutingError(
+                "NO_ROUTE", "Those two points aren't joined by mapped roads close together."
+            )
+        chain: list[tuple[int, bool]] = []
+        cursor = reached
+        while came[cursor] is not None:
+            node, stretch, forward = came[cursor]  # type: ignore[misc]
+            chain.append((stretch, forward))
+            cursor = node
+        chain.reverse()
+        return [(sa.stretch, start_dir[cursor]), *chain, (sb.stretch, goals[reached])]
+
+    def stretch_summary(self, index: int, forward: bool | None = None) -> dict[str, Any]:
+        item = self.stretches[index]
+        coords = [[lon, lat] for lon, lat in item.coords]
+        if forward is False:
+            coords.reverse()
+        edge = item.forward if item.forward >= 0 else item.backward
+        return {
+            "stretch_id": item.id,
+            "name": self.road_name(index),
+            "highway_class": self.edges[edge].highway_class if edge >= 0 else None,
+            "length_m": round(item.length_m, 1),
+            "one_way_on_map": item.forward < 0 or item.backward < 0,
+            "mapped_directions": [
+                name
+                for name, e in (("FORWARD", item.forward), ("BACKWARD", item.backward))
+                if e >= 0
+            ],
+            "direction": None if forward is None else ("FORWARD" if forward else "BACKWARD"),
+            "geometry": {"type": "LineString", "coordinates": coords},
+        }
+
+    def road_name(self, stretch: int) -> str:
+        item = self.stretches[stretch]
+        for edge in (item.forward, item.backward):
+            if edge >= 0 and self.edges[edge].name:
+                return str(self.edges[edge].name)
+        return "an unnamed road"
 
     # ------------------------------------------------------------------ output
 
@@ -663,28 +1024,39 @@ class RoadNetwork:
         mode: RoutingMode,
         frame: str,
         now: datetime,
-        closed: set[int],
-        overlap: set[int],
+        depart_at: datetime,
+        board: RoadConditions,
         started: float,
         expanded: int,
     ) -> CalculatedRoute:
         route_edges: list[TopologyEdge] = []
         coordinates: list[RoutePoint] = []
+        edge_index: list[int] = []
+        edge_start: list[float] = []
+        edge_end: list[float] = []
         distance = duration = 0.0
         unknown_names: list[str] = []
         risk_weighted = 0.0
         has_risk = False
-        for edge_index, from_m, to_m in legs:
-            stretch = self.stretches[self.e_stretch[edge_index]]
-            source = self.edges[edge_index]
+        slowed: dict[str, StretchEffect] = {}
+        depart = depart_at.timestamp()
+        for item, from_m, to_m in legs:
+            stretch = self.stretches[self.e_stretch[item]]
+            source = self.edges[item]
             fraction = abs(to_m - from_m) / stretch.length_m if stretch.length_m else 0.0
             if fraction <= 1e-9 and len(legs) > 1:
                 continue
+            here = board.edge_condition(item, depart + duration, vehicle)
+            if here.time_factor > 1.0 and here.effect is not None:
+                slowed.setdefault(stretch.id, here.effect)
             geometry = tuple(self._slice(stretch, from_m, to_m))
             length = source.length_m * fraction
             distance += length
-            duration += self.e_seconds[vehicle][edge_index] * fraction
-            if self.e_access[vehicle][edge_index] == ACCESS_UNKNOWN:
+            edge_start.append(duration)
+            duration += self.e_seconds[vehicle][item] * fraction * here.time_factor
+            edge_end.append(duration)
+            edge_index.append(item)
+            if self.e_access[vehicle][item] == ACCESS_UNKNOWN:
                 unknown_names.append(source.name or source.highway_class)
             if source.flood_risk:
                 has_risk = True
@@ -709,12 +1081,15 @@ class RoadNetwork:
                 else "Lowest cost after verified road-condition reports.",
             )
         ]
-        for index in sorted(overlap):
+        for segment_id, effect in slowed.items():
             explanation.append(
                 RouteExplanation(
-                    type="OVERLAPPING_CLOSURE",
-                    message="Avoids a road drawn on top of a closed stretch.",
-                    segment_id=self.stretches[index].id,
+                    type="SLOW_ROAD",
+                    message=f"{effect.road_name or 'A road'} on this route is "
+                    f"{describe_effect(effect, vehicle)}; the time includes the delay.",
+                    segment_id=segment_id,
+                    segment_name=effect.road_name,
+                    source=effect.source.value,
                 )
             )
         is_demo = self.info.source == "SIMULATED_DEMO"
@@ -741,6 +1116,10 @@ class RoadNetwork:
             frame=frame,
             vehicle=vehicle,
             calculation_ms=(time.perf_counter() - started) * 1000,
+            depart_at=depart_at,
+            edge_index=edge_index,
+            edge_start_s=edge_start,
+            edge_end_s=edge_end,
             provenance={
                 "topology_source": self.info.source,
                 "import_version": self.info.import_version,
@@ -748,10 +1127,9 @@ class RoadNetwork:
                 "attribution": self.info.attribution,
                 "risk_source": "MODELLED_DEMO" if is_demo else "NO_HAZARD_DATA",
                 "speeds": "ESTIMATES from configuration, capped by OSM maxspeed",
-                "algorithm": "A*",
+                "algorithm": "time-dependent A*",
                 "junctions_expanded": expanded,
-                "closed_stretches": sorted(self.stretches[i].id for i in closed),
-                "overlap_blocked_stretches": sorted(self.stretches[i].id for i in overlap),
+                "conditions_version": board.version,
             },
         )
 

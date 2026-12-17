@@ -25,9 +25,12 @@ from app.domain.enums import (
     Vehicle,
 )
 from app.infrastructure.config import settings
+from app.routing.conditions import RoadConditions, effects_from_evidence
 from app.routing.demo import build_demo_topology
 from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, RoutingError
+from app.routing.live import LiveTrips
 from app.routing.network import NetworkInfo, RoadNetwork
+from app.routing.road_updates import RoadUpdateStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
 
 logger = logging.getLogger(__name__)
@@ -88,13 +91,29 @@ class RoutingService:
         engine: NetworkRoutingEngine | None = None,
         *,
         provider: LiveNetworkProvider | None = None,
+        updates: RoadUpdateStore | None = None,
     ) -> None:
         if engine is None and provider is None:
             raise ValueError("RoutingService needs an engine or a network provider")
         self._engine = engine
         self._provider = provider
+        self.updates = updates
         self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
         self.evidence: dict[str, EvidenceRecord] = {}
+        self._board: RoadConditions | None = None
+        self._board_key: tuple[object, ...] | None = None
+        self._board_count = 0
+        self._updates_loaded = False
+        self.live = LiveTrips(self._live_context, self._replan)
+        self._tasks: set[asyncio.Task[None]] = set()
+        if updates is not None:
+            updates.subscribe(self._on_updates_changed)
+
+    async def _on_updates_changed(self) -> None:
+        # Re-check open trips in the background so the official's save returns at once.
+        task = asyncio.create_task(self.live.check_all())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     @property
     def is_demo(self) -> bool:
@@ -128,6 +147,41 @@ class RoutingService:
             record for record in self.evidence.values() if record.status != EvidenceStatus.EXPIRED
         ]
 
+    async def conditions(self) -> RoadConditions:
+        """Official updates plus verified evidence, compiled for the current map.
+
+        Planning, rerouting and the live trip checker all use this one object.
+        """
+        network = await self.network()
+        if self.updates is not None:
+            try:
+                await self.updates.ensure_fresh()
+                self._updates_loaded = True
+            except Exception as exc:
+                if not self._updates_loaded:
+                    raise RoutingError(
+                        "ROAD_UPDATES_UNAVAILABLE",
+                        "Official road updates couldn't be loaded, so routes can't be trusted.",
+                    ) from exc
+                logger.warning("Road update refresh failed; using the last copy: %s", exc)
+        evidence = self.active_evidence()
+        key = (
+            id(network),
+            self.updates.version if self.updates is not None else 0,
+            tuple(sorted((r.id, r.status.value, r.expires_at) for r in evidence)),
+        )
+        if self._board is None or key != self._board_key:
+            effects = self.updates.effects() if self.updates is not None else []
+            effects += effects_from_evidence(evidence)
+            self._board_count += 1
+            self._board = RoadConditions(network, effects, version=str(self._board_count))
+            self._board_key = key
+        return self._board
+
+    async def _live_context(self) -> tuple[RoadNetwork, RoadConditions]:
+        board = await self.conditions()
+        return board.network, board
+
     async def plan(
         self,
         origin: RoutePoint,
@@ -135,17 +189,36 @@ class RoutingService:
         mode: RoutingMode,
         frame: str = "NOW",
         vehicle: Vehicle = Vehicle.CAR,
+        depart_at: datetime | None = None,
     ) -> CalculatedRoute:
-        engine = await self.engine()
-        route = await engine.calculate_route(
+        board = await self.conditions()
+        route = board.network.route(
             origin,
             destination,
+            vehicle=vehicle,
             mode=mode,
             frame=frame,
             evidence=self.active_evidence(),
-            vehicle=vehicle,
+            conditions=board,
+            depart_at=depart_at,
         )
         self._remember(route)
+        return route
+
+    async def _replan(
+        self, here: RoutePoint, current: CalculatedRoute, now: datetime
+    ) -> CalculatedRoute:
+        """New route from where the traveller is now, under the same rules as planning."""
+        route = await self.plan(
+            here, current.destination, current.mode, current.frame, current.vehicle, now
+        )
+        route.explanation.append(
+            RouteExplanation(
+                type="DYNAMIC_REROUTE",
+                message="Planned again from your current position after a road update.",
+                source="Civix routing",
+            )
+        )
         return route
 
     async def compare(
@@ -246,27 +319,31 @@ class RoutingService:
         return record
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
-        current = self.routes[route_id]
-        network = await self.network()
-        # Same rule as planning: a road is blocked when the router would refuse it.
-        blocked = network.blocked_segment_ids(self.active_evidence(), datetime.now(tz=UTC))
-        hits = [edge for edge in current.edges if edge.physical_segment_id in blocked]
-        if not hits:
-            return current, False, "Current route is unaffected by the latest evidence."
-        replacement = await self.plan(
-            current.origin, current.destination, current.mode, current.frame, current.vehicle
-        )
-        names = sorted({edge.name or "an unnamed road" for edge in hits})
-        replacement.explanation.append(
-            RouteExplanation(
-                type="DYNAMIC_REROUTE",
-                message=f"Route updated because {', '.join(names)} is closed on the old route.",
-                segment_id=hits[0].physical_segment_id,
-                segment_name=hits[0].name,
-                source="Civix routing impact service",
+        """One-off check of a stored route; the live trip checker makes the decision."""
+        trip = self.live.open(self.routes[route_id])
+        trip.kept.clear()  # an explicit check always reports the current state
+        trip.proposal = None
+        await self.live.check(trip, force=True)
+        proposal = trip.proposal
+        if proposal is not None and proposal.route is not None:
+            return proposal.route, True, proposal.message
+        if trip.state == "NO_ROUTE" and proposal is not None:
+            details = (
+                {"retry_after": proposal.retry_after.isoformat()} if proposal.retry_after else {}
             )
-        )
-        return replacement, True, "Route updated: a road on your route is closed."
+            raise RoutingError("NO_SAFE_ROUTE", proposal.message, details)
+        return trip.route, False, "Current route is unaffected by the latest road updates."
+
+    async def run_live_checks(self) -> None:
+        """Background loop: reload updates and re-check open trips regularly."""
+        while True:
+            await asyncio.sleep(settings.live_trip_check_seconds)
+            try:
+                if self.updates is not None:
+                    await self.updates.ensure_fresh()
+                await self.live.check_all()
+            except Exception:
+                logger.exception("Periodic live trip check failed")
 
 
 def build_demo_service() -> RoutingService:
@@ -291,7 +368,9 @@ def build_live_service() -> RoutingService:
         async with get_session_factory()() as session:
             return await load_network(session)
 
-    return RoutingService(provider=LiveNetworkProvider(load, latest))
+    return RoutingService(
+        provider=LiveNetworkProvider(load, latest), updates=RoadUpdateStore.for_database()
+    )
 
 
 _service: RoutingService | None = None
