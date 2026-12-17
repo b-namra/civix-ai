@@ -49,7 +49,7 @@ docker compose up --build
 
 The production-oriented Next.js command-center interface lives in [`frontend/`](frontend/README.md). It runs in a typed Kathmandu demo mode by default and can switch to the existing FastAPI incident endpoints through environment configuration.
 
-The `/route` workspace compares fastest and safest paths, visualizes nowcast frames and road risk, demonstrates impact-aware rerouting, accepts pending road-condition evidence, and simulates navigation along calculated geometry. Bundled routing and flood values are visibly labelled simulated/modelled.
+The `/route` page routes on the real Kathmandu Valley street network imported from OpenStreetMap: click a start and a destination, pick car, motorbike or walking, and get the route, distance and estimated time. Import the map first with `scripts/build_kathmandu_routing_data.py` (see [`docs/kathmandu-data-pipeline.md`](docs/kathmandu-data-pipeline.md)); without one the API says so instead of showing demo data. There is no hazard data in live mode yet. The older simulated flood-routing demo is still available with `ROUTING_DEMO_MODE=true` on the API and `NEXT_PUBLIC_CIVIX_DATA_MODE=demo` in the frontend, and is labelled simulated.
 
 See [`docs/routing-architecture.md`](docs/routing-architecture.md), [`docs/flood-risk-model.md`](docs/flood-risk-model.md), and [`docs/kathmandu-data-pipeline.md`](docs/kathmandu-data-pipeline.md).
 

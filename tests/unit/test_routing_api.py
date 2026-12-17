@@ -1,17 +1,67 @@
-"""API-level routing flow tests using the deterministic demo engine."""
+"""API-level routing tests: the demo fixture when enabled, and live mode without a map."""
 
 from __future__ import annotations
+
+from collections.abc import Iterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.main import app
-from app.routing.service import get_routing_service
+from app.infrastructure.config import settings
+from app.routing import service as routing_service
+from app.routing.service import LiveNetworkProvider, RoutingService, reset_routing_service
 
 
 @pytest.fixture(autouse=True)
-def reset_routing_service() -> None:
-    get_routing_service.cache_clear()
+def demo_mode(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """These flow tests use the demo fixture, so they switch demo mode on explicitly."""
+    monkeypatch.setattr(settings, "routing_demo_mode", True)
+    reset_routing_service()
+    yield
+    reset_routing_service()
+
+
+def _live_service_without_map() -> RoutingService:
+    async def latest() -> str | None:
+        return None
+
+    async def load() -> None:
+        raise AssertionError("must not load when nothing is imported")
+
+    return RoutingService(provider=LiveNetworkProvider(load, latest))
+
+
+def test_demo_mode_is_off_by_default() -> None:
+    assert type(settings).model_fields["routing_demo_mode"].default is False
+
+
+@pytest.mark.asyncio
+async def test_live_mode_without_imported_map_gives_clear_error_not_demo_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "routing_demo_mode", False)
+    monkeypatch.setattr(routing_service, "_service", _live_service_without_map())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        planned = await client.post(
+            "/api/v1/routes/plan",
+            json={
+                "origin": {"lat": 27.6931, "lon": 85.2811},
+                "destination": {"lat": 27.6907, "lon": 85.3190},
+                "vehicle": "MOTORCYCLE",
+            },
+        )
+        assert planned.status_code == 503
+        assert planned.json()["detail"]["code"] == "ROAD_NETWORK_NOT_IMPORTED"
+        context = await client.get("/api/v1/routing/context")
+        assert context.status_code == 503
+        grid = await client.get("/api/v1/risk/grid")
+        assert grid.status_code == 404
+        assert grid.json()["detail"]["code"] == "NO_HAZARD_DATA"
+        scenario = await client.post(
+            "/api/v1/routes/demo/scenario", json={"scenario": "BALKHU_CLOSURE"}
+        )
+        assert scenario.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -114,3 +164,39 @@ async def test_risk_grid_is_explicitly_modelled_demo() -> None:
         assert body["metadata"]["source"] == "MODELLED_DEMO"
         assert body["metadata"]["missing_factors"] == ["station_signal", "river_proximity"]
         assert body["features"]
+
+
+@pytest.mark.asyncio
+async def test_live_mode_routes_on_real_network_without_fake_risk_or_road_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.routing.engine import NetworkRoutingEngine
+    from app.routing.importer import network_from_extract
+    from app.routing.osm_network import parse_osm_xml
+    from tests.unit.test_road_network import MAIN_NODES, MAIN_WAYS, _osm
+
+    network = network_from_extract(parse_osm_xml(_osm(MAIN_NODES, MAIN_WAYS)))
+    monkeypatch.setattr(settings, "routing_demo_mode", False)
+    monkeypatch.setattr(routing_service, "_service", RoutingService(NetworkRoutingEngine(network)))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        planned = await client.post(
+            "/api/v1/routes/plan",
+            json={
+                "origin": {"lat": 27.6999, "lon": 85.3005},
+                "destination": {"lat": 27.6999, "lon": 85.3055},
+                "vehicle": "FOOT",
+                "mode": "FASTEST",
+            },
+        )
+        assert planned.status_code == 200
+        body = planned.json()
+        assert body["vehicle"] == "FOOT"
+        assert body["risk_score"] is None
+        assert body["data_freshness"]["state"] == "NO_HAZARD_DATA"
+        assert all(segment["flood_risk"] is None for segment in body["road_segments"])
+        assert body["provenance"]["topology_source"] == "OpenStreetMap"
+        context = (await client.get("/api/v1/routing/context")).json()
+        assert context["roads"] is None and context["presets"] == []
+        assert "OpenStreetMap" in context["attribution"]
+        status = (await client.get("/api/v1/routing/network")).json()
+        assert status["mode"] == "live" and status["stretches"] == 4

@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource, RoutingMode
+from app.domain.enums import (
+    EvidenceStatus,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
+    Vehicle,
+)
 
 
 class RouteCoordinate(BaseModel):
@@ -19,6 +25,7 @@ class RoutePlanRequest(BaseModel):
     origin: RouteCoordinate
     destination: RouteCoordinate
     mode: RoutingMode = RoutingMode.SAFEST
+    vehicle: Vehicle = Vehicle.CAR
     frame: str = "NOW"
 
     @field_validator("frame")
@@ -38,8 +45,14 @@ class RouteSegmentResponse(BaseModel):
     length_m: float
     speed_kph: float
     speed_source: str
-    flood_risk: float
+    #: Modelled flood risk, or ``None`` when there is no hazard data (live mode).
+    flood_risk: float | None
     bridge: bool
+    #: Whether OSM says this road suits the chosen vehicle: yes or unknown.
+    access: str = "yes"
+    #: True for the first and last pieces, where the trip starts or ends mid-road.
+    partial: bool = False
+    osm_way_ids: list[int] = Field(default_factory=list)
 
 
 class RouteExplanationResponse(BaseModel):
@@ -54,11 +67,13 @@ class RouteExplanationResponse(BaseModel):
 class RouteResponse(BaseModel):
     id: str
     mode: RoutingMode
+    vehicle: Vehicle = Vehicle.CAR
     status: str
     geometry: dict[str, Any]
     distance_m: float
+    #: Estimated from configured speeds; not measured traffic.
     duration_seconds: float
-    risk_score: float
+    risk_score: float | None
     road_segments: list[RouteSegmentResponse]
     warnings: list[str]
     explanation: list[RouteExplanationResponse]
@@ -68,6 +83,7 @@ class RouteResponse(BaseModel):
     frame: str
     provenance: dict[str, Any]
     data_freshness: dict[str, Any]
+    calculation_ms: float = 0.0
 
 
 class RouteComparisonResponse(BaseModel):

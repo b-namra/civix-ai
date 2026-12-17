@@ -1,4 +1,4 @@
-"""Correctness tests for the Phase 2 routing engine and risk model."""
+"""Routing engine tests on the demo fixture and small hand-built graphs."""
 
 from __future__ import annotations
 
@@ -6,7 +6,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource, RoutingMode
+from app.domain.enums import (
+    EvidenceStatus,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
+    Vehicle,
+)
 from app.routing.demo import DEMO_LOCATIONS, build_demo_topology
 from app.routing.engine import InMemoryRoutingEngine, RoutingError
 from app.routing.risk import calculate_risk
@@ -91,6 +97,7 @@ async def test_fastest_and_safest_optimize_different_costs() -> None:
     assert "balkhu-bridge" in {edge.physical_segment_id for edge in fastest.edges}
     assert "balkhu-bridge" not in {edge.physical_segment_id for edge in safest.edges}
     assert fastest.duration_seconds < safest.duration_seconds
+    assert safest.risk_score is not None and fastest.risk_score is not None
     assert safest.risk_score < fastest.risk_score
 
 
@@ -103,10 +110,11 @@ async def test_one_way_direction_is_respected() -> None:
     engine = InMemoryRoutingEngine(
         [a, b, c, d], [_edge("ab", "ab", a, b), _edge("bc", "bc", b, c), _edge("da", "da", d, a)]
     )
-    with pytest.raises(RoutingError, match="No connected route"):
+    with pytest.raises(RoutingError) as error:
         await engine.calculate_route(
             b.point, a.point, mode=RoutingMode.FASTEST, frame="NOW", evidence=[]
         )
+    assert error.value.code == "NO_ROUTE"
 
 
 @pytest.mark.asyncio
@@ -132,6 +140,7 @@ async def test_physical_closure_blocks_forward_reverse_and_reopens_after_expiry(
 
 
 def _safety_graph(with_alternative: bool) -> tuple[InMemoryRoutingEngine, EvidenceRecord]:
+    """a-b-d is the direct road; c-e is a closed road 11 m beside it (not on top of it)."""
     a = TopologyNode("a", RoutePoint(27.7000, 85.3000))
     b = TopologyNode("b", RoutePoint(27.7000, 85.3010))
     d = TopologyNode("d", RoutePoint(27.7000, 85.3020))
@@ -150,7 +159,7 @@ def _safety_graph(with_alternative: bool) -> tuple[InMemoryRoutingEngine, Eviden
 
 
 @pytest.mark.asyncio
-async def test_geometric_safety_buffer_retries_with_alternative() -> None:
+async def test_road_merely_near_a_closure_stays_usable() -> None:
     engine, closure = _safety_graph(True)
     route = await engine.calculate_route(
         RoutePoint(27.7000, 85.3000),
@@ -159,34 +168,35 @@ async def test_geometric_safety_buffer_retries_with_alternative() -> None:
         frame="NOW",
         evidence=[closure],
     )
-    assert [edge.id for edge in route.edges] == ["af", "fd"]
+    assert [edge.id for edge in route.edges] == ["ab", "bd"]
 
 
 @pytest.mark.asyncio
-async def test_no_safe_route_never_returns_intersecting_candidate() -> None:
-    engine, closure = _safety_graph(False)
+async def test_no_safe_route_when_every_path_is_closed() -> None:
+    engine, _ = _safety_graph(False)
     with pytest.raises(RoutingError) as error:
         await engine.calculate_route(
             RoutePoint(27.7000, 85.3000),
             RoutePoint(27.7000, 85.3020),
             mode=RoutingMode.SAFEST,
             frame="NOW",
-            evidence=[closure],
+            evidence=[_verified_closure("bd")],
         )
     assert error.value.code == "NO_SAFE_ROUTE"
 
 
-def test_snapping_ignores_isolated_node_and_rejects_excessive_distance() -> None:
+def test_snapping_uses_road_lines_and_rejects_excessive_distance() -> None:
     a = TopologyNode("a", RoutePoint(27.70, 85.30))
     b = TopologyNode("b", RoutePoint(27.70, 85.301))
     isolated = TopologyNode("isolated", RoutePoint(27.70001, 85.30001))
     engine = InMemoryRoutingEngine(
         [a, b, isolated], [_edge("ab", "ab", a, b), _edge("ba", "ab", b, a)]
     )
-    snapped, _ = engine.snap(isolated.point, origin=True)
-    assert snapped.id != "isolated"
+    snapped = engine.network.snap(isolated.point, Vehicle.CAR, set())
+    assert engine.network.stretches[snapped.stretch].id == "ab"
+    assert snapped.distance_m < 2
     with pytest.raises(RoutingError) as error:
-        engine.snap(RoutePoint(28.0, 86.0), origin=True)
+        engine.network.snap(RoutePoint(28.0, 86.0), Vehicle.CAR, set())
     assert error.value.code == "SNAP_DISTANCE_EXCEEDED"
 
 

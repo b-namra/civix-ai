@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
 from typing import cast
 
 from fastapi import FastAPI, Request
@@ -23,6 +27,26 @@ from app.api.routes import (
     routing_actions,
 )
 from app.infrastructure.config import settings
+from app.routing.engine import RoutingError
+from app.routing.service import get_routing_service
+
+logger = logging.getLogger(__name__)
+
+
+async def _warm_road_network() -> None:
+    """Load the road network in the background so the first route request is fast."""
+    try:
+        await get_routing_service().network()
+    except RoutingError as exc:
+        logger.warning("Road network not loaded at startup: %s", exc)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(_warm_road_network())
+    yield
+    task.cancel()
+
 
 DESCRIPTION = (
     "Civix AI — urban civic intelligence platform. "
@@ -38,6 +62,7 @@ def create_app() -> FastAPI:
         description=DESCRIPTION,
         version="0.1.0",
         openapi_url=f"{settings.api_v1_prefix}/openapi.json",
+        lifespan=lifespan,
     )
 
     app.add_middleware(

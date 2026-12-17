@@ -65,14 +65,39 @@ class Settings(BaseSettings):
     s3_access_key: str | None = None
     s3_secret_key: str | None = None
 
-    #: Phase 2 routing prototype parameters. These are operational defaults,
-    #: not scientifically calibrated safety coefficients.
-    routing_demo_mode: bool = True
-    routing_max_snap_distance_m: float = 1_500.0
-    routing_safety_buffer_m: float = 20.0
-    routing_max_hazard_retries: int = 6
+    #: Routing parameters. These are operational defaults, not scientifically
+    #: calibrated safety coefficients.
+    #: Demo mode swaps the imported OpenStreetMap network for an 8-point
+    #: simulated network. It must be switched on explicitly.
+    routing_demo_mode: bool = False
+    routing_max_snap_distance_m: float = 500.0
+    #: Seconds between checks for a newer imported road network.
+    routing_network_refresh_seconds: float = 60.0
     routing_default_evidence_ttl_minutes: int = 120
     routing_trusted_closure_confidence: float = 0.9
+    #: Another stretch counts as the same physical road as a closed stretch when
+    #: at least ``routing_overlap_min_length_m`` of it lies within
+    #: ``routing_overlap_tolerance_m`` of the closed line, on the same level,
+    #: ignoring the first ``routing_overlap_junction_clearance_m`` around the
+    #: closed stretch's junctions.
+    routing_overlap_tolerance_m: float = 3.0
+    routing_overlap_min_length_m: float = 10.0
+    routing_overlap_junction_clearance_m: float = 10.0
+    #: Roads whose access for the chosen vehicle is unknown stay usable, but
+    #: cost this many times more so known roads are preferred.
+    routing_unknown_access_cost_factor: float = 2.0
+    #: Roads tagged narrower than this (metres) are treated as closed to cars.
+    routing_min_car_width_m: float = 2.5
+    #: Area imported by scripts/build_kathmandu_routing_data.py (Kathmandu Valley).
+    routing_import_bounds: dict[str, float] = Field(
+        default_factory=lambda: {
+            "west": 85.18,
+            "south": 27.57,
+            "east": 85.56,
+            "north": 27.83,
+        }
+    )
+    #: Extent of the simulated demo risk grid only.
     routing_bounds: dict[str, float] = Field(
         default_factory=lambda: {
             "west": 85.26,
@@ -90,6 +115,8 @@ class Settings(BaseSettings):
             "IMPASSABLE": 1_000_000.0,
         }
     )
+    #: ESTIMATED free-flow car speeds by OSM highway class (``*_link`` uses its
+    #: parent class). They are not measured Kathmandu traffic speeds.
     routing_default_speeds_kph: dict[str, float] = Field(
         default_factory=lambda: {
             "motorway": 60.0,
@@ -100,8 +127,18 @@ class Settings(BaseSettings):
             "residential": 22.0,
             "service": 15.0,
             "unclassified": 20.0,
+            "living_street": 10.0,
+            "road": 20.0,
+            "track": 10.0,
         }
     )
+    #: ESTIMATED motorbike speeds where they differ from the car table.
+    routing_motorcycle_speeds_kph: dict[str, float] = Field(
+        default_factory=lambda: {"path": 10.0, "track": 12.0, "service": 15.0}
+    )
+    #: ESTIMATED walking speeds.
+    routing_foot_speed_kph: float = 4.5
+    routing_steps_speed_kph: float = 2.5
     flood_grid_cell_m: float = 400.0
     flood_risk_weights: dict[str, float] = Field(
         default_factory=lambda: {

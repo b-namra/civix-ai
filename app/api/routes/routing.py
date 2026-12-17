@@ -1,4 +1,9 @@
-"""Flood-aware routing, nowcast and road-evidence API routes."""
+"""Routing, road-evidence and (demo-only) flood nowcast API routes.
+
+In live mode (the default) routes come from the imported OpenStreetMap network
+and no flood risk is shown, because there is no hazard data yet. The demo
+fixture and its simulated risk grid exist only when ``routing_demo_mode`` is on.
+"""
 
 from __future__ import annotations
 
@@ -20,20 +25,29 @@ from app.application.routing_schemas import (
     RouteSegmentResponse,
 )
 from app.domain.enums import RoutingMode
-from app.infrastructure.config import settings
 from app.routing.demo import DEMO_LOCATIONS
-from app.routing.engine import InMemoryRoutingEngine, RoutingError
+from app.routing.engine import RoutingError
 from app.routing.risk import FRAMES, build_demo_grid
-from app.routing.service import get_routing_service
+from app.routing.service import RoutingService, get_routing_service
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
 
 router = APIRouter(tags=["routing"])
 
+#: Errors that mean "the server can't route right now", not "your request is bad".
+UNAVAILABLE_CODES = {"ROAD_NETWORK_NOT_IMPORTED", "ROAD_NETWORK_UNAVAILABLE"}
+NO_HAZARD_DATA = {"code": "NO_HAZARD_DATA", "message": "No hazard data yet."}
 
-def _route_response(route: CalculatedRoute) -> RouteResponse:
+
+def _http_error(exc: RoutingError) -> HTTPException:
+    status = 503 if exc.code in UNAVAILABLE_CODES else 422
+    return HTTPException(status_code=status, detail={"code": exc.code, "message": str(exc)})
+
+
+def _route_response(route: CalculatedRoute, *, demo: bool) -> RouteResponse:
     return RouteResponse(
         id=route.id,
         mode=route.mode,
+        vehicle=route.vehicle,
         status=route.status,
         geometry={
             "type": "LineString",
@@ -49,10 +63,13 @@ def _route_response(route: CalculatedRoute) -> RouteResponse:
                 name=edge.name or "Unnamed road",
                 highway_class=edge.highway_class,
                 length_m=edge.length_m,
-                speed_kph=edge.speed_kph,
+                speed_kph=edge.vehicle_speeds_kph.get(route.vehicle, edge.speed_kph),
                 speed_source=edge.speed_source,
-                flood_risk=edge.flood_risk.get(route.frame, 0.0),
+                flood_risk=edge.flood_risk.get(route.frame, 0.0) if edge.flood_risk else None,
                 bridge=edge.bridge,
+                access=edge.access.get(route.vehicle, "yes"),
+                partial=bool(edge.provenance.get("partial")),
+                osm_way_ids=list(edge.osm_way_ids),
             )
             for edge in route.edges
         ],
@@ -64,9 +81,11 @@ def _route_response(route: CalculatedRoute) -> RouteResponse:
         frame=route.frame,
         provenance=route.provenance,
         data_freshness={
-            "state": "SIMULATED" if settings.routing_demo_mode else "FRESH",
+            "state": "SIMULATED" if demo else "NO_HAZARD_DATA",
+            "message": "Demo data, not real conditions." if demo else "No hazard data yet.",
             "evaluated_at": datetime.now(tz=UTC).isoformat(),
         },
+        calculation_ms=route.calculation_ms,
     )
 
 
@@ -87,18 +106,18 @@ def _evidence_response(record: EvidenceRecord) -> RoadEvidenceResponse:
 
 
 async def _plan(payload: RoutePlanRequest, mode: RoutingMode | None = None) -> RouteResponse:
+    service = get_routing_service()
     try:
-        route = await get_routing_service().plan(
+        route = await service.plan(
             RoutePoint(payload.origin.lat, payload.origin.lon),
             RoutePoint(payload.destination.lat, payload.destination.lon),
             mode or payload.mode,
             payload.frame,
+            payload.vehicle,
         )
     except RoutingError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": exc.code, "message": str(exc)}
-        ) from exc
-    return _route_response(route)
+        raise _http_error(exc) from exc
+    return _route_response(route, demo=service.is_demo)
 
 
 @router.post("/routes/plan", response_model=RouteResponse)
@@ -108,18 +127,20 @@ async def plan_route(payload: RoutePlanRequest) -> RouteResponse:
 
 @router.post("/routes/compare", response_model=RouteComparisonResponse)
 async def compare_routes(payload: RoutePlanRequest) -> RouteComparisonResponse:
+    service = get_routing_service()
     try:
-        fastest, safest, comparison = await get_routing_service().compare(
+        fastest, safest, comparison = await service.compare(
             RoutePoint(payload.origin.lat, payload.origin.lon),
             RoutePoint(payload.destination.lat, payload.destination.lon),
             payload.frame,
+            payload.vehicle,
         )
     except RoutingError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": exc.code, "message": str(exc)}
-        ) from exc
+        raise _http_error(exc) from exc
     return RouteComparisonResponse(
-        fastest=_route_response(fastest), safest=_route_response(safest), comparison=comparison
+        fastest=_route_response(fastest, demo=service.is_demo),
+        safest=_route_response(safest, demo=service.is_demo),
+        comparison=comparison,
     )
 
 
@@ -131,18 +152,19 @@ async def reroute(payload: RerouteRequest) -> RerouteResponse:
     try:
         route, affected, message = await service.reroute(payload.route_id)
     except RoutingError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": exc.code, "message": str(exc)}
-        ) from exc
-    return RerouteResponse(affected=affected, message=message, route=_route_response(route))
+        raise _http_error(exc) from exc
+    return RerouteResponse(
+        affected=affected, message=message, route=_route_response(route, demo=service.is_demo)
+    )
 
 
 @router.get("/routes/{route_id}", response_model=RouteResponse)
 async def get_route(route_id: str) -> RouteResponse:
-    route = get_routing_service().routes.get(route_id)
+    service = get_routing_service()
+    route = service.routes.get(route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
-    return _route_response(route)
+    return _route_response(route, demo=service.is_demo)
 
 
 @router.get("/routing/evidence", response_model=list[RoadEvidenceResponse])
@@ -153,11 +175,11 @@ async def list_road_evidence() -> list[RoadEvidenceResponse]:
 @router.post("/routing/evidence", response_model=RoadEvidenceResponse, status_code=201)
 async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceResponse:
     service = get_routing_service()
-    engine = service.engine
-    if (
-        isinstance(engine, InMemoryRoutingEngine)
-        and payload.road_segment_id not in engine.by_segment
-    ):
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    if not network.segment_exists(payload.road_segment_id):
         raise HTTPException(status_code=422, detail="Unknown road segment")
     record = service.submit_evidence(
         segment_id=payload.road_segment_id,
@@ -172,21 +194,50 @@ async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceRespo
 
 @router.post("/routes/demo/scenario", response_model=RoadEvidenceResponse | None)
 async def activate_demo_scenario(payload: DemoScenarioRequest) -> RoadEvidenceResponse | None:
-    if not settings.routing_demo_mode:
+    service = get_routing_service()
+    if not service.is_demo:
         raise HTTPException(status_code=404, detail="Demo scenarios are disabled")
-    record = get_routing_service().activate_demo_scenario(payload.scenario)
+    record = service.activate_demo_scenario(payload.scenario)
     return _evidence_response(record) if record else None
+
+
+def _network_status(service: RoutingService, network: Any) -> dict[str, Any]:
+    info = network.info
+    return {
+        "mode": "demo" if service.is_demo else "live",
+        "topology_source": info.source,
+        "import_version": info.import_version,
+        "osm_base": info.osm_base.isoformat() if info.osm_base else None,
+        "imported_at": info.imported_at.isoformat() if info.imported_at else None,
+        "attribution": info.attribution,
+        "hazard_data": "SIMULATED" if service.is_demo else "NONE",
+        **network.stats(),
+    }
+
+
+@router.get("/routing/network")
+async def routing_network() -> dict[str, Any]:
+    """What map the router is using: source, import version, size and bounds."""
+    service = get_routing_service()
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    return _network_status(service, network)
 
 
 @router.get("/routing/context")
 async def routing_context() -> dict[str, Any]:
+    """Map context for the route page. Live mode never sends the road network."""
     service = get_routing_service()
-    engine = service.engine
-    if not isinstance(engine, InMemoryRoutingEngine):
-        raise HTTPException(
-            status_code=501, detail="Context export is not supported by this engine"
-        )
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    if not service.is_demo:
+        return {**_network_status(service, network), "presets": [], "roads": None}
     return {
+        **_network_status(service, network),
         "presets": [
             {"name": name, "lat": point.latitude, "lon": point.longitude}
             for name, point in DEMO_LOCATIONS.items()
@@ -203,21 +254,14 @@ async def routing_context() -> dict[str, Any]:
                         "name": edge.name or "Unnamed road",
                         "highway_class": edge.highway_class,
                         "condition": "PASSABLE",
-                        "risk": edge.flood_risk.get("NOW", 0.0),
+                        "risk": (edge.flood_risk or {}).get("NOW", 0.0),
                         "source": "SIMULATED_DEMO",
                     },
-                    "geometry": {
-                        "type": "LineString",
-                        "coordinates": [
-                            [point.longitude, point.latitude] for point in edge.geometry
-                        ],
-                    },
+                    "geometry": {"type": "LineString", "coordinates": edge.coords},
                 }
-                for edge in engine.edges.values()
+                for edge in network.edges
             ],
         },
-        "attribution": "© OpenStreetMap contributors",
-        "topology_source": "SIMULATED_DEMO",
         "disclaimer": (
             "Demo topology follows real place coordinates but is not an authoritative OSM extract."
         ),
@@ -226,6 +270,8 @@ async def routing_context() -> dict[str, Any]:
 
 @router.get("/risk/frames")
 async def list_risk_frames() -> dict[str, Any]:
+    if not get_routing_service().is_demo:
+        raise HTTPException(status_code=404, detail=NO_HAZARD_DATA)
     return {
         "frames": [
             {
@@ -244,6 +290,8 @@ async def list_risk_frames() -> dict[str, Any]:
 
 @router.get("/risk/grid")
 async def get_risk_grid(frame: str = "NOW") -> dict[str, Any]:
+    if not get_routing_service().is_demo:
+        raise HTTPException(status_code=404, detail=NO_HAZARD_DATA)
     if frame.upper() not in FRAMES:
         raise HTTPException(status_code=422, detail="Unsupported nowcast frame")
     return build_demo_grid(frame.upper())

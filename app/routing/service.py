@@ -1,25 +1,120 @@
-"""Application orchestration for planning, comparison and impact-aware rerouting."""
+"""Application orchestration for planning, comparison and impact-aware rerouting.
+
+The road network is loaded from PostGIS once and reused. Every
+``routing_network_refresh_seconds`` the service checks whether a newer import
+exists and reloads only if it does. The 8-point demo network is used only when
+``routing_demo_mode`` is explicitly on; with demo mode off and no imported map,
+requests fail with ``ROAD_NETWORK_NOT_IMPORTED`` rather than falling back.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
 import uuid
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource, RoutingMode
+from app.domain.enums import (
+    EvidenceStatus,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
+    Vehicle,
+)
 from app.infrastructure.config import settings
 from app.routing.demo import build_demo_topology
-from app.routing.engine import InMemoryRoutingEngine, RoutingEngine
+from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, RoutingError
+from app.routing.network import NetworkInfo, RoadNetwork
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
+
+logger = logging.getLogger(__name__)
+
+MAX_STORED_ROUTES = 1_000
+NetworkLoader = Callable[[], Awaitable[RoadNetwork | None]]
+VersionCheck = Callable[[], Awaitable[str | None]]
+
+
+class LiveNetworkProvider:
+    """Loads the imported network once, then reloads only when a newer import exists."""
+
+    def __init__(self, load: NetworkLoader, latest_version: VersionCheck) -> None:
+        self._load = load
+        self._latest_version = latest_version
+        self._lock = asyncio.Lock()
+        self.network: RoadNetwork | None = None
+        self._checked_at = 0.0
+
+    async def get(self) -> RoadNetwork:
+        fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
+        if self.network is not None and fresh:
+            return self.network
+        async with self._lock:
+            fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
+            if self.network is not None and fresh:
+                return self.network
+            try:
+                version = await self._latest_version()
+                if version is None:
+                    self.network = None
+                elif self.network is None or self.network.info.import_version != version:
+                    self.network = await self._load()
+            except Exception as exc:
+                if self.network is not None:
+                    logger.warning("Road network refresh failed; keeping loaded map: %s", exc)
+                    self._checked_at = time.monotonic()
+                    return self.network
+                raise RoutingError(
+                    "ROAD_NETWORK_UNAVAILABLE",
+                    "The road network couldn't be loaded from the database.",
+                ) from exc
+            self._checked_at = time.monotonic()
+        if self.network is None:
+            raise RoutingError(
+                "ROAD_NETWORK_NOT_IMPORTED",
+                "No road map has been imported yet. Run "
+                "scripts/build_kathmandu_routing_data.py --osm-file <file>.",
+            )
+        return self.network
 
 
 class RoutingService:
-    """Stateful demo adapter whose engine boundary remains production-replaceable."""
+    """Plans routes over the live road network (or the demo fixture when enabled)."""
 
-    def __init__(self, engine: RoutingEngine) -> None:
-        self.engine = engine
-        self.routes: dict[str, CalculatedRoute] = {}
+    def __init__(
+        self,
+        engine: NetworkRoutingEngine | None = None,
+        *,
+        provider: LiveNetworkProvider | None = None,
+    ) -> None:
+        if engine is None and provider is None:
+            raise ValueError("RoutingService needs an engine or a network provider")
+        self._engine = engine
+        self._provider = provider
+        self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
         self.evidence: dict[str, EvidenceRecord] = {}
+
+    @property
+    def is_demo(self) -> bool:
+        return self._engine is not None and self._engine.network.info.source == "SIMULATED_DEMO"
+
+    async def network(self) -> RoadNetwork:
+        if self._engine is not None:
+            return self._engine.network
+        assert self._provider is not None
+        return await self._provider.get()
+
+    async def engine(self) -> NetworkRoutingEngine:
+        if self._engine is not None:
+            return self._engine
+        return NetworkRoutingEngine(await self.network())
+
+    def _remember(self, route: CalculatedRoute) -> None:
+        self.routes[route.id] = route
+        while len(self.routes) > MAX_STORED_ROUTES:
+            self.routes.popitem(last=False)
 
     def active_evidence(self) -> list[EvidenceRecord]:
         now = datetime.now(tz=UTC)
@@ -34,19 +129,34 @@ class RoutingService:
         ]
 
     async def plan(
-        self, origin: RoutePoint, destination: RoutePoint, mode: RoutingMode, frame: str = "NOW"
+        self,
+        origin: RoutePoint,
+        destination: RoutePoint,
+        mode: RoutingMode,
+        frame: str = "NOW",
+        vehicle: Vehicle = Vehicle.CAR,
     ) -> CalculatedRoute:
-        route = await self.engine.calculate_route(
-            origin, destination, mode=mode, frame=frame, evidence=self.active_evidence()
+        engine = await self.engine()
+        route = await engine.calculate_route(
+            origin,
+            destination,
+            mode=mode,
+            frame=frame,
+            evidence=self.active_evidence(),
+            vehicle=vehicle,
         )
-        self.routes[route.id] = route
+        self._remember(route)
         return route
 
     async def compare(
-        self, origin: RoutePoint, destination: RoutePoint, frame: str = "NOW"
+        self,
+        origin: RoutePoint,
+        destination: RoutePoint,
+        frame: str = "NOW",
+        vehicle: Vehicle = Vehicle.CAR,
     ) -> tuple[CalculatedRoute, CalculatedRoute, dict[str, float | int]]:
-        fastest = await self.plan(origin, destination, RoutingMode.FASTEST, frame)
-        safest = await self.plan(origin, destination, RoutingMode.SAFEST, frame)
+        fastest = await self.plan(origin, destination, RoutingMode.FASTEST, frame, vehicle)
+        safest = await self.plan(origin, destination, RoutingMode.SAFEST, frame, vehicle)
         fastest_segments = {edge.physical_segment_id for edge in fastest.edges}
         safest_segments = {edge.physical_segment_id for edge in safest.edges}
         avoided = fastest_segments - safest_segments
@@ -67,13 +177,14 @@ class RoutingService:
                         risk_level="HIGH" if edge.flood_risk.get(frame, 0) < 0.75 else "CRITICAL",
                     )
                 )
-        risk_reduction = max(0.0, fastest.risk_score - safest.risk_score)
+        fastest_risk = fastest.risk_score or 0.0
+        risk_reduction = max(0.0, fastest_risk - (safest.risk_score or 0.0))
         metrics: dict[str, float | int] = {
             "additional_distance_m": safest.distance_m - fastest.distance_m,
             "additional_duration_seconds": safest.duration_seconds - fastest.duration_seconds,
             "risk_reduction": risk_reduction,
-            "risk_reduction_percent": (risk_reduction / fastest.risk_score * 100)
-            if fastest.risk_score
+            "risk_reduction_percent": (risk_reduction / fastest_risk * 100)
+            if fastest_risk
             else 0.0,
             "hazardous_segments_avoided": len(high_risk_avoided),
             "closures_avoided": 0,
@@ -146,7 +257,7 @@ class RoutingService:
         if not affected:
             return current, False, "Current route is unaffected by the latest evidence."
         replacement = await self.plan(
-            current.origin, current.destination, RoutingMode.SAFEST, current.frame
+            current.origin, current.destination, RoutingMode.SAFEST, current.frame, current.vehicle
         )
         replacement.explanation.append(
             RouteExplanation(
@@ -161,7 +272,43 @@ class RoutingService:
         return replacement, True, "Route updated — flooding or a road closure was reported ahead."
 
 
-@lru_cache
-def get_routing_service() -> RoutingService:
+def build_demo_service() -> RoutingService:
     nodes, edges = build_demo_topology()
-    return RoutingService(InMemoryRoutingEngine(nodes, edges))
+    info = NetworkInfo(
+        source="SIMULATED_DEMO",
+        attribution="Demo topology at real place coordinates; not an OSM extract.",
+    )
+    return RoutingService(InMemoryRoutingEngine(nodes, edges, info))
+
+
+def build_live_service() -> RoutingService:
+    from app.infrastructure.database import get_session_factory
+    from app.routing.loader import latest_import_version, load_network
+
+    async def latest() -> str | None:
+        async with get_session_factory()() as session:
+            found = await latest_import_version(session)
+        return None if found is None else found[0]
+
+    async def load() -> RoadNetwork | None:
+        async with get_session_factory()() as session:
+            return await load_network(session)
+
+    return RoutingService(provider=LiveNetworkProvider(load, latest))
+
+
+_service: RoutingService | None = None
+
+
+def get_routing_service() -> RoutingService:
+    """Process-wide routing service; demo only when ``routing_demo_mode`` is on."""
+    global _service
+    if _service is None:
+        _service = build_demo_service() if settings.routing_demo_mode else build_live_service()
+    return _service
+
+
+def reset_routing_service() -> None:
+    """Forget the cached service (tests, or after changing demo mode)."""
+    global _service
+    _service = None
