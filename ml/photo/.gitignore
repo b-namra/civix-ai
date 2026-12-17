@@ -1,0 +1,16 @@
+# Photos, datasets and model files are never committed
+data/
+runs/
+models/
+.venv/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.onnx.data
+*.zip
