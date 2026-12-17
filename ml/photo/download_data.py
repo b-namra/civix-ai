@@ -9,6 +9,7 @@ import io
 import json
 import random
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -25,6 +26,16 @@ PLITTER_IMAGES = 800
 PLITTER_PER_VIDEO = 8
 HF = "https://huggingface.co"
 RDD_REPO = "dronefreak/RDD2022"
+
+
+def ipv4_only():
+    """Some networks reset IPv6 connections to these hosts; IPv4 works."""
+    lookup = socket.getaddrinfo
+
+    def only_v4(host, port, family=0, *args, **kwargs):
+        return lookup(host, port, socket.AF_INET, *args, **kwargs)
+
+    socket.getaddrinfo = only_v4
 
 
 def fetch(url, tries=8):
@@ -173,6 +184,7 @@ def plitter():
 
 
 if __name__ == "__main__":
+    ipv4_only()
     steps = {"sturm": sturm, "roadflood": roadflood, "rdd": rdd, "plitter": plitter}
     for step in sys.argv[1:] or steps:
         steps[step]()
