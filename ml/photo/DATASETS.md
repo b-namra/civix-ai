@@ -1,6 +1,6 @@
 # Public datasets for the photo model
 
-Checked on 2026-12-17. **Nothing has been downloaded yet.**
+Checked on 2026-12-17.
 
 "Checked" means read from the host's own page or metadata API. "Reported" means
 it came from a search result and has not been confirmed.
@@ -13,7 +13,7 @@ it came from a search result and has not been confirmed.
 | [RDD2022 mirror](https://huggingface.co/datasets/dronefreak/RDD2022) (unofficial) | road damage | India files only: probably about 0.5 GB (not measured) | CC BY-SA 4.0 (checked) | same 4; filenames start with the country |
 | [Road Issues Detection](https://www.kaggle.com/datasets/programmerrdai/road-issues-detection-dataset) | road damage, garbage | 503 MB (checked) | Says MIT, but it is compiled from other people's sets, so **do not rely on it** | pothole, damaged road, broken sign, illegal parking, litter, mixed |
 | [TACO](https://zenodo.org/records/3587843) | garbage | 2.72 GB (checked) | CC BY 4.0 (checked) | litter object types; mostly close-ups |
-| [pLitterStreet](https://zenodo.org/records/8288500) | garbage | 13.7 GB (checked) | CC BY 4.0 (checked) | street litter from vehicle cameras; Thailand, Vietnam, Sri Lanka (reported) |
+| [pLitterStreet](https://zenodo.org/records/8288500) | garbage | 13.7 GB (checked) | CC BY 4.0 (checked) | street litter from vehicle cameras and phones; Thailand, Cambodia, Sri Lanka and others |
 | [Roadway Flooding](https://www.kaggle.com/datasets/saurabhshahane/roadway-flooding-image-dataset) ([original DOI](https://doi.org/10.17632/t395bwcvbw.1)) | waterlogging | 17 MB (checked) | CC BY 4.0 (checked) | flooded roads with water masks; 441 images according to the listing |
 | [STURM-FloodDepth](https://zenodo.org/records/14833532) | waterlogging, maybe depth later | 176 MB (checked) | CC BY 4.0 (checked) | 3,367 vehicle crops in 5 levels relative to the vehicle |
 | [Fallen Trees On Road](https://universe.roboflow.com/fallen-tree-on-roads/fallen-trees-on-road) and other Roboflow sets | fallen tree | about 234 to 3,400 images per set (reported) | CC BY 4.0 as stated by each uploader (reported) | fallen tree boxes. Needs a free Roboflow account |
@@ -48,15 +48,27 @@ it came from a search result and has not been confirmed.
    checked for garbage. Training must skip those unknown labels (a masked loss)
    instead of treating them as absent.
 
-## Proposed first download (each under 1 GB)
+## What is actually used
 
-Roadway Flooding (17 MB), STURM-FloodDepth (176 MB), Road Issues (503 MB, for
-experiments only because of the licence), and the India files of the RDD2022
-mirror (about 0.5 GB). Together this is about 1.2 GB, so it needs approval.
-TACO, pLitterStreet and the full RDD2022 zip are each over 1 GB.
+| Source | Photos | Label taken from it |
+|---|---|---|
+| RDD2022 India, via the mirror | random 2,500 of 7,706 | road damage yes/no |
+| STURM-FloodDepth, Levels 1-4 | 2,567 | waterlogging yes |
+| Roadway Flooding | 441 | waterlogging yes |
+| pLitterStreet, photos with an annotated pile | 349 | garbage yes |
+| [Hand checks](labels/assistant_review.csv) on road and litter photos | 275 | waterlogging and garbage yes/no |
+
+Road Issues was skipped because of its licence.
+
+The hand checks were made by the AI assistant from small previews, not by a
+person who was there. Check a sample before relying on them. There is no
+trained data for construction or fallen tree.
 
 ## Licence notes
 
 - CC BY needs credit. CC BY-SA also requires shared adaptations to use the same
   licence; whether that covers trained weights is not settled, so say so if asked.
 - Keep the credit list in the project report.
+- **Flood photo provenance:** several Roadway Flooding photos carry news-agency
+  watermarks, and STURM crops come from another collection of web photos. The
+  stated CC BY licence may not cover the underlying photos.

@@ -14,7 +14,7 @@ passability. Output shape: [contract.json](contract.json). Data sources:
 | Disk | C: 23.7 GB free, D: 146 GB free |
 | Python | 3.11.9 (default), 3.13 also installed; `uv` available. PyTorch not installed |
 
-## Planned settings (to be confirmed by the 5-minute trial run)
+## Settings (confirmed by the trial run)
 
 | Setting | Choice | Reason |
 |---|---|---|
@@ -25,6 +25,27 @@ passability. Output shape: [contract.json](contract.json). Data sources:
 | Mixed precision | On | Less graphics memory, faster |
 | Data workers | 2 | Few processors and little free RAM |
 | Datasets and environment | On D: | C: is too full |
+
+## 5-minute trial (2026-12-18, on mains power)
+
+| Measure | Result |
+|---|---|
+| Speed | 315 photos per second |
+| Graphics memory | 3232 MiB reserved by PyTorch, 3407 MiB used on the card, of 6141 |
+| RAM used by training | 3.5 GiB |
+| Full training estimate | 32 s per epoch on 3,890 photos, about 8 minutes for 15 epochs |
+
+## Run
+
+```powershell
+. .\ml\photo\env.ps1
+pip install -r ml\photo\requirements.txt
+python ml\photo\download_data.py
+python ml\photo\build_manifest.py
+python ml\photo\train.py --trial-minutes 5
+python ml\photo\train.py --epochs 15
+python -m unittest discover -s ml\photo
+```
 
 ## Why one model with several yes/no outputs
 
