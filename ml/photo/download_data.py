@@ -127,7 +127,7 @@ def rdd():
 def plitter():
     """Pull single photos out of the 13.7 GB pLitterStreet zip with range requests."""
     from PIL import Image
-    from remotezip import RemoteZip
+    from remotezip import RemoteFetcher, RemoteZip
 
     archive(
         "https://zenodo.org/records/8288500/files/annotations.zip?download=1",
@@ -163,7 +163,16 @@ def plitter():
     if not todo:
         return
     url = "https://zenodo.org/records/8288500/files/images.zip?download=1"
-    with RemoteZip(url, headers=AGENT) as z:
+
+    class TailSafeFetcher(RemoteFetcher):
+        """Zenodo answers 500 to a range naming the last byte, so leave the end open."""
+
+        def fetch(self, data_range, stream=False):
+            if data_range[0] < 0 and data_range[1] is None:
+                data_range = (self.get_file_size() + data_range[0], None)
+            return super().fetch(data_range, stream)
+
+    with RemoteZip(url, headers=AGENT, fetcher=TailSafeFetcher) as z:
         members = {m.rsplit("/", 1)[-1]: m for m in z.namelist()}
         for done, name in enumerate(todo, 1):
             for attempt in range(8):
