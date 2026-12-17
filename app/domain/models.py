@@ -365,6 +365,17 @@ class RoutingEdge(Base):
     speed_source: Mapped[str] = mapped_column(String(128), nullable=False)
     one_way: Mapped[bool] = mapped_column(nullable=False, default=False)
     bridge: Mapped[bool] = mapped_column(nullable=False, default=False)
+    #: OSM ``layer`` (0 when untagged); bridges and tunnels sit on other levels.
+    layer: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Whether this direction suits each vehicle: ``yes``, ``no`` or ``unknown``.
+    access_car: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    access_motorcycle: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    access_foot: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    #: ``speed_kph`` is the car estimate; these are the motorbike and walking estimates.
+    speed_motorcycle_kph: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed_foot_kph: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: Every OSM way that this junction-to-junction stretch was built from.
+    osm_way_ids: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     geometry: Mapped[object] = mapped_column(
         Geometry("LINESTRING", srid=SRID_WGS84), nullable=False
     )
@@ -374,6 +385,24 @@ class RoutingEdge(Base):
     source_tags: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (Index("ix_routing_edges_geometry", "geometry", postgresql_using="gist"),)
+
+
+class RoutingImport(Base):
+    """One completed road-network import; the newest row is the active map."""
+
+    __tablename__ = "routing_imports"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    import_version: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="OpenStreetMap")
+    source_file: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    #: Timestamp of the OSM data itself (Overpass ``osm_base``), when known.
+    osm_base: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bounds: Mapped[dict[str, float]] = mapped_column(JSONB, nullable=False)
+    counts: Mapped[dict[str, int]] = mapped_column(JSONB, nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
 
 
 class RoadConditionEvidence(Base):

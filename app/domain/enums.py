@@ -231,6 +231,14 @@ class RoutingMode(StrEnum):
     SAFEST = "SAFEST"
 
 
+class Vehicle(StrEnum):
+    """How the traveller moves; each has its own road access and speeds."""
+
+    CAR = "CAR"
+    MOTORCYCLE = "MOTORCYCLE"
+    FOOT = "FOOT"
+
+
 class RoadCondition(StrEnum):
     """Operational road passability classification."""
 

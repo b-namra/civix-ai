@@ -1,5 +1,6 @@
 export type Coordinate = { lat: number; lon: number };
 export type RouteMode = "FASTEST" | "SAFEST";
+export type Vehicle = "CAR" | "MOTORCYCLE" | "FOOT";
 export type NowcastFrame = "-3H" | "-1H" | "NOW" | "+1H" | "+3H" | "+6H";
 
 export interface RouteResult {
@@ -45,4 +46,35 @@ export interface RoadEvidence {
   expires_at: string;
   provenance: Record<string, unknown>;
   notes?: string;
+}
+
+/** A route from the live OpenStreetMap network. Risk is null: there is no hazard data yet. */
+export interface LiveRoute {
+  id: string;
+  mode: RouteMode;
+  vehicle: Vehicle;
+  geometry: { type: "LineString"; coordinates: number[][] };
+  distance_m: number;
+  /** Estimated from configured speeds, not measured traffic. */
+  duration_seconds: number;
+  risk_score: number | null;
+  road_segments: Array<{ id: string; physical_segment_id: string; name: string; highway_class: string; length_m: number; access: string; partial: boolean }>;
+  warnings: string[];
+  origin_snap_distance_m: number | null;
+  destination_snap_distance_m: number | null;
+  calculation_ms: number;
+  provenance: Record<string, unknown>;
+  data_freshness: { state: string; message?: string };
+}
+
+export interface RoadNetworkStatus {
+  mode: "live" | "demo";
+  topology_source: string;
+  import_version: string | null;
+  osm_base: string | null;
+  attribution: string;
+  hazard_data: string;
+  junctions: number;
+  stretches: number;
+  bounds: { west: number; south: number; east: number; north: number };
 }
