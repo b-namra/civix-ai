@@ -29,6 +29,8 @@ class Permission(StrEnum):
     VIEW_SENSITIVE_EVIDENCE = "view_sensitive_evidence"
     VIEW_AUDIT_HISTORY = "view_audit_history"
     MANAGE_MUNICIPALITY_CONFIGURATION = "manage_municipality_configuration"
+    #: Create, edit, end and extend official road updates (closures and the like).
+    MANAGE_ROAD_UPDATES = "manage_road_updates"
 
 
 ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
@@ -49,6 +51,7 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
             Permission.ASSIGN_INCIDENT,
             Permission.RESOLVE_INCIDENT,
             Permission.REOPEN_INCIDENT,
+            Permission.MANAGE_ROAD_UPDATES,
         }
     ),
     UserRole.MUNICIPAL_SUPERVISOR: frozenset(Permission),

@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     #: role headers unless this secret matches the proxy configuration.
     identity_proxy_shared_secret: str | None = None
 
+    #: Official (municipal staff) password login. There is no public sign-up;
+    #: accounts come from an administrator. Sessions expire after this long.
+    official_session_hours: float = 8.0
+    #: Wrong passwords in a row before the account is locked for a while.
+    official_login_max_failures: int = 5
+    official_login_lockout_minutes: int = 15
+    #: ``scripts/create_dev_official.py`` refuses to run unless this is true.
+    #: Never set it on a real deployment.
+    allow_dev_officials: bool = False
+
     #: Upload/object storage and background processing.
     max_upload_bytes: int = 25 * 1024 * 1024
     allowed_upload_mime_types: list[str] = Field(
@@ -70,6 +80,8 @@ class Settings(BaseSettings):
     #: Demo mode swaps the imported OpenStreetMap network for an 8-point
     #: simulated network. It must be switched on explicitly.
     routing_demo_mode: bool = False
+    #: Time zone used for times written into messages (closure end times).
+    display_timezone: str = "Asia/Kathmandu"
     routing_max_snap_distance_m: float = 500.0
     #: Seconds between checks for a newer imported road network.
     routing_network_refresh_seconds: float = 60.0
@@ -138,6 +150,21 @@ class Settings(BaseSettings):
     #: ESTIMATED walking speeds.
     routing_foot_speed_kph: float = 4.5
     routing_steps_speed_kph: float = 2.5
+    #: Live rerouting. A faster route is offered only when it saves at least
+    #: this many seconds AND this share of the remaining trip. A blocked road
+    #: ahead is always reported, whatever the gain.
+    reroute_min_gain_seconds: float = 120.0
+    reroute_min_gain_fraction: float = 0.10
+    #: How often open trips are re-checked even without a new road update
+    #: (closures that start or end on their own, and trip progress).
+    live_trip_check_seconds: float = 30.0
+    #: Open trips are forgotten after this long without the page asking.
+    live_trip_idle_minutes: float = 360.0
+    #: How often the road-update cache is reloaded from the database, so a
+    #: second API process sees updates made in another one.
+    road_updates_refresh_seconds: float = 15.0
+    #: Furthest ahead a planned closure may start.
+    road_updates_max_lead_days: int = 90
     flood_grid_cell_m: float = 400.0
     flood_risk_weights: dict[str, float] = Field(
         default_factory=lambda: {

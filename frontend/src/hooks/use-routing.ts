@@ -8,4 +8,4 @@ export const useRiskGrid = (frame: NowcastFrame) => useQuery({ queryKey: ["risk-
 export const useRouteComparison = () => useMutation({ mutationFn: ({ origin, destination, frame }: { origin: Coordinate; destination: Coordinate; frame: NowcastFrame }) => compareRoutes(origin, destination, frame) });
 export const useEvidenceSubmission = () => useMutation({ mutationFn: submitEvidence });
 export const useNetworkStatus = () => useQuery({ queryKey: ["road-network"], queryFn: getNetworkStatus, staleTime: 60_000, retry: false });
-export const useLiveRoute = () => useMutation({ mutationFn: ({ origin, destination, vehicle }: { origin: Coordinate; destination: Coordinate; vehicle: Vehicle }) => planLiveRoute(origin, destination, vehicle) });
+export const useLiveRoute = () => useMutation({ mutationFn: ({ origin, destination, vehicle, departAt }: { origin: Coordinate; destination: Coordinate; vehicle: Vehicle; departAt?: string }) => planLiveRoute(origin, destination, vehicle, departAt) });
