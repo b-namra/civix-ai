@@ -74,7 +74,7 @@ def test_fusion_same_incident_is_explained() -> None:
     result = evaluate_fusion(_candidate(), _candidate(hours_ago=1))
     assert result.decision is FusionDecision.SAME_INCIDENT
     assert result.factors["category_match"] is True
-    assert result.score_version == "fusion-rules-v1"
+    assert result.score_version == "fusion-rules-v2"
 
 
 def test_fusion_distant_observation_is_new_incident() -> None:
