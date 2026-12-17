@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://civix.ai/schemas/photo-prediction-1.0.0.json",
+  "title": "Civix photo prediction",
+  "description": "Output of the photo model for ONE photo. The app depends on this shape: every key is always present. Adding, removing or renaming a key or value needs a new contract_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_version", "model_version", "problem_types", "water_depth", "passability"],
+  "properties": {
+    "contract_version": { "const": "1.0.0" },
+    "model_version": { "type": "string", "minLength": 1 },
+    "problem_types": {
+      "description": "Several can be detected at once. 'confidence' here is the probability that the problem IS present, so a low number with detected=false means 'probably not there'. 'none' is detected only when no assessed problem is detected; it says nothing about problems that were not assessed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["waterlogging", "road_damage", "garbage", "construction", "fallen_tree", "none"],
+      "properties": {
+        "waterlogging": { "$ref": "#/$defs/problem", "x-civix-category": "WATERLOGGING" },
+        "road_damage": { "$ref": "#/$defs/problem", "x-civix-category": "ROAD_DAMAGE" },
+        "garbage": { "$ref": "#/$defs/problem", "x-civix-category": "ILLEGAL_DUMPING" },
+        "construction": { "$ref": "#/$defs/problem", "x-civix-category": "CONSTRUCTION_DISRUPTION" },
+        "fallen_tree": { "$ref": "#/$defs/problem", "x-civix-category": "FALLEN_TREE" },
+        "none": { "$ref": "#/$defs/problem" }
+      }
+    },
+    "water_depth": {
+      "description": "Depth of standing water on the road. 'none' = no standing water. 'unsure' = cannot tell from this photo. 'confidence' is the probability that 'value' is correct.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assessed", "value", "confidence"],
+      "properties": {
+        "assessed": { "type": "boolean" },
+        "value": { "enum": ["none", "ankle", "knee", "above_knee", "unsure"] },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "allOf": [{ "$ref": "#/$defs/unassessed_is_unsure" }]
+    },
+    "passability": {
+      "description": "Can each traveller get through the road shown? 'confidence' is the probability that 'value' is correct. This is a model estimate from one photo, not a safety guarantee.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["foot", "motorbike", "car", "bus"],
+      "properties": {
+        "foot": { "$ref": "#/$defs/passable" },
+        "motorbike": { "$ref": "#/$defs/passable" },
+        "car": { "$ref": "#/$defs/passable" },
+        "bus": { "$ref": "#/$defs/passable" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "problem_types": {
+            "properties": { "none": { "properties": { "detected": { "const": true } } } }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "problem_types": {
+            "properties": {
+              "waterlogging": { "properties": { "detected": { "const": false } } },
+              "road_damage": { "properties": { "detected": { "const": false } } },
+              "garbage": { "properties": { "detected": { "const": false } } },
+              "construction": { "properties": { "detected": { "const": false } } },
+              "fallen_tree": { "properties": { "detected": { "const": false } } }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "confidence": {
+      "description": "0 to 1. null only when assessed is false.",
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "problem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assessed", "detected", "confidence"],
+      "properties": {
+        "assessed": {
+          "description": "false = the model has not been trained for this, so ignore the other fields.",
+          "type": "boolean"
+        },
+        "detected": { "type": "boolean" },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "if": { "properties": { "assessed": { "const": false } } },
+      "then": { "properties": { "detected": { "const": false }, "confidence": { "type": "null" } } },
+      "else": { "properties": { "confidence": { "type": "number" } } }
+    },
+    "passable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assessed", "value", "confidence"],
+      "properties": {
+        "assessed": { "type": "boolean" },
+        "value": { "enum": ["yes", "no", "unsure"] },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "allOf": [{ "$ref": "#/$defs/unassessed_is_unsure" }]
+    },
+    "unassessed_is_unsure": {
+      "if": { "properties": { "assessed": { "const": false } } },
+      "then": { "properties": { "value": { "const": "unsure" }, "confidence": { "type": "null" } } },
+      "else": { "properties": { "confidence": { "type": "number" } } }
+    }
+  },
+  "examples": [
+    {
+      "contract_version": "1.0.0",
+      "model_version": "example-not-a-real-result",
+      "problem_types": {
+        "waterlogging": { "assessed": true, "detected": true, "confidence": 0.91 },
+        "road_damage": { "assessed": true, "detected": false, "confidence": 0.22 },
+        "garbage": { "assessed": true, "detected": true, "confidence": 0.67 },
+        "construction": { "assessed": true, "detected": false, "confidence": 0.04 },
+        "fallen_tree": { "assessed": false, "detected": false, "confidence": null },
+        "none": { "assessed": true, "detected": false, "confidence": 0.09 }
+      },
+      "water_depth": { "assessed": false, "value": "unsure", "confidence": null },
+      "passability": {
+        "foot": { "assessed": false, "value": "unsure", "confidence": null },
+        "motorbike": { "assessed": false, "value": "unsure", "confidence": null },
+        "car": { "assessed": false, "value": "unsure", "confidence": null },
+        "bus": { "assessed": false, "value": "unsure", "confidence": null }
+      }
+    }
+  ]
+}
