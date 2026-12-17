@@ -1,0 +1,12 @@
+# The "+cu132" pins matter: without them pip picks the CPU-only build from PyPI.
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.16.0+cu132
+torchvision==0.29.2+cu132
+numpy
+pillow
+pillow-heif
+scikit-learn
+onnx
+onnxruntime
+jsonschema
+remotezip
