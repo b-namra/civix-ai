@@ -5,16 +5,19 @@
 Re-running skips files that are already there. Samples use a fixed seed.
 """
 
+import http.client
 import io
 import json
 import random
 import re
 import socket
+import struct
 import sys
 import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 from common import DATA, RAW
@@ -43,7 +46,7 @@ def fetch(url, tries=8):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=90) as r:
                 return r.read(), r.headers
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        except (OSError, http.client.HTTPException) as error:
             if attempt == tries - 1 or getattr(error, "code", 0) == 404:
                 raise
             headers = getattr(error, "headers", None)
@@ -57,6 +60,32 @@ def save(url, path):
         part = path.with_name(path.name + ".part")
         part.write_bytes(fetch(url)[0])
         part.replace(path)
+
+
+def zip_member(url, info):
+    """Fetch one file from a remote zip, given its entry in the zip's index."""
+    # 30-byte header + name + extra field (at most a few hundred bytes) + data.
+    end = info.header_offset + 30 + len(info.filename.encode()) + 1024 + info.compress_size
+    for attempt in range(8):
+        try:
+            request = urllib.request.Request(
+                url, headers={**AGENT, "Range": f"bytes={info.header_offset}-{end}"}
+            )
+            with urllib.request.urlopen(request, timeout=90) as r:
+                raw = r.read()
+            name_length, extra_length = struct.unpack("<HH", raw[26:30])
+            start = 30 + name_length + extra_length
+            data = raw[start : start + info.compress_size]
+            if info.compress_type == zipfile.ZIP_DEFLATED:
+                data = zlib.decompress(data, -15)
+            if zlib.crc32(data) != info.CRC:
+                raise ValueError(f"checksum mismatch for {info.filename}")
+            return data
+        except (OSError, http.client.HTTPException, ValueError, zlib.error, struct.error) as error:
+            if attempt == 7:
+                raise
+            print(f"retry {info.filename}: {type(error).__name__}", flush=True)
+            time.sleep(min(5 * 2**attempt, 90))
 
 
 def archive(url, zip_name, folder):
@@ -126,7 +155,7 @@ def rdd():
 
 def plitter():
     """Pull single photos out of the 13.7 GB pLitterStreet zip with range requests."""
-    from PIL import Image
+    from PIL import Image, ImageOps
     from remotezip import RemoteFetcher, RemoteZip
 
     archive(
@@ -141,10 +170,11 @@ def plitter():
     for a in data["annotations"]:
         boxes.setdefault(a["image_id"], []).append(names[a["category_id"]])
 
-    # A garbage *problem* is a pile, or several pieces; one stray bottle is not.
-    by_video = {}
+    by_video, piles = {}, set()
     for image in data["images"]:
         found = boxes.get(image["id"], [])
+        if "pile" in found:
+            piles.add(image["file_name"])
         if "pile" in found or len(found) >= 5:
             video = re.sub(r"_\d+\.\w+$", "", image["file_name"])
             by_video.setdefault(video, []).append(image["file_name"])
@@ -153,8 +183,11 @@ def plitter():
     for video in sorted(by_video):
         frames = sorted(by_video[video])
         pool += rng.sample(frames, min(PLITTER_PER_VIDEO, len(frames)))
-    chosen = rng.sample(pool, min(PLITTER_IMAGES, len(pool)))
-    print(f"plitter: {len(by_video)} videos with garbage, taking {len(chosen)} photos")
+    sample = rng.sample(pool, min(PLITTER_IMAGES, len(pool)))
+    # A garbage *problem* here means an annotated pile. Photos with only a few tiny
+    # items looked clean on inspection, so they are left out, not called "no".
+    chosen = [name for name in sample if name in piles]
+    print(f"plitter: taking {len(chosen)} photos with a garbage pile")
 
     target = RAW / "plitter"
     target.mkdir(parents=True, exist_ok=True)
@@ -172,22 +205,28 @@ def plitter():
                 data_range = (self.get_file_size() + data_range[0], None)
             return super().fetch(data_range, stream)
 
-    with RemoteZip(url, headers=AGENT, fetcher=TailSafeFetcher) as z:
-        members = {m.rsplit("/", 1)[-1]: m for m in z.namelist()}
-        for done, name in enumerate(todo, 1):
-            for attempt in range(8):
-                try:
-                    body = z.read(members[name])
-                    break
-                except Exception as error:  # rate limit or dropped connection
-                    if attempt == 7:
-                        raise
-                    print(f"plitter: retry after {type(error).__name__}", flush=True)
-                    time.sleep(min(5 * 2**attempt, 90))
-            with Image.open(io.BytesIO(body)) as im:
-                im = im.convert("RGB")
-                im.thumbnail((960, 960))
-                im.save(target / name, quality=90)
+    for attempt in range(8):
+        try:
+            with RemoteZip(url, headers=AGENT, fetcher=TailSafeFetcher) as z:
+                members = {m.filename.rsplit("/", 1)[-1]: m for m in z.infolist()}
+            break
+        except Exception as error:  # remotezip raises its own types on 504s and rate limits
+            if attempt == 7:
+                raise
+            print(f"plitter: index retry after {type(error).__name__}", flush=True)
+            time.sleep(min(10 * 2**attempt, 120))
+
+    def one(name):
+        with Image.open(io.BytesIO(zip_member(url, members[name]))) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")  # keep phone photos upright
+            im.thumbnail((960, 960))
+            part = target / (name + ".part")
+            im.save(part, "JPEG", quality=90)
+        part.replace(target / name)
+
+    # Six at once stays well under Zenodo's limit of 133 requests a minute.
+    with ThreadPoolExecutor(6) as pool:
+        for done, _ in enumerate(pool.map(one, todo), 1):
             if done % 100 == 0:
                 print(f"plitter: {done}/{len(todo)}", flush=True)
 
