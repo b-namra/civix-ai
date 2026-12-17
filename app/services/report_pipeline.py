@@ -118,6 +118,7 @@ async def process_observation(
     explanation: dict[str, Any] = {
         "outcome": outcome,
         "score": score,
+        "signal_count": matches[0][1].factors["signal_count"] if matches else 0,
         "reasons": reasons,
         "category_known": observation.event_category is not None,
         "candidates": [

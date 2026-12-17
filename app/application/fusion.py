@@ -4,16 +4,48 @@ The score is a weighted mean over the signals that actually exist. A missing
 signal (no photo, no road match, no category) is left out of both the numerator
 and the denominator, so it neither rewards nor punishes a match. Auto-merging
 needs more than a high score: see :func:`evaluate_fusion`.
+
+How close two reports must be to merge depends on the category, see
+:data:`MERGE_RULES`.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from app.domain.enums import FusionDecision, IncidentCategory
+
+
+@dataclass(frozen=True)
+class MergeRule:
+    #: Reports further apart than this need a person, unless their photos match.
+    auto_merge_distance_m: float
+    #: A point problem is one object (a pothole), not an area (a flood). Its
+    #: reports also need a matching road or photo before they auto-merge.
+    is_point: bool
+
+
+# UNCALIBRATED DEFAULTS. These are judgement calls, not measured values, and
+# should be tuned against real reports and real GPS error. ``OTHER`` and
+# unknown categories have no rule because they never auto-merge.
+MERGE_RULES: Mapping[IncidentCategory, MergeRule] = {
+    IncidentCategory.POTHOLE: MergeRule(5.0, is_point=True),
+    IncidentCategory.ROAD_DAMAGE: MergeRule(5.0, is_point=True),
+    IncidentCategory.SINKHOLE: MergeRule(5.0, is_point=True),
+    IncidentCategory.INFRASTRUCTURE_DAMAGE: MergeRule(5.0, is_point=True),
+    IncidentCategory.ILLEGAL_DUMPING: MergeRule(15.0, is_point=True),
+    IncidentCategory.FALLEN_TREE: MergeRule(15.0, is_point=True),
+    IncidentCategory.UTILITY_DISRUPTION: MergeRule(15.0, is_point=True),
+    IncidentCategory.ROAD_OBSTRUCTION: MergeRule(15.0, is_point=True),
+    IncidentCategory.WATERLOGGING: MergeRule(40.0, is_point=False),
+    IncidentCategory.FLOOD: MergeRule(40.0, is_point=False),
+    IncidentCategory.LANDSLIDE: MergeRule(40.0, is_point=False),
+    IncidentCategory.CONSTRUCTION_DISRUPTION: MergeRule(40.0, is_point=False),
+}
 
 
 @dataclass(frozen=True)
@@ -22,16 +54,14 @@ class FusionThresholds:
     possible_match_score: float = 0.48
     max_distance_m: float = 250.0
     max_time_hours: float = 48.0
-    #: Without image evidence, reports further apart than this are never
-    #: auto-merged. A policy choice for urban GPS error, not a calibrated value.
-    auto_merge_distance_m: float = 40.0
+    merge_rules: Mapping[IncidentCategory, MergeRule] = field(default_factory=lambda: MERGE_RULES)
     corroborating_similarity: float = 0.80
     category_weight: float = 0.30
     distance_weight: float = 0.30
     time_weight: float = 0.18
     road_segment_weight: float = 0.12
     embedding_weight: float = 0.10
-    version: str = "fusion-rules-v2"
+    version: str = "fusion-rules-v3"
 
 
 @dataclass(frozen=True)
@@ -100,8 +130,9 @@ def evaluate_fusion(
     """Compare one observation with one incident.
 
     ``SAME_INCIDENT`` needs all of: score over the threshold, the same known
-    category, and either very close positions or strong image similarity.
-    Anything uncertain is ``POSSIBLE_MATCH`` and must be decided by a human.
+    category, positions within that category's merge distance (or strong image
+    similarity), and for point problems a matching road or image. Anything
+    uncertain is ``POSSIBLE_MATCH`` and must be decided by a human.
     """
     config = thresholds or FusionThresholds()
     distance_m = _haversine_m(observation, incident)
@@ -135,6 +166,13 @@ def evaluate_fusion(
     score = round(sum(weight * value for weight, value in available) / total_weight, 4)
 
     image_corroborates = embedding is not None and embedding >= config.corroborating_similarity
+    # Category, distance and time exist for every comparable pair, so on their
+    # own they are thin evidence. Only an agreeing road or photo adds to them.
+    corroborated = road_match is True or image_corroborates
+    signals_used = [name for name, (_, value) in signals.items() if value is not None]
+    rule = None
+    if relation == "same" and observation.category is not None:
+        rule = config.merge_rules.get(observation.category)
     reasons: list[str] = []
     if distance_m > config.max_distance_m or time_hours > config.max_time_hours:
         decision = FusionDecision.NEW_INCIDENT
@@ -151,8 +189,11 @@ def evaluate_fusion(
             blockers.append("score_below_merge_threshold")
         if relation != "same":
             blockers.append(f"category_{relation}")
-        if distance_m > config.auto_merge_distance_m and not image_corroborates:
-            blockers.append("too_far_to_merge_without_image_evidence")
+        if rule is not None:
+            if distance_m > rule.auto_merge_distance_m and not image_corroborates:
+                blockers.append("too_far_to_merge_without_image_evidence")
+            if rule.is_point and not corroborated:
+                blockers.append("thin_evidence_for_point_problem")
         decision = FusionDecision.POSSIBLE_MATCH if blockers else FusionDecision.SAME_INCIDENT
         reasons.extend(blockers or ["same_category_close_in_space_and_time"])
 
@@ -170,6 +211,10 @@ def evaluate_fusion(
             "road_segment_match": road_match,
             "embedding_similarity": embedding,
             "missing_signals": missing,
+            "signals_used": signals_used,
+            "signal_count": len(signals_used),
+            "corroborated": corroborated,
+            "auto_merge_distance_m": rule.auto_merge_distance_m if rule else None,
             "high_impact": high_impact,
         },
         # Every ambiguous case needs a person, high impact or not.
@@ -179,9 +224,11 @@ def evaluate_fusion(
 
 
 __all__ = [
+    "MERGE_RULES",
     "RELATED_CATEGORIES",
     "FusionCandidate",
     "FusionResult",
     "FusionThresholds",
+    "MergeRule",
     "evaluate_fusion",
 ]

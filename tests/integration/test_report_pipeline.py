@@ -7,121 +7,19 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import func
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.core_models import (
-    AIAnalysis,
-    DomainEvent,
-    IncidentObservation,
-    MediaAsset,
-    Municipality,
-    User,
-)
-from app.domain.enums import FusionDecision, IncidentCategory, PublicVisibilityState, UserRole
-from app.domain.gis_models import RoadSegment
-from app.domain.models import Incident, IncidentEvent, Observation
-from app.infrastructure.database import get_db
-from app.security.auth import get_principal
-from app.security.rbac import Principal
+from app.domain.core_models import AIAnalysis, DomainEvent, MediaAsset
+from app.domain.enums import FusionDecision, IncidentCategory, PublicVisibilityState
+from app.domain.models import IncidentEvent, Observation
 from app.services import report_pipeline
-from app.services.outbox import EventOutcome, process_next_event
-
-#: Degrees of latitude per metre.
-METRE = 1 / 111_195
-
-
-class City:
-    """One isolated municipality with a citizen who submits through the API."""
-
-    def __init__(self, client: Any, factory: async_sessionmaker[AsyncSession], mid: uuid.UUID):
-        self.client = client
-        self.factory = factory
-        self.municipality_id = mid
-
-    async def submit(
-        self,
-        metres_north: float = 0,
-        category: str | None = "POTHOLE",
-        media: list[str] | None = None,
-    ) -> tuple[uuid.UUID, uuid.UUID]:
-        """POST a report and return ``(observation_id, event_id)``."""
-        response = await self.client.post(
-            "/api/v1/observations",
-            json={
-                "category_suggested": category,
-                "latitude": 27.717 + metres_north * METRE,
-                "longitude": 85.324,
-                "observed_at": datetime.now(UTC).isoformat(),
-                "description": "test report",
-                "media_asset_ids": media or [],
-            },
-        )
-        assert response.status_code == 202, response.text
-        observation_id = uuid.UUID(response.json()["observation_id"])
-        async with self.factory() as session:
-            event_id = await session.scalar(
-                select(DomainEvent.id).where(DomainEvent.aggregate_id == observation_id)
-            )
-        return observation_id, event_id
-
-    async def process(self, event_id: uuid.UUID) -> EventOutcome | None:
-        return await process_next_event(self.factory, event_id=event_id)
-
-    async def report(self, metres_north: float = 0, category: str | None = "POTHOLE") -> None:
-        _, event_id = await self.submit(metres_north, category)
-        assert await self.process(event_id) is EventOutcome.PROCESSED
-
-    async def rows(self, model: Any, *where: Any) -> list[Any]:
-        async with self.factory() as session:
-            return list((await session.execute(select(model).where(*where))).scalars().all())
-
-    async def incidents(self) -> list[Incident]:
-        return await self.rows(Incident, Incident.municipality_id == self.municipality_id)
-
-    async def links(self) -> list[IncidentObservation]:
-        ids = [incident.id for incident in await self.incidents()]
-        return await self.rows(IncidentObservation, IncidentObservation.incident_id.in_(ids))
-
-
-@pytest_asyncio.fixture
-async def city(db_engine: Any) -> AsyncGenerator[City, None]:
-    import httpx
-
-    from app.api.main import app
-
-    factory = async_sessionmaker(db_engine, expire_on_commit=False, autoflush=False)
-    municipality_id, user_id = uuid.uuid4(), uuid.uuid4()
-    async with factory() as session, session.begin():
-        session.add(Municipality(id=municipality_id, code=municipality_id.hex, name="Test"))
-        await session.flush()
-        session.add(
-            User(
-                id=user_id,
-                external_subject=user_id.hex,
-                municipality_id=municipality_id,
-                role=UserRole.CITIZEN,
-            )
-        )
-
-    async def _db() -> AsyncGenerator[AsyncSession, None]:
-        async with factory() as session:
-            yield session
-
-    app.dependency_overrides[get_db] = _db
-    app.dependency_overrides[get_principal] = lambda: Principal(
-        user_id=user_id, role=UserRole.CITIZEN, municipality_id=municipality_id
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        yield City(client, factory, municipality_id)
-    app.dependency_overrides.clear()
+from app.services.outbox import EventOutcome
+from tests.integration.conftest import City
 
 
 async def test_one_report_creates_one_private_incident(city: City) -> None:
@@ -142,15 +40,31 @@ async def test_one_report_creates_one_private_incident(city: City) -> None:
 
 
 async def test_two_reports_of_same_problem_become_one_incident(city: City) -> None:
-    await city.report()
-    await city.report(metres_north=12)
+    await city.report(category="WATERLOGGING")
+    await city.report(metres_north=30, category="WATERLOGGING")
 
     [incident] = await city.incidents()
     assert incident.observation_count == 2
     second = next(link for link in await city.links() if link.fusion_score is not None)
     assert second.fusion_decision is FusionDecision.SAME_INCIDENT
     assert second.fusion_score >= 0.78
+    assert second.explanation["signal_count"] == 3
     assert second.explanation["reasons"] == ["same_category_close_in_space_and_time"]
+
+
+async def test_pothole_reports_merge_only_with_a_matching_road(city: City) -> None:
+    await city.report()
+    await city.report(metres_north=3)
+    assert len(await city.incidents()) == 2  # nothing corroborates: a person decides
+
+
+async def test_pothole_reports_on_the_same_road_merge(city: City) -> None:
+    await city.add_road()
+    await city.report()
+    await city.report(metres_north=3)
+
+    [incident] = await city.incidents()
+    assert incident.observation_count == 2
 
 
 async def test_two_different_problems_close_together_stay_separate(city: City) -> None:
@@ -219,7 +133,7 @@ async def test_two_workers_cannot_process_the_same_event(
 
 
 async def test_concurrent_reports_of_same_problem_make_one_incident(city: City) -> None:
-    events = [(await city.submit(metres_north=metres))[1] for metres in (0, 8)]
+    events = [(await city.submit(metres_north=metres, category="FLOOD"))[1] for metres in (0, 8)]
 
     outcomes = await asyncio.gather(*(city.process(event_id) for event_id in events))
 
@@ -229,8 +143,8 @@ async def test_concurrent_reports_of_same_problem_make_one_incident(city: City) 
 
 
 async def test_failure_is_recorded_and_retried(city: City, monkeypatch: pytest.MonkeyPatch) -> None:
-    await city.report()
-    observation_id, event_id = await city.submit(metres_north=10)
+    await city.report(category="FLOOD")
+    observation_id, event_id = await city.submit(metres_north=10, category="FLOOD")
 
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("fusion exploded")
@@ -259,23 +173,11 @@ async def test_failure_is_recorded_and_retried(city: City, monkeypatch: pytest.M
 
 
 async def test_report_is_snapped_to_a_nearby_road(city: City) -> None:
-    road = RoadSegment(
-        id=uuid.uuid4(),
-        osm_id=f"test-{uuid.uuid4().hex}",
-        road_class="primary",
-        # Far north of every other test's reports.
-        geometry=f"SRID=4326;LINESTRING(85.3239 {27.717 + 5000 * METRE}, "
-        f"85.3241 {27.717 + 5000 * METRE})",
-    )
-    async with city.factory() as session, session.begin():
-        session.add(road)
-    try:
-        await city.report(metres_north=5005)
-        [incident] = await city.incidents()
-        assert incident.road_segment_id == road.id
-    finally:
-        async with city.factory() as session, session.begin():
-            await session.delete(await session.get(RoadSegment, road.id))
+    road_id = await city.add_road()
+    await city.report(metres_north=5)
+
+    [incident] = await city.incidents()
+    assert incident.road_segment_id == road_id
 
 
 async def test_report_with_photo_stores_no_ai_result(city: City) -> None:
