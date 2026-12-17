@@ -61,7 +61,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: celery -A app.worker.celery_app worker --loglevel=INFO
+    command: celery -A app.worker.celery_app worker --loglevel=INFO --beat --schedule=/tmp/celerybeat-schedule
     depends_on:
       db:
         condition: service_healthy

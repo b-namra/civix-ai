@@ -157,9 +157,14 @@ async def process_observation(
     return incident.id
 
 
+def _geography(observation: Observation) -> Any:
+    here = to_shape(observation.location)
+    return cast(func.ST_SetSRID(func.ST_MakePoint(here.x, here.y), 4326), Geography)
+
+
 async def _nearest_road(session: AsyncSession, observation: Observation) -> RoadSegment | None:
     """Closest imported road within snapping distance; ``None`` means unknown."""
-    point = cast(observation.location, Geography)
+    point = _geography(observation)
     geometry = cast(RoadSegment.geometry, Geography)
     result = await session.execute(
         select(RoadSegment)
@@ -184,7 +189,7 @@ async def _match_candidates(
             Incident.status.not_in([IncidentStatus.RESOLVED, IncidentStatus.DISMISSED]),
             func.ST_DWithin(
                 cast(Incident.location, Geography),
-                cast(observation.location, Geography),
+                _geography(observation),
                 config.max_distance_m,
             ),
             Incident.first_seen_at <= seen_at + window,
