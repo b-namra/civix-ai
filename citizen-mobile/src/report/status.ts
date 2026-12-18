@@ -1,0 +1,94 @@
+/** What the citizen sees about a report, derived from what the API says about its incident. */
+export interface MyReport {
+  observationId: string;
+  clientId: string | null;
+  category: string | null;
+  description: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  observedAt: string | null;
+  receivedAt: string | null;
+  incident: MyIncident | null;
+}
+
+export interface MyIncident {
+  id: string;
+  status: string;
+  resolvedAt: string | null;
+  confirmedByReporter: boolean;
+  canRespond: boolean;
+  respondUntil: string | null;
+  resolution: {
+    resolutionType: string | null;
+    note: string | null;
+    afterPhotoRecorded: boolean;
+    afterPhotoUrl: string | null;
+  } | null;
+}
+
+export type Stage =
+  | "received"
+  | "review"
+  | "verified"
+  | "assigned"
+  | "in_progress"
+  | "fixed"
+  | "confirmed"
+  | "reopened"
+  | "closed";
+
+/** The steps shown as a progress line, in order. Reopened and closed sit outside it. */
+export const PROGRESS: Stage[] = [
+  "received",
+  "review",
+  "verified",
+  "assigned",
+  "in_progress",
+  "fixed",
+  "confirmed",
+];
+
+export function stageOf(report: MyReport): Stage {
+  const incident = report.incident;
+  if (!incident) return "received";
+  switch (incident.status) {
+    case "DETECTED":
+    case "UNVERIFIED":
+      return "review";
+    case "VERIFIED":
+    case "ACKNOWLEDGED":
+      return "verified";
+    case "ASSIGNED":
+      return "assigned";
+    case "IN_PROGRESS":
+      return "in_progress";
+    case "RESOLVED":
+      return incident.confirmedByReporter ? "confirmed" : "fixed";
+    case "REOPENED":
+      return "reopened";
+    case "DISMISSED":
+      return "closed";
+    default:
+      return "review";
+  }
+}
+
+/** Index of the current step in PROGRESS; -1 when the report is outside the line. */
+export function progressIndex(stage: Stage): number {
+  return PROGRESS.indexOf(stage);
+}
+
+/** Has the municipality marked it fixed and is the reporter still allowed to answer? */
+export function canAnswer(report: MyReport, now: number = Date.now()): boolean {
+  const incident = report.incident;
+  if (!incident || incident.status !== "RESOLVED" || incident.confirmedByReporter) return false;
+  if (!incident.canRespond) return false;
+  return !incident.respondUntil || Date.parse(incident.respondUntil) >= now;
+}
+
+/** Whole days left to answer (rounded up), or null when no window applies. */
+export function daysLeft(report: MyReport, now: number = Date.now()): number | null {
+  const until = report.incident?.respondUntil;
+  if (!until) return null;
+  return Math.max(0, Math.ceil((Date.parse(until) - now) / 86_400_000));
+}
