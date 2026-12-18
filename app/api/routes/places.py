@@ -1,0 +1,77 @@
+"""Search places and road names imported from OpenStreetMap."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.database import get_db
+from app.places.search import PlaceHit, nearest_place, place_count, search_places
+
+router = APIRouter(tags=["places"])
+
+
+class PlaceResponse(BaseModel):
+    id: str
+    name: str
+    #: The other-language name, shown under the main one (Nepali under English).
+    secondary_name: str | None
+    kind: str
+    label: str
+    lat: float
+    lon: float
+    distance_m: float | None
+
+
+class PlaceStatus(BaseModel):
+    places: int
+    import_version: str | None
+    osm_base: datetime | None
+    attribution: str = "© OpenStreetMap contributors (ODbL)"
+
+
+def _response(hit: PlaceHit) -> PlaceResponse:
+    secondary = hit.name_ne if hit.name_ne and hit.name_ne != hit.name else None
+    if secondary is None and hit.name_en and hit.name_en != hit.name:
+        secondary = hit.name_en
+    return PlaceResponse(
+        id=hit.id,
+        name=hit.name,
+        secondary_name=secondary,
+        kind=hit.kind,
+        label=hit.label,
+        lat=hit.lat,
+        lon=hit.lon,
+        distance_m=None if hit.distance_m is None else round(hit.distance_m),
+    )
+
+
+@router.get("/places/search", response_model=list[PlaceResponse])
+async def places_search(
+    q: str = Query(min_length=1, max_length=80),
+    lat: float | None = Query(default=None, ge=26.0, le=31.0),
+    lon: float | None = Query(default=None, ge=79.0, le=89.0),
+    limit: int = Query(default=8, ge=1, le=20),
+    db: AsyncSession = Depends(get_db),
+) -> list[PlaceResponse]:
+    near = (lat, lon) if lat is not None and lon is not None else None
+    return [_response(hit) for hit in await search_places(db, q, near=near, limit=limit)]
+
+
+@router.get("/places/nearest", response_model=PlaceResponse | None)
+async def places_nearest(
+    lat: float = Query(ge=26.0, le=31.0),
+    lon: float = Query(ge=79.0, le=89.0),
+    db: AsyncSession = Depends(get_db),
+) -> PlaceResponse | None:
+    hit = await nearest_place(db, lat, lon)
+    return _response(hit) if hit else None
+
+
+@router.get("/places/status", response_model=PlaceStatus)
+async def places_status(db: AsyncSession = Depends(get_db)) -> PlaceStatus:
+    count, version, base = await place_count(db)
+    return PlaceStatus(places=count, import_version=version, osm_base=base)

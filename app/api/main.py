@@ -23,6 +23,7 @@ from app.api.routes import (
     observations,
     official_auth,
     operations,
+    places,
     public,
     road_updates,
     routing,
@@ -102,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
     app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
     app.include_router(road_updates.router, prefix=settings.api_v1_prefix)
+    app.include_router(places.router, prefix=settings.api_v1_prefix)
 
     return app
 
