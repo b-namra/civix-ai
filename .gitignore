@@ -42,3 +42,9 @@ datasets/metadata/validation-report.json
 Thumbs.db
 .idea/
 .vscode/
+
+# Citizen mobile app
+citizen-mobile/node_modules/
+citizen-mobile/.expo/
+citizen-mobile/dist/
+citizen-mobile/web-build/
