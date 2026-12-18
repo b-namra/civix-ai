@@ -7,12 +7,11 @@ fixture and its simulated risk grid exist only when ``routing_demo_mode`` is on.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app.application.road_update_schemas import (
@@ -33,22 +32,28 @@ from app.application.routing_schemas import (
     RouteResponse,
     RouteSegmentResponse,
 )
-from app.domain.enums import RoadEvidenceSource, RoutingMode
+from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
+from app.evidence.trust import EvidenceKind
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
 from app.routing.risk import FRAMES, build_demo_grid
 from app.routing.service import RoutingService, get_routing_service
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
+from app.security.auth import get_optional_principal
+from app.security.rbac import Principal
 
 router = APIRouter(tags=["routing"])
 
 #: Errors that mean "the server can't route right now", not "your request is bad".
 UNAVAILABLE_CODES = {
+    "TRIP_STORE_UNAVAILABLE",
+    "TRIP_BUSY",
     "ROAD_NETWORK_NOT_IMPORTED",
     "ROAD_NETWORK_UNAVAILABLE",
     "ROAD_UPDATES_UNAVAILABLE",
 }
+GONE = '{"detail": "Trip not found. Plan the route again."}'
 NO_HAZARD_DATA = {"code": "NO_HAZARD_DATA", "message": "No hazard data yet."}
 
 
@@ -170,10 +175,10 @@ async def compare_routes(payload: RoutePlanRequest) -> RouteComparisonResponse:
 @router.post("/routes/reroute", response_model=RerouteResponse)
 async def reroute(payload: RerouteRequest) -> RerouteResponse:
     service = get_routing_service()
-    if payload.route_id not in service.routes:
-        raise HTTPException(status_code=404, detail="Route not found")
     try:
         route, affected, message = await service.reroute(payload.route_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Route not found") from exc
     except RoutingError as exc:
         raise _http_error(exc) from exc
     return RerouteResponse(
@@ -225,58 +230,73 @@ def _trip_status(service: RoutingService, trip: Trip, *, with_route: bool = Fals
 
 async def _open_trip(trip_id: str) -> tuple[RoutingService, Trip]:
     service = get_routing_service()
-    trip = service.live.trips.get(trip_id)
-    if trip is None:
-        route = service.routes.get(trip_id)
-        if route is None:
-            raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
-        trip = service.live.open(route)
-        await _check(service, trip, force=True)
-    trip.touch()
+    try:
+        trip = await service.live.get(trip_id)
+        if trip is None:
+            route = await service.get_route(trip_id)
+            if route is None:
+                raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
+            trip = await service.live.open(route)
+            trip = await service.live.check(trip, force=True)
+        else:
+            await service.trips.touch(trip.id)
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
     return service, trip
 
 
-async def _check(service: RoutingService, trip: Trip, *, force: bool = False) -> None:
-    try:
-        await service.live.check(trip, force=force)
-    except RoutingError as exc:
-        raise _http_error(exc) from exc
+def _gone() -> HTTPException:
+    return HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
 
 
 @router.get("/routes/{trip_id}/live", response_model=TripStatus)
 async def trip_status(trip_id: str) -> TripStatus:
     """Polling fallback for the event stream."""
     service, trip = await _open_trip(trip_id)
-    board = await service.conditions()
-    if trip.checked_version != board.version:
-        await _check(service, trip)
+    try:
+        board = await service.conditions()
+        if trip.checked_version != board.version:
+            trip = await service.live.check(trip)
+    except KeyError as exc:
+        raise _gone() from exc
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
     return _trip_status(service, trip)
 
 
 @router.get("/routes/{trip_id}/events")
 async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
-    """Server-Sent Events: a ``status`` event now and whenever the trip changes."""
+    """Server-Sent Events: a ``status`` event now and whenever the trip changes.
+
+    Changes reach every API worker through the trip store, so the worker that
+    made a change needn't be the one holding this stream.
+    """
     service, trip = await _open_trip(trip_id)
-    queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
-    trip.queues.add(queue)
 
     async def stream() -> AsyncIterator[str]:
+        current: Trip | None = trip
         try:
-            yield "retry: 3000\n\n"
-            while True:
-                status = _trip_status(service, trip)
-                yield f"event: status\nid: {trip.revision}\ndata: {status.model_dump_json()}\n\n"
+            # Subscribe before the first status, so no change can slip in between.
+            async with service.trips.subscribe(trip_id) as wait:
+                yield "retry: 3000\n\n"
+                sent = -1
                 while True:
-                    try:
-                        await asyncio.wait_for(queue.get(), timeout=15)
-                        break
-                    except TimeoutError:
-                        trip.touch()
-                        yield ": keep-alive\n\n"
-                    if await request.is_disconnected():
+                    if current is None:
+                        yield f"event: gone\ndata: {GONE}\n\n"
                         return
-        finally:
-            trip.queues.discard(queue)
+                    if current.revision != sent:
+                        status = _trip_status(service, current)
+                        data = status.model_dump_json()
+                        yield f"event: status\nid: {current.revision}\ndata: {data}\n\n"
+                        sent = current.revision
+                    if await wait(15) is None:  # quiet for a while
+                        await service.trips.touch(trip_id)
+                        yield ": keep-alive\n\n"
+                        if await request.is_disconnected():
+                            return
+                    current = await service.live.get(trip_id)
+        except RoutingError:
+            yield 'event: error\ndata: {"detail": "Live updates paused. Reconnecting."}\n\n'
 
     return StreamingResponse(
         stream(),
@@ -289,9 +309,11 @@ async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
 async def trip_position(trip_id: str, payload: PositionRequest) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        off_route = await service.live.report_position(
+        trip, off_route = await service.live.report_position(
             trip, RoutePoint(payload.lat, payload.lon), datetime.now(tz=UTC)
         )
+    except KeyError as exc:
+        raise _gone() from exc
     except RoutingError as exc:
         raise _http_error(exc) from exc
     status = _trip_status(service, trip)
@@ -299,16 +321,21 @@ async def trip_position(trip_id: str, payload: PositionRequest) -> TripStatus:
     return status
 
 
+def _proposal_gone(exc: KeyError) -> HTTPException:
+    return HTTPException(
+        409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
+    )
+
+
 @router.post("/routes/{trip_id}/accept", response_model=TripStatus)
 async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.accept(trip, payload.proposal_id)
+        trip = await service.live.accept(trip, payload.proposal_id)
     except KeyError as exc:
-        raise HTTPException(
-            409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
-        ) from exc
-    await _check(service, trip, force=True)
+        raise _proposal_gone(exc) from exc
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
     return _trip_status(service, trip, with_route=True)
 
 
@@ -316,18 +343,21 @@ async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
 async def trip_keep(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.keep(trip, payload.proposal_id)
+        trip = await service.live.keep(trip, payload.proposal_id)
     except KeyError as exc:
-        raise HTTPException(
-            409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
-        ) from exc
+        raise _proposal_gone(exc) from exc
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
     return _trip_status(service, trip)
 
 
 @router.get("/routes/{route_id}", response_model=RouteResponse)
 async def get_route(route_id: str) -> RouteResponse:
     service = get_routing_service()
-    route = service.routes.get(route_id)
+    try:
+        route = await service.get_route(route_id)
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
     return _route_response(route, demo=service.is_demo)
@@ -339,7 +369,10 @@ async def list_road_evidence() -> list[RoadEvidenceResponse]:
 
 
 @router.post("/routing/evidence", response_model=RoadEvidenceResponse, status_code=201)
-async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceResponse:
+async def submit_road_evidence(
+    payload: RoadEvidenceCreate,
+    principal: Principal | None = Depends(get_optional_principal),  # noqa: B008
+) -> RoadEvidenceResponse:
     service = get_routing_service()
     try:
         network = await service.network()
@@ -347,8 +380,33 @@ async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceRespo
         raise _http_error(exc) from exc
     if not network.segment_exists(payload.road_segment_id):
         raise HTTPException(status_code=422, detail="Unknown road segment")
-    # No login exists on this endpoint, so every report is an anonymous citizen
-    # report and stays PENDING. It never closes a road.
+    if service.road_evidence is not None:
+        # The trust rules decide what the report does. Its trust comes from the
+        # login (anonymous without one), never from the body, and one report
+        # alone never closes a road.
+        item, _ = await service.road_evidence.submit_report(
+            principal=principal,
+            stretch_id=payload.road_segment_id,
+            condition=payload.condition,
+            notes=payload.notes,
+            media_reference=payload.media_reference,
+        )
+        rules = service.road_evidence.rules
+        return RoadEvidenceResponse(
+            id=item.id,
+            source_type=RoadEvidenceSource.CITIZEN_REPORT,
+            road_segment_id=item.stretch_id,
+            condition=item.condition,
+            confidence=None,
+            verification_status=EvidenceStatus.PENDING,
+            observed_at=item.observed_at,
+            expires_at=item.observed_at + rules.max_age[EvidenceKind.CITIZEN_REPORT],
+            provenance={"trust": item.trust.value, "rules": "road-evidence"},
+            media_reference=payload.media_reference,
+            notes=payload.notes,
+        )
+    # Demo mode keeps the in-memory evidence. A report stays PENDING and never
+    # closes a road.
     record = service.submit_evidence(
         segment_id=payload.road_segment_id,
         condition=payload.condition,

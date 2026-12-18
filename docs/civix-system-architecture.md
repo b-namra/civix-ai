@@ -11,8 +11,8 @@ municipal client remain in place. This phase adds the canonical backend core.
 ```mermaid
 flowchart LR
   Citizen[Citizen clients] --> PublicAPI[Public API]
-  Municipal[Municipal client] --> Proxy[OIDC identity proxy]
-  Proxy --> MunicipalAPI[Municipal API + RBAC]
+  Municipal[Municipal client] --> Login[One Civix login]
+  Login --> MunicipalAPI[Municipal API + RBAC]
   PublicAPI --> Core[FastAPI application]
   MunicipalAPI --> Core
   Core --> PG[(PostgreSQL + PostGIS)]
@@ -27,8 +27,8 @@ flowchart LR
 ## Boundaries
 
 - API routes orchestrate only; domain/application services own decisions.
-- The identity provider authenticates; Civix enforces permissions and tenant
-  boundaries server-side. Direct role headers without the proxy secret fail.
+- Civix authenticates with its own bearer sessions and enforces permissions and
+  tenant boundaries server-side. A request can't name its own role.
 - Original media stays private. Only a separate privacy-processed object key is
   eligible for a public response.
 - The transactional `domain_events` outbox is the reliability boundary between

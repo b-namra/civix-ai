@@ -1,7 +1,7 @@
 """Central Civix role/permission matrix.
 
-Authentication is delegated to an identity provider or trusted reverse proxy;
-this module is the authoritative application-side authorization layer.
+Authentication is the one Civix login (:mod:`app.security.sessions`); this
+module is the authoritative application-side authorization layer.
 """
 
 from __future__ import annotations

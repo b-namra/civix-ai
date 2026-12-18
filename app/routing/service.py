@@ -13,9 +13,9 @@ import asyncio
 import logging
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from app.domain.enums import (
     EvidenceStatus,
@@ -25,17 +25,20 @@ from app.domain.enums import (
     Vehicle,
 )
 from app.infrastructure.config import settings
-from app.routing.conditions import RoadConditions, effects_from_evidence
+from app.routing.conditions import RoadConditions, StretchEffect, effects_from_evidence
 from app.routing.demo import build_demo_topology
 from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, RoutingError
 from app.routing.live import LiveTrips
 from app.routing.network import NetworkInfo, RoadNetwork
 from app.routing.road_updates import RoadUpdateStore
+from app.routing.trip_store import MemoryTripStore, RedisTripStore, TripStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
+
+if TYPE_CHECKING:
+    from app.evidence.service import RoadEvidenceService
 
 logger = logging.getLogger(__name__)
 
-MAX_STORED_ROUTES = 1_000
 NetworkLoader = Callable[[], Awaitable[RoadNetwork | None]]
 VersionCheck = Callable[[], Awaitable[str | None]]
 
@@ -92,19 +95,30 @@ class RoutingService:
         *,
         provider: LiveNetworkProvider | None = None,
         updates: RoadUpdateStore | None = None,
+        road_evidence: RoadEvidenceService | None = None,
+        trips: TripStore | None = None,
     ) -> None:
         if engine is None and provider is None:
             raise ValueError("RoutingService needs an engine or a network provider")
         self._engine = engine
         self._provider = provider
         self.updates = updates
-        self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
+        #: Reports, photos and the risk table, judged by the trust rules.
+        self.road_evidence = road_evidence
+        if road_evidence is not None and updates is not None:
+
+            async def officials() -> list[StretchEffect]:
+                return updates.effects()
+
+            road_evidence.set_official_source(officials)
+        #: Planned routes and open trips (Redis in live mode, memory otherwise).
+        self.trips: TripStore = trips or MemoryTripStore()
         self.evidence: dict[str, EvidenceRecord] = {}
         self._board: RoadConditions | None = None
         self._board_key: tuple[object, ...] | None = None
         self._board_count = 0
         self._updates_loaded = False
-        self.live = LiveTrips(self._live_context, self._replan)
+        self.live = LiveTrips(self._live_context, self._replan, self.trips)
         self._tasks: set[asyncio.Task[None]] = set()
         if updates is not None:
             updates.subscribe(self._on_updates_changed)
@@ -130,10 +144,8 @@ class RoutingService:
             return self._engine
         return NetworkRoutingEngine(await self.network())
 
-    def _remember(self, route: CalculatedRoute) -> None:
-        self.routes[route.id] = route
-        while len(self.routes) > MAX_STORED_ROUTES:
-            self.routes.popitem(last=False)
+    async def get_route(self, route_id: str) -> CalculatedRoute | None:
+        return await self.trips.get_route(route_id)
 
     def active_evidence(self) -> list[EvidenceRecord]:
         now = datetime.now(tz=UTC)
@@ -165,14 +177,24 @@ class RoutingService:
                     ) from exc
                 logger.warning("Road update refresh failed; using the last copy: %s", exc)
         evidence = self.active_evidence()
+        verdicts = await self.road_evidence.current() if self.road_evidence is not None else {}
         key = (
             id(network),
             self.updates.version if self.updates is not None else 0,
             tuple(sorted((r.id, r.status.value, r.expires_at) for r in evidence)),
+            tuple(
+                sorted(
+                    (v.stretch_id, v.status.value, round(v.confidence, 1), v.valid_until)
+                    for v in verdicts.values()
+                )
+            ),
         )
         if self._board is None or key != self._board_key:
             effects = self.updates.effects() if self.updates is not None else []
             effects += effects_from_evidence(evidence)
+            from app.evidence.service import effects_from_assessments
+
+            effects += effects_from_assessments(verdicts.values())
             self._board_count += 1
             self._board = RoadConditions(network, effects, version=str(self._board_count))
             self._board_key = key
@@ -202,7 +224,7 @@ class RoutingService:
             conditions=board,
             depart_at=depart_at,
         )
-        self._remember(route)
+        await self.trips.put_route(route)
         return route
 
     async def _replan(
@@ -320,10 +342,13 @@ class RoutingService:
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
         """One-off check of a stored route; the live trip checker makes the decision."""
-        trip = self.live.open(self.routes[route_id])
-        trip.kept.clear()  # an explicit check always reports the current state
-        trip.proposal = None
-        await self.live.check(trip, force=True)
+        route = await self.trips.get_route(route_id)
+        if route is None:
+            raise KeyError(route_id)
+        opened = await self.live.open(route)
+        # An explicit check always reports the current state, even if a warning
+        # was dismissed before.
+        trip = await self.live.check(opened.id, force=True, fresh=True)
         proposal = trip.proposal
         if proposal is not None and proposal.route is not None:
             return proposal.route, True, proposal.message
@@ -341,6 +366,8 @@ class RoutingService:
             try:
                 if self.updates is not None:
                     await self.updates.ensure_fresh()
+                if self.road_evidence is not None:
+                    await self.road_evidence.current(force=True)
                 await self.live.check_all()
             except Exception:
                 logger.exception("Periodic live trip check failed")
@@ -369,7 +396,10 @@ def build_live_service() -> RoutingService:
             return await load_network(session)
 
     return RoutingService(
-        provider=LiveNetworkProvider(load, latest), updates=RoadUpdateStore.for_database()
+        provider=LiveNetworkProvider(load, latest),
+        updates=RoadUpdateStore.for_database(),
+        road_evidence=_live_evidence(),
+        trips=RedisTripStore(settings.redis_url),
     )
 
 
@@ -388,3 +418,9 @@ def reset_routing_service() -> None:
     """Forget the cached service (tests, or after changing demo mode)."""
     global _service
     _service = None
+
+
+def _live_evidence() -> RoadEvidenceService:
+    from app.evidence.service import RoadEvidenceService
+
+    return RoadEvidenceService.for_database()

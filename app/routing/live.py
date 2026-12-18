@@ -34,7 +34,6 @@ import logging
 import math
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -43,11 +42,10 @@ from typing import Any
 from app.infrastructure.config import settings
 from app.routing.conditions import RoadConditions, StretchCondition
 from app.routing.network import RoadNetwork, RoutingError, _seg_len, describe_effect
+from app.routing.trip_store import TripStore
 from app.routing.types import CalculatedRoute, RoutePoint
 
 logger = logging.getLogger(__name__)
-
-MAX_TRIPS = 2_000
 
 Replanner = Callable[[RoutePoint, CalculatedRoute, datetime], Awaitable[CalculatedRoute]]
 Context = Callable[[], Awaitable[tuple[RoadNetwork, RoadConditions]]]
@@ -108,8 +106,6 @@ class Trip:
     checked_version: str | None = None
     check_ms: float = 0.0
     revision: int = 0
-    last_seen: float = field(default_factory=time.monotonic)
-    queues: set[asyncio.Queue[int]] = field(default_factory=set)
 
     # ------------------------------------------------------------------ progress
 
@@ -126,14 +122,9 @@ class Trip:
     def eta(self, now: datetime) -> datetime:
         return now + timedelta(seconds=self.route.duration_seconds - self.progress_s(now))
 
-    def touch(self) -> None:
-        self.last_seen = time.monotonic()
-
     def bump(self) -> None:
+        """Mark a change the traveller should see (the store tells their event streams)."""
         self.revision += 1
-        for queue in list(self.queues):
-            if queue.empty():
-                queue.put_nowait(self.revision)
 
 
 def project(route: CalculatedRoute, point: RoutePoint) -> tuple[float, RoutePoint, float]:
@@ -244,32 +235,39 @@ def first_blocked_ahead(
 
 
 class LiveTrips:
-    """Holds open trips in this API process and decides when to warn them."""
+    """Decides when to warn open trips. The trips themselves live in a
+    :class:`~app.routing.trip_store.TripStore` (Redis in live mode), so every
+    API worker sees the same trips and a restart doesn't lose them.
 
-    def __init__(self, context: Context, replan: Replanner) -> None:
+    Each change happens under the trip's lock: read, change, save, then tell
+    the trip's event streams if the traveller should see something new.
+    """
+
+    def __init__(self, context: Context, replan: Replanner, store: TripStore) -> None:
         self._context = context
         self._replan = replan
-        self.trips: OrderedDict[str, Trip] = OrderedDict()
+        self.store = store
         self._lock = asyncio.Lock()
         self._again = False
 
-    def open(self, route: CalculatedRoute) -> Trip:
-        trip = self.trips.get(route.id)
-        if trip is None:
-            trip = Trip(id=route.id, route=route)
-            self.trips[route.id] = trip
-            while len(self.trips) > MAX_TRIPS:
-                self.trips.popitem(last=False)
-        trip.touch()
+    async def _save(self, trip: Trip, revision_before: int) -> Trip:
+        await self.store.put_trip(trip)
+        if trip.revision != revision_before:
+            await self.store.publish(trip.id, trip.revision)
         return trip
 
-    def forget_idle(self) -> None:
-        limit = settings.live_trip_idle_minutes * 60
-        now = time.monotonic()
-        for trip_id in [
-            k for k, t in self.trips.items() if not t.queues and now - t.last_seen > limit
-        ]:
-            del self.trips[trip_id]
+    async def get(self, trip_id: str) -> Trip | None:
+        return await self.store.get_trip(trip_id)
+
+    async def open(self, route: CalculatedRoute) -> Trip:
+        async with self.store.lock(route.id):
+            trip = await self.store.get_trip(route.id)
+            if trip is None:
+                trip = Trip(id=route.id, route=route)
+                await self.store.put_trip(trip)
+            else:
+                await self.store.touch(trip.id)
+            return trip
 
     async def check_all(self) -> None:
         """Re-check every open trip. Calls that arrive mid-run cause one more run."""
@@ -279,23 +277,53 @@ class LiveTrips:
         async with self._lock:
             while True:
                 self._again = False
-                self.forget_idle()
-                for trip in list(self.trips.values()):
+                for trip_id in await self.store.trip_ids():
                     try:
-                        await self.check(trip)
+                        # Another worker checking this trip right now covers it.
+                        await self.check(trip_id, wait=False)
                     except Exception:
-                        logger.exception("Live trip check failed for %s", trip.id)
+                        logger.exception("Live trip check failed for %s", trip_id)
                 if not self._again:
                     break
 
-    async def report_position(self, trip: Trip, point: RoutePoint, now: datetime) -> float:
-        progress, _, off_route_m = project(trip.route, point)
-        trip.position, trip.position_at, trip.position_progress_s = point, now, progress
-        trip.touch()
-        await self.check(trip, force=True)
-        return off_route_m
+    async def report_position(
+        self, trip: Trip | str, point: RoutePoint, now: datetime
+    ) -> tuple[Trip, float]:
+        trip_id = trip if isinstance(trip, str) else trip.id
+        async with self.store.lock(trip_id):
+            current = await self._require(trip_id)
+            progress, _, off_route_m = project(current.route, point)
+            current.position, current.position_at = point, now
+            current.position_progress_s = progress
+            return await self._check_locked(current, force=True), off_route_m
 
-    async def check(self, trip: Trip, *, force: bool = False) -> None:
+    async def check(
+        self, trip: Trip | str, *, force: bool = False, wait: bool = True, fresh: bool = False
+    ) -> Trip:
+        """Re-check one trip. ``fresh`` forgets dismissed warnings first;
+        ``wait=False`` skips a trip another worker is changing right now."""
+        trip_id = trip if isinstance(trip, str) else trip.id
+        async with self.store.lock(trip_id, wait=wait) as got:
+            current = await self._require(trip_id)
+            if not got:
+                return current
+            if fresh:
+                current.kept.clear()
+                current.proposal = None
+            return await self._check_locked(current, force=force)
+
+    async def _require(self, trip_id: str) -> Trip:
+        current = await self.store.get_trip(trip_id)
+        if current is None:
+            raise KeyError(trip_id)
+        return current
+
+    async def _check_locked(self, trip: Trip, *, force: bool = False) -> Trip:
+        revision = trip.revision
+        await self._decide(trip, force=force)
+        return await self._save(trip, revision)
+
+    async def _decide(self, trip: Trip, *, force: bool = False) -> None:
         started = time.perf_counter()
         now = datetime.now(tz=UTC)
         network, board = await self._context()
@@ -394,21 +422,32 @@ class LiveTrips:
             new_remaining_s=new.duration_seconds,
         )
 
-    def accept(self, trip: Trip, proposal_id: str) -> CalculatedRoute:
-        proposal = trip.proposal
-        if proposal is None or proposal.id != proposal_id or proposal.route is None:
-            raise KeyError("That suggestion is no longer current.")
-        trip.route = proposal.route
-        trip.position_at = None
-        trip.state, trip.blockage, trip.proposal = "OK", None, None
-        trip.checked_version = None
-        trip.bump()
-        return trip.route
+    async def accept(self, trip: Trip | str, proposal_id: str) -> Trip:
+        """Switch to the suggested route, then check it at once."""
+        trip_id = trip if isinstance(trip, str) else trip.id
+        async with self.store.lock(trip_id):
+            current = await self._require(trip_id)
+            proposal = current.proposal
+            if proposal is None or proposal.id != proposal_id or proposal.route is None:
+                raise KeyError("That suggestion is no longer current.")
+            revision = current.revision
+            current.route = proposal.route
+            current.position_at = None
+            current.state, current.blockage, current.proposal = "OK", None, None
+            current.checked_version = None
+            current.bump()
+            await self._decide(current, force=True)
+            return await self._save(current, revision)
 
-    def keep(self, trip: Trip, proposal_id: str) -> None:
-        proposal = trip.proposal
-        if proposal is None or proposal.id != proposal_id:
-            raise KeyError("That suggestion is no longer current.")
-        trip.kept.add(proposal.signature)
-        trip.proposal = None  # a blocked route stays marked as blocked
-        trip.bump()
+    async def keep(self, trip: Trip | str, proposal_id: str) -> Trip:
+        trip_id = trip if isinstance(trip, str) else trip.id
+        async with self.store.lock(trip_id):
+            current = await self._require(trip_id)
+            proposal = current.proposal
+            if proposal is None or proposal.id != proposal_id:
+                raise KeyError("That suggestion is no longer current.")
+            revision = current.revision
+            current.kept.add(proposal.signature)
+            current.proposal = None  # a blocked route stays marked as blocked
+            current.bump()
+            return await self._save(current, revision)

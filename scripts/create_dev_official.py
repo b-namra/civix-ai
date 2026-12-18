@@ -25,7 +25,7 @@ from sqlalchemy import select
 
 from app.domain.core_models import Municipality, User
 from app.domain.enums import UserRole
-from app.domain.models import OfficialCredential
+from app.domain.models import AccountCredential
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_session_factory
 from app.security.passwords import MIN_PASSWORD_LENGTH, hash_password
@@ -35,7 +35,7 @@ ROLES = {
     "operator": UserRole.MUNICIPAL_OPERATOR,
     "supervisor": UserRole.MUNICIPAL_SUPERVISOR,
     "viewer": UserRole.MUNICIPAL_VIEWER,
-    "citizen": UserRole.CITIZEN,  # only useful to show that citizens are refused
+    "citizen": UserRole.CITIZEN,  # citizens can also sign up with POST /auth/register
 }
 
 
@@ -58,7 +58,7 @@ async def create(args: argparse.Namespace, password: str) -> None:
         username = normalize_username(args.username)
         existing = (
             await db.execute(
-                select(OfficialCredential).where(OfficialCredential.username == username)
+                select(AccountCredential).where(AccountCredential.username == username)
             )
         ).scalar_one_or_none()
         if existing is not None:
@@ -74,7 +74,7 @@ async def create(args: argparse.Namespace, password: str) -> None:
         db.add(user)
         await db.flush()
         db.add(
-            OfficialCredential(
+            AccountCredential(
                 user_id=user.id, username=username, password_hash=hash_password(password)
             )
         )

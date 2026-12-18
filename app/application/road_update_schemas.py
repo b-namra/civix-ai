@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -25,6 +25,37 @@ class LoginRequest(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    #: ``MOBILE`` for the phone app. Only changes how long a citizen stays signed in.
+    client: Literal["WEB", "MOBILE"] = "WEB"
+
+
+class RegisterRequest(BaseModel):
+    """Citizen sign-up. There is no field for a role: sign-up only makes citizens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=10, max_length=256)
+    display_name: str | None = Field(default=None, max_length=255)
+    client: Literal["WEB", "MOBILE"] = "WEB"
+
+
+class AccountResponse(BaseModel):
+    username: str
+    display_name: str | None
+    role: str
+    is_official: bool
+    municipality_id: UUID | None
+    municipality_name: str | None
+    session_expires_at: datetime
+    client: str
+
+
+class AccountLoginResponse(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    expires_at: datetime
+    account: AccountResponse
 
 
 class OfficialResponse(BaseModel):

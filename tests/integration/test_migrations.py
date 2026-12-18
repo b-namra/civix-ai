@@ -23,8 +23,11 @@ EXPECTED_TABLES = {
     "routing_nodes",
     "routing_edges",
     "routing_imports",
-    "official_credentials",
-    "official_sessions",
+    "account_credentials",
+    "account_sessions",
+    "road_evidence",
+    "road_assessments",
+    "road_stretch_risk",
     "road_updates",
     "road_update_events",
     "waterways",
@@ -76,4 +79,4 @@ async def test_alembic_version_is_recorded(db_engine: object) -> None:  # type: 
         result = await conn.execute(text("SELECT version_num FROM alembic_version"))
         version = result.scalar_one_or_none()
     assert version is not None
-    assert version == "0007_place_search"
+    assert version == "0008_trust_backend"

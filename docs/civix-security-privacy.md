@@ -2,8 +2,11 @@
 
 ## Controls delivered
 
-- Authentication is delegated to an OIDC-aware identity proxy. Civix accepts
-  identity headers only with a constant-time shared-secret match.
+- One Civix login for the whole API: officials, citizens and the mobile app
+  sign in at `/api/v1/auth/login` and send `Authorization: Bearer <token>`.
+  Sessions are stored hashed and can be ended; the role always comes from the
+  account, never from the request. The old identity-proxy headers and their
+  shared secret are gone. See `docs/trust-backend.md`.
 - A centralized role-to-permission matrix is enforced in FastAPI dependencies,
   plus municipality ownership checks in command handlers and queries.
 - Original media uses signed, short-lived private S3 upload URLs. MIME and size

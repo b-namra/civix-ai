@@ -498,10 +498,14 @@ __all__ = [
 ]
 
 
-class OfficialCredential(Base):
-    """Password login for a municipal user. Created only by an administrator script."""
+class AccountCredential(Base):
+    """Password login for any user: official, citizen or the mobile app.
 
-    __tablename__ = "official_credentials"
+    Officials are created by an administrator script; citizens may sign up.
+    The user's role always comes from ``users``, never from the login request.
+    """
+
+    __tablename__ = "account_credentials"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
@@ -516,10 +520,10 @@ class OfficialCredential(Base):
     )
 
 
-class OfficialSession(Base):
-    """A signed-in official. Only the SHA-256 of the token is stored."""
+class AccountSession(Base):
+    """A signed-in user on the web or the mobile app. Only the token's SHA-256 is stored."""
 
-    __tablename__ = "official_sessions"
+    __tablename__ = "account_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -531,6 +535,13 @@ class OfficialSession(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: ``WEB`` or ``MOBILE``; only changes how long a citizen session lasts.
+    client: Mapped[str] = mapped_column(String(16), nullable=False, default="WEB")
+
+
+#: Older names, kept so existing imports keep working.
+OfficialCredential = AccountCredential
+OfficialSession = AccountSession
 
 
 class RoadUpdate(Base):
@@ -584,3 +595,62 @@ class RoadUpdateEvent(Base):
     before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     after: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text)
+
+
+class RoadEvidenceRow(Base):
+    """One piece of evidence about a road stretch, as the server received it.
+
+    ``trust`` is set by the server from who sent it (never from the request):
+    ``OFFICIAL`` only for an official closure entered by a signed-in official,
+    ``SIGNED_IN`` for a report from any signed-in account, ``ANONYMOUS`` for no
+    login and ``MODEL`` for photo-model results.
+    Rows are never edited; a newer row from the same source replaces the older.
+    """
+
+    __tablename__ = "road_evidence"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    stretch_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    trust: Mapped[str] = mapped_column(String(16), nullable=False)
+    condition: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    #: Who counts as one independent source: a user id, ``anonymous`` or a photo hash.
+    source_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RoadAssessment(Base):
+    """The evidence service's verdict for a stretch: status, confidence and why."""
+
+    __tablename__ = "road_assessments"
+    __table_args__ = (Index("ix_road_assessments_stretch_time", "stretch_id", "assessed_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    stretch_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    reasons: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RoadStretchRisk(Base):
+    """Passability risk per stretch, made outside the app (no model code here)."""
+
+    __tablename__ = "road_stretch_risk"
+
+    road_stretch_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    risk: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    assessed: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(255))
+    loaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
