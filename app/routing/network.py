@@ -86,6 +86,9 @@ CAUSE_TEXT = {
     "LANDSLIDE": "a landslide",
     "EVENT": "an event",
     "OTHER": "other reasons",
+    # From the road evidence service (people's reports, photos, the risk table).
+    "REPORTED_BLOCKED": "several people's reports",
+    "REPORTED_TROUBLE": "reports of trouble",
 }
 
 

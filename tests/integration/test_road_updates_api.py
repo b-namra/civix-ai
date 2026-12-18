@@ -23,7 +23,7 @@ from sqlalchemy.pool import NullPool
 from app.api.routes import official_auth
 from app.domain.core_models import Municipality, User
 from app.domain.enums import RoutingMode, UserRole, Vehicle
-from app.domain.models import OfficialCredential
+from app.domain.models import AccountCredential
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.routing import service as routing_service
@@ -70,7 +70,7 @@ class World:
             db.add(user)
             await db.flush()
             db.add(
-                OfficialCredential(
+                AccountCredential(
                     user_id=user.id,
                     username=username,
                     password_hash=hash_password(PASSWORD),
@@ -273,7 +273,7 @@ async def test_wrong_passwords_lock_the_account_and_logout_ends_the_session(
     world: World,
 ) -> None:
     username = await world.official(UserRole.MUNICIPAL_OPERATOR)
-    for _ in range(settings.official_login_max_failures):
+    for _ in range(settings.login_max_failures):
         assert (await world.login(username, "wrong password!")).status_code == 401
     locked = await world.login(username)
     assert locked.status_code == 401  # even the right password, while locked

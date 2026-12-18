@@ -1,49 +1,34 @@
-"""Trusted identity-proxy adapter for FastAPI.
+"""Request authentication for every API route: the one Civix login.
 
-Production deployments must place Civix behind an OIDC-aware proxy and set a
-shared secret on both sides. Direct client role headers are never accepted
-without that secret.
+``get_principal`` and ``require_permission`` keep the names the incident,
+observation, media and operations routes already import, but they now read
+the bearer session from :mod:`app.security.sessions` (the same login that
+officials, citizens and the mobile app use). The old trusted identity-proxy
+headers and their shared secret are gone; a request can't name its own role.
 """
 
 from __future__ import annotations
 
-import hmac
 from collections.abc import Awaitable, Callable
-from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, HTTPException
 
-from app.domain.enums import UserRole
-from app.infrastructure.config import settings
 from app.security.rbac import Permission, Principal
+from app.security.sessions import AccountIdentity, get_account, get_optional_account
 
 
 async def get_principal(
-    x_civix_user_id: str | None = Header(default=None),
-    x_civix_role: str | None = Header(default=None),
-    x_civix_municipality_id: str | None = Header(default=None),
-    x_civix_identity_secret: str | None = Header(default=None),
+    identity: AccountIdentity = Depends(get_account),  # noqa: B008
 ) -> Principal:
-    expected = settings.identity_proxy_shared_secret
-    if (
-        not expected
-        or not x_civix_identity_secret
-        or not hmac.compare_digest(expected, x_civix_identity_secret)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="A trusted identity proxy is required",
-        )
-    try:
-        if x_civix_user_id is None or x_civix_role is None:
-            raise ValueError
-        return Principal(
-            user_id=UUID(x_civix_user_id),
-            role=UserRole(x_civix_role),
-            municipality_id=UUID(x_civix_municipality_id) if x_civix_municipality_id else None,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=401, detail="Invalid trusted identity") from exc
+    """The signed-in user (any role). 401 without a valid session."""
+    return identity.principal
+
+
+async def get_optional_principal(
+    identity: AccountIdentity | None = Depends(get_optional_account),  # noqa: B008
+) -> Principal | None:
+    """The signed-in user, or ``None`` for an anonymous request."""
+    return identity.principal if identity else None
 
 
 def require_permission(permission: Permission) -> Callable[..., Awaitable[Principal]]:
@@ -57,4 +42,4 @@ def require_permission(permission: Permission) -> Callable[..., Awaitable[Princi
     return dependency
 
 
-__all__ = ["get_principal", "require_permission"]
+__all__ = ["get_optional_principal", "get_principal", "require_permission"]

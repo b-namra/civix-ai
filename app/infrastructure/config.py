@@ -49,16 +49,15 @@ class Settings(BaseSettings):
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
 
-    #: Trusted OIDC identity-proxy boundary. Municipality APIs reject direct
-    #: role headers unless this secret matches the proxy configuration.
-    identity_proxy_shared_secret: str | None = None
-
-    #: Official (municipal staff) password login. There is no public sign-up;
-    #: accounts come from an administrator. Sessions expire after this long.
+    #: One login for the whole API (officials, citizens and the mobile app).
+    #: Officials' sessions are short; citizens stay signed in on their phone.
     official_session_hours: float = 8.0
+    citizen_session_days: float = 30.0
+    #: Citizens may make their own ``CITIZEN`` account. Officials never can.
+    allow_citizen_signup: bool = True
     #: Wrong passwords in a row before the account is locked for a while.
-    official_login_max_failures: int = 5
-    official_login_lockout_minutes: int = 15
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
     #: ``scripts/create_dev_official.py`` refuses to run unless this is true.
     #: Never set it on a real deployment.
     allow_dev_officials: bool = False
@@ -160,9 +159,15 @@ class Settings(BaseSettings):
     live_trip_check_seconds: float = 30.0
     #: Open trips are forgotten after this long without the page asking.
     live_trip_idle_minutes: float = 360.0
+    #: How long a planned route stays in the trip store (Redis in live mode).
+    stored_route_hours: float = 12.0
     #: How often the road-update cache is reloaded from the database, so a
     #: second API process sees updates made in another one.
     road_updates_refresh_seconds: float = 15.0
+    #: How long the road evidence service reuses its verdicts before re-reading.
+    road_evidence_refresh_seconds: float = 15.0
+    #: Read ``road_stretch_risk`` from this CSV/JSON file instead of the table.
+    stretch_risk_file: str | None = None
     #: Furthest ahead a planned closure may start.
     road_updates_max_lead_days: int = 90
     flood_grid_cell_m: float = 400.0
