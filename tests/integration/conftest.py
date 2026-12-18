@@ -49,6 +49,7 @@ class City:
                 UserRole.MUNICIPAL_OPERATOR,
                 UserRole.MUNICIPAL_SUPERVISOR,
                 UserRole.MUNICIPAL_REVIEWER,
+                UserRole.MUNICIPAL_VIEWER,
             )
         }
 
