@@ -45,6 +45,10 @@ export function createCivixMap(container: HTMLElement, options: { theme: MapThem
     pitchWithRotate: true,
     touchPitch: true,
   });
+  // The Protomaps sprite sheet has no icon for a few place types (e.g. "townhall"): draw nothing for them.
+  map.on("styleimagemissing", (event) => {
+    if (!map.hasImage(event.id)) map.addImage(event.id, { width: 1, height: 1, data: new Uint8Array(4) });
+  });
   // The credit stays visible: never collapsed into an "i" button.
   map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: MAP_ATTRIBUTION }), "bottom-left");
   return map;
