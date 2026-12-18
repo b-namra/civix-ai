@@ -1,5 +1,8 @@
+/* MapLibre goes in its own cascade layer, *below* Tailwind. Unlayered, its
+   ".maplibregl-map { position: relative }" beat our "absolute inset-0" and squashed
+   the map into a thin strip. */
+@import "maplibre-gl/dist/maplibre-gl.css" layer(maplibre);
 @import "tailwindcss";
-@import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
   --bg: #eef2f3;
@@ -39,6 +42,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .panel-header { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--line); }
 .eyebrow { color: #7f909e; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
 .maplibregl-map { font-family: inherit; background: #d9e3e8; }
+.maplibregl-ctrl-bottom-left { bottom: var(--credit-bottom, 0); left: var(--credit-left, 0); transition: bottom .3s ease; }
 .maplibregl-ctrl-group { background: #fff !important; border: 1px solid #dce4e5; box-shadow: 0 8px 24px #17324720 !important; }
 .maplibregl-popup-content { background: #fff; color: var(--text); border: 1px solid #dce4e5; border-radius: 12px; padding: 0; box-shadow: 0 12px 36px #17324730; }
 .maplibregl-popup-tip { border-top-color: #fff !important; }
@@ -195,3 +199,60 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ride-closure { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 999px; background: #e5484d; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .ride-closure-planned { background: #b7791f; }
 .ride-pick-pin { width: 30px; height: 40px; background: #1f6feb; border-radius: 50% 50% 50% 0; transform: rotate(-45deg) translate(-2px, 6px); border: 4px solid #fff; box-shadow: 0 4px 10px rgba(0,0,0,.35); }
+
+/* ------------------------------------------------------------------ Civix live design system
+   One set of colours, radii and controls for the /route and /official screens, light and dark.
+   <html data-theme="light|dark"> is set before first paint (see features/map/theme.ts). */
+:root {
+  --ui-bg: #f1f5f9; --ui-surface: #ffffff; --ui-sub: #f8fafc;
+  --ui-text: #0f172a; --ui-muted: #64748b; --ui-border: #e2e8f0; --ui-border-strong: #cbd5e1;
+  --ui-primary: #1f6feb; --ui-primary-text: #ffffff;
+  --ui-danger: #dc2626; --ui-danger-bg: #fef2f2; --ui-ok: #15803d; --ui-ok-bg: #f0fdf4; --ui-warn: #b45309; --ui-warn-bg: #fffbeb;
+  --ui-shadow: 0 10px 30px rgba(15, 23, 42, .16);
+}
+:root[data-theme="dark"] {
+  --ui-bg: #020617; --ui-surface: #0f172a; --ui-sub: #111c33;
+  --ui-text: #f1f5f9; --ui-muted: #94a3b8; --ui-border: #263449; --ui-border-strong: #3b4a61;
+  --ui-primary: #4c8dff; --ui-primary-text: #04122b;
+  --ui-danger: #f87171; --ui-danger-bg: #2a1215; --ui-ok: #4ade80; --ui-ok-bg: #0f2418; --ui-warn: #fbbf24; --ui-warn-bg: #2a1f0a;
+  --ui-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+.ui-page { position: fixed; inset: 0; background: var(--ui-bg); color: var(--ui-text); }
+.ui-center { display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+.ui-muted { color: var(--ui-muted); }
+.ui-card { background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 20px; box-shadow: var(--ui-shadow); }
+.ui-sub { background: var(--ui-sub); border: 1px solid var(--ui-border); border-radius: 14px; }
+.ui-logo { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--ui-primary); color: var(--ui-primary-text); flex: none; }
+.ui-logo-sm { width: 28px; height: 28px; border-radius: 9px; }
+.ui-link { color: var(--ui-primary); font-weight: 600; text-decoration: none; }
+.ui-link:hover { text-decoration: underline; }
+.ui-eyebrow { color: var(--ui-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.ui-eyebrow-accent { color: var(--ui-primary); }
+.ui-label { display: flex; flex-direction: column; gap: 6px; color: var(--ui-muted); font-size: 12px; font-weight: 600; }
+.ui-input { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--ui-border-strong); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); font-size: 15px; font-weight: 400; }
+textarea.ui-input { min-height: 0; }
+.ui-input:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 1px; }
+.ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border-strong); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.ui-btn:hover:not(:disabled) { background: var(--ui-sub); }
+.ui-btn:disabled { opacity: .5; cursor: default; }
+.ui-btn:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.ui-btn-primary { background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-primary-text); min-height: 46px; }
+.ui-btn-primary:hover:not(:disabled) { background: var(--ui-primary); filter: brightness(1.08); }
+.ui-btn-danger { border-color: var(--ui-danger); color: var(--ui-danger); }
+.ui-btn-quiet { border-color: transparent; background: transparent; padding: 0 10px; color: var(--ui-muted); }
+.ui-icon { padding: 0; width: 40px; }
+.ui-error, .ui-ok, .ui-warn { padding: 10px 12px; border-radius: 12px; font-size: 14px; }
+.ui-error { background: var(--ui-danger-bg); color: var(--ui-danger); }
+.ui-ok { background: var(--ui-ok-bg); color: var(--ui-ok); }
+.ui-warn { background: var(--ui-warn-bg); color: var(--ui-warn); }
+.ui-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ui-sub); border: 1px solid var(--ui-border); }
+.ui-segment button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ui-muted); font-size: 14px; font-weight: 600; }
+.ui-segment button[aria-checked="true"] { background: var(--ui-surface); color: var(--ui-primary); box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
+/* Phone: the panel is a bottom sheet over the map. Desktop: a floating side panel. */
+.ui-sidepanel { position: absolute; z-index: 20; display: flex; flex-direction: column; left: 0; right: 0; bottom: 0; height: 56%; border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+@media (min-width: 768px) {
+  .ui-sidepanel { left: 16px; top: 16px; bottom: 16px; right: auto; width: 420px; height: auto; border-radius: 20px; padding-bottom: 0; }
+}
+/* Keep the map credit clear of the official panel. */
+.ui-page { --credit-bottom: calc(56% + 2px); --credit-left: 0px; }
+@media (min-width: 768px) { .ui-page { --credit-bottom: 2px; --credit-left: 436px; } }

@@ -72,7 +72,7 @@ export function Sheet({ desktop, dark, label, snap, onSnapChange, onInset, heade
 
   const surface = dark ? "bg-slate-900 text-slate-100" : "bg-white text-slate-900";
   if (desktop) {
-    return <aside ref={ref} aria-label={label} className={`absolute bottom-4 left-4 top-4 z-20 flex w-[400px] flex-col overflow-hidden rounded-2xl shadow-2xl ${surface}`}>
+    return <aside ref={ref} aria-label={label} className={`absolute left-4 top-4 z-20 flex max-h-[calc(100%-2rem)] w-[400px] flex-col overflow-hidden rounded-2xl shadow-2xl ${surface}`}>
       {header && <div className="shrink-0 px-5 pt-5">{header}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-3">{children}</div>
     </aside>;

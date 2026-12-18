@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Check, Construction, LocateFixed, MapPin, Moon, Radio, Search, Sun, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Check, Construction, LocateFixed, MapPin, Moon, Radio, Search, ShieldCheck, Sun, X } from "lucide-react";
 import { getPublicRoadUpdates, postTripPosition } from "@/lib/api/road-updates";
 import { nearestPlace } from "@/lib/api/places";
 import { CAUSE_LABELS, KIND_LABELS, type PublicRoadUpdate } from "@/types/road-updates";
 import type { Stop } from "@/types/places";
 import type { Coordinate, LiveRoute, Vehicle } from "@/types/routing";
-import { preferredTheme, type MapTheme } from "@/features/map/style";
+import { useTheme } from "@/features/map/theme";
 import { formatClock, formatWhen, localInputToIso, updatesToFeatures } from "@/features/road-updates/geo";
 import { useLiveTrip } from "@/features/routing/use-live-trip";
 import { bearing, cumulative, pointAt, type LonLat } from "./geo";
@@ -37,7 +38,7 @@ const updateLabel = (u: PublicRoadUpdate) => `${u.road_names.join(", ") || "Unna
  */
 export function RideApp() {
   const desktop = useIsDesktop();
-  const [theme, setTheme] = useState<MapTheme>(preferredTheme);
+  const [theme, setTheme] = useTheme();
   const dark = theme === "dark";
   const gps = useGeolocation();
   const { recent, remember } = useRecentPlaces();
@@ -198,6 +199,8 @@ export function RideApp() {
       user={user} camera={camera} inset={inset} recenter={recenter} pick={screen === "pick"} onPickMove={setPickAt}
       onSelectRoute={(id) => setKind(safe && id === safe.id && distinct ? "safer" : "fastest")} />
 
+    {screen === "home" && <Link href="/official" className={`absolute left-3 top-3 z-10 flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold shadow-lg md:left-[432px] ${dark ? "bg-slate-900 text-slate-200" : "bg-white text-slate-700"}`}><ShieldCheck size={15} />Municipal staff</Link>}
+
     {/* Map buttons */}
     <div className={`absolute right-3 z-10 flex flex-col gap-2 ${screen === "navigate" && !desktop ? "top-36" : "top-3"}`}>
       <button type="button" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Use the light map" : "Use the dark map"} className={round}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
@@ -205,7 +208,7 @@ export function RideApp() {
     </div>
 
     {screen === "home" && (desktop
-      ? <Sheet desktop dark={dark} label="Plan a trip" snap="half" onSnapChange={setSnap} onInset={setSheetInset} header={<h1 className="mb-3 text-lg font-black">Civix routes</h1>}>
+      ? <Sheet desktop dark={dark} label="Plan a trip" snap="half" onSnapChange={setSnap} onInset={setSheetInset} header={<h1 className="mb-1 text-xl font-black tracking-tight">Civix <span className={`text-sm font-semibold ${muted}`}>Kathmandu Valley roads</span></h1>}>
           <div className="flex flex-col gap-4">{whereTo}{updatesList}</div>
         </Sheet>
       : <div className="absolute inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex flex-col gap-2">

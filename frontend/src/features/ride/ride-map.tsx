@@ -88,7 +88,7 @@ export function RideMap(props: RideMapProps) {
     }
     mapRef.current = map;
     const install = () => {
-      if (!map.getSource("routes")) addOverlays(map, themeRef.current);
+      try { if (!map.getSource("routes")) addOverlays(map, themeRef.current); } catch { return; }
       setReady((n) => n + 1);
     };
     map.on("style.load", install);
@@ -123,10 +123,20 @@ export function RideMap(props: RideMapProps) {
     map.setStyle(buildMapStyle({ theme: props.theme, origin: window.location.origin }), { diff: false });
   }, [props.theme]);
 
+  // Keep the map credit visible: slide it clear of the bottom sheet or the side panel.
+  useEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    el.style.setProperty("--credit-bottom", `${props.inset.bottom + 2}px`);
+    el.style.setProperty("--credit-left", `${props.inset.left}px`);
+  }, [props.inset.bottom, props.inset.left]);
+
   // Route and closure lines.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !ready || !map.getSource("routes")) return;
+    if (!map || !ready) return;
+    // While a style is being swapped (or WebGL has just failed) the map has no sources yet.
+    try { if (!map.getSource("routes")) return; } catch { return; }
     const ordered = [...props.routes].sort((a, b) => Number(a.selected) - Number(b.selected));
     (map.getSource("routes") as GeoJSONSource).setData({ type: "FeatureCollection", features: ordered.map((r) => line(r.coordinates, { id: r.id, selected: r.selected, blocked: !!r.blocked })) });
     (map.getSource("proposed") as GeoJSONSource).setData(props.proposed ? { type: "FeatureCollection", features: [line(props.proposed, {})] } : EMPTY);

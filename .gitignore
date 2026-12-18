@@ -47,3 +47,4 @@ Thumbs.db
 frontend/public/map/*.pmtiles
 map-data/
 frontend/screenshots/
+frontend/.next-alt/
