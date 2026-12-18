@@ -26,6 +26,7 @@ from app.api.routes import (
     responsible_office,
     routing,
     routing_actions,
+    ward_scoreboard,
 )
 from app.infrastructure.config import settings
 
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(media.router, prefix=settings.api_v1_prefix)
     app.include_router(public.router, prefix=settings.api_v1_prefix)
     app.include_router(open311.router, prefix=settings.api_v1_prefix)
+    app.include_router(ward_scoreboard.router, prefix=settings.api_v1_prefix)
     app.include_router(routing_actions.router, prefix=settings.api_v1_prefix)
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
