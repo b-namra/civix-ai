@@ -27,6 +27,17 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class RegisterRequest(BaseModel):
+    """A citizen signing up. There is no role field: the server always makes a CITIZEN."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=10, max_length=256)
+    municipality_code: str = Field(min_length=1, max_length=64)
+    display_name: str | None = Field(default=None, max_length=255)
+
+
 class OfficialResponse(BaseModel):
     username: str
     display_name: str | None

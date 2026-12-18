@@ -49,12 +49,8 @@ class Settings(BaseSettings):
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
 
-    #: Trusted OIDC identity-proxy boundary. Municipality APIs reject direct
-    #: role headers unless this secret matches the proxy configuration.
-    identity_proxy_shared_secret: str | None = None
-
-    #: Official (municipal staff) password login. There is no public sign-up;
-    #: accounts come from an administrator. Sessions expire after this long.
+    #: The one password login (officials, citizens, mobile). Official accounts
+    #: come from an administrator; citizens can sign up. Sessions expire after this long.
     official_session_hours: float = 8.0
     #: Wrong passwords in a row before the account is locked for a while.
     official_login_max_failures: int = 5
