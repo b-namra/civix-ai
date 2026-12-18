@@ -74,9 +74,16 @@ class IncidentAssignmentCreate(BaseModel):
     priority: float | None = Field(default=None, ge=0, le=1)
 
 
+class StartWorkCreate(BaseModel):
+    notes: str | None = Field(default=None, min_length=4, max_length=4000)
+
+
 class IncidentResolutionCreate(BaseModel):
+    """Closing an incident needs proof: an after-photo and a note on what was done."""
+
     resolution_type: Literal["CLEARED", "REPAIRED", "FALSE_REPORT", "NATURALLY_SUBSIDED"]
     notes: str = Field(min_length=4, max_length=4000)
+    after_photo_media_asset_id: UUID
     evidence_media_asset_ids: list[UUID] = Field(default_factory=list, max_length=8)
 
 
@@ -125,5 +132,6 @@ __all__ = [
     "ObservationCreate",
     "PublicIncident",
     "RoutingActionCreate",
+    "StartWorkCreate",
     "VisibilityDecisionCreate",
 ]

@@ -172,3 +172,13 @@ async def city(db_engine: Any) -> AsyncGenerator[City, None]:
         finally:
             app.dependency_overrides.clear()
             await city.cleanup()
+
+
+@pytest_asyncio.fixture
+async def flow(city: City) -> AsyncGenerator[Any, None]:
+    """A city plus helpers that take incidents through review, assignment and resolution."""
+    from tests.integration.response_helpers import Response
+
+    helper = Response(city)
+    yield helper
+    await helper.cleanup()
