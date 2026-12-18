@@ -64,6 +64,20 @@ The hand checks were made by the AI assistant from small previews, not by a
 person who was there. Check a sample before relying on them. There is no
 trained data for construction or fallen tree.
 
+## RDD2022 official download (2026-12-19)
+
+| Item | Value |
+|---|---|
+| Source | Official figshare record, [doi:10.6084/m9.figshare.21431547.v1](https://doi.org/10.6084/m9.figshare.21431547.v1), file `RDD2022_released_through_CRDDC2022.zip` (13.26 GB, one zip per country inside) |
+| What we took | Only `India.zip` (502 MiB), `Japan.zip` (1023 MiB), `Czech.zip` (245 MiB), read out of the big zip by range requests |
+| Licence | **The figshare record states no licence** (its `license` field is empty). The dataset authors' [README](https://github.com/sekilab/RoadDamageDetector) states **CC BY-SA 4.0**. We use that, and note that the stated licence came from the authors' GitHub page, not from figshare |
+| Labels | Pascal VOC XML for the training part only; the test part has no labels, so we cut our own validation split (see below) |
+| Kept classes | D00 longitudinal crack, D10 transverse crack, D20 alligator crack, D40 pothole. Other label types (for example crosswalk and white-line blur in Japan) are dropped |
+| Split | By blocks of 50 consecutive photo numbers, seeded, about 15% validation, so near-identical neighbouring frames never sit on both sides |
+| Counts | India 6,312 train / 1,394 val; Japan 8,947 / 1,559; Czech 2,446 / 383 photos |
+| Note | Many photos have no kept box (India 4,483 of 7,706). They are used as "nothing here" photos, but nobody confirmed they are free of damage |
+| Training software | Ultralytics YOLO is AGPL-3.0 licensed. Weights trained with it may carry obligations for how the project is distributed: ask your supervisor or check before release |
+
 ## Licence notes
 
 - CC BY needs credit. CC BY-SA also requires shared adaptations to use the same

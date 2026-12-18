@@ -11,3 +11,4 @@ onnxruntime
 jsonschema
 remotezip
 psutil
+ultralytics
