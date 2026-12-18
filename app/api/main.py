@@ -19,6 +19,7 @@ from app.api.routes import (
     map_products,
     media,
     observations,
+    open311,
     operations,
     public,
     reporter_response,
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(map_products.router, prefix=settings.api_v1_prefix)
     app.include_router(media.router, prefix=settings.api_v1_prefix)
     app.include_router(public.router, prefix=settings.api_v1_prefix)
+    app.include_router(open311.router, prefix=settings.api_v1_prefix)
     app.include_router(routing_actions.router, prefix=settings.api_v1_prefix)
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
