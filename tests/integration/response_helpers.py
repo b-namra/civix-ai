@@ -8,10 +8,10 @@ from typing import Any
 
 from sqlalchemy import delete, update
 
-from app.domain.core_models import DomainEvent, MediaAsset
+from app.domain.core_models import DomainEvent, MediaAsset, Ward
 from app.domain.enums import IncidentStatus, UserRole
 from app.domain.models import Incident
-from tests.integration.conftest import City
+from tests.integration.conftest import METRE, City
 
 DUE = (datetime.now(UTC) + timedelta(days=3)).isoformat()
 
@@ -90,6 +90,25 @@ class Response:
         response = await self.resolve(incident)
         assert response.status_code == 200, response.text
         return incident
+
+    async def ward(
+        self, code: str, name: str | None = None, around_north: float = 0, half_m: float = 300
+    ) -> uuid.UUID:
+        """A square ward ``half_m`` metres each way around the test point. Goes with the city."""
+        lat = 27.717 + around_north * METRE
+        d_lat, d_lon = half_m * METRE, half_m * METRE / 0.885
+        south, north, west, east = lat - d_lat, lat + d_lat, 85.324 - d_lon, 85.324 + d_lon
+        ring = f"{west} {south}, {east} {south}, {east} {north}, {west} {north}, {west} {south}"
+        ward = Ward(
+            id=uuid.uuid4(),
+            municipality_id=self.city.municipality_id,
+            code=code,
+            name=name,
+            geometry=f"SRID=4326;MULTIPOLYGON((({ring})))",
+        )
+        async with self.city.factory() as session, session.begin():
+            session.add(ward)
+        return ward.id
 
     async def current(self, incident: Incident) -> Incident:
         [row] = await self.city.rows(Incident, Incident.id == incident.id)
