@@ -183,3 +183,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 850px) {
   body { overflow: hidden; }.municipal-shell { min-height: 600px; }.product-header { padding: 0 12px; }.product-brand small, .product-header nav { display: none; }.municipal-statusbar { padding: 8px 10px; }.civic-condition, .status-metric, .freshness { display: none; }.municipal-search { margin-left: auto; }.map-rail { width: 62px; flex-basis: 62px; }.map-rail button { min-height: 54px; }.map-rail button span { display: none; }.map-chip span { display: none; }.map-summary { left: 10px; bottom: 55px; }.map-summary > :nth-child(n+2) { display: none; }.map-legend { max-width: calc(100vw - 100px); overflow-x: auto; }.inspector, .heat-explanation { width: min(390px, calc(100vw - 62px)); }.demo-label { display: none; }
 }
+
+/* ------------------------------------------------------------ ride map markers */
+.ride-user { position: relative; width: 24px; height: 24px; }
+.ride-user-dot { position: absolute; inset: 4px; border-radius: 999px; background: #1f6feb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(31, 111, 235, .22), 0 1px 4px rgba(0,0,0,.35); }
+.ride-user-cone { display: none; position: absolute; left: 50%; bottom: 50%; width: 0; height: 0; transform: translateX(-50%); border-left: 12px solid transparent; border-right: 12px solid transparent; border-bottom: 26px solid rgba(31, 111, 235, .35); }
+.ride-user.has-heading .ride-user-cone { display: block; }
+.ride-user.is-estimated .ride-user-dot { background: #8a96a3; }
+.ride-marker-start { width: 18px; height: 18px; border-radius: 999px; background: #fff; border: 5px solid #1f6feb; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.ride-marker-end { width: 26px; height: 34px; background: #e5484d; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.ride-closure { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 999px; background: #e5484d; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.ride-closure-planned { background: #b7791f; }
+.ride-pick-pin { width: 30px; height: 40px; background: #1f6feb; border-radius: 50% 50% 50% 0; transform: rotate(-45deg) translate(-2px, 6px); border: 4px solid #fff; box-shadow: 0 4px 10px rgba(0,0,0,.35); }

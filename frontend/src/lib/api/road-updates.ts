@@ -48,6 +48,9 @@ export const getPublicRoadUpdates = (): Promise<PublicRoadUpdate[]> => apiReques
 // ------------------------------------------------------------------ live trips
 
 export const tripEventsUrl = (tripId: string) => `${API_URL}/routes/${encodeURIComponent(tripId)}/events`;
+/** Tell the server where the traveller is, so it judges the road still ahead from there. */
+export const postTripPosition = (tripId: string, at: Coordinate): Promise<TripStatus> =>
+  apiRequest(`/routes/${encodeURIComponent(tripId)}/position`, { method: "POST", body: JSON.stringify({ lat: at.lat, lon: at.lon }) });
 export const getTripStatus = (tripId: string): Promise<TripStatus> => apiRequest(`/routes/${encodeURIComponent(tripId)}/live`);
 export const acceptProposal = (tripId: string, proposalId: string): Promise<TripStatus> =>
   apiRequest(`/routes/${encodeURIComponent(tripId)}/accept`, { method: "POST", body: JSON.stringify({ proposal_id: proposalId }) });
