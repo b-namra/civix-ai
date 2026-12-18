@@ -18,6 +18,7 @@ from app.api.routes import (
     incidents,
     map_products,
     media,
+    my_reports,
     observations,
     open311,
     operations,
@@ -66,6 +67,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(incidents.router, prefix=settings.api_v1_prefix)
+    # /observations/mine must be registered before /observations/{observation_id}.
+    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
     app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
     app.include_router(operations.router, prefix=settings.api_v1_prefix)
