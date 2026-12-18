@@ -1,0 +1,70 @@
+"""Tables for road evidence. Created by migration ``0008_road_evidence``."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import DateTime, Float, ForeignKey, Index, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.domain.base import Base
+
+
+class RoadEvidenceItem(Base):
+    """A citizen report or a photo-model result about one road stretch. Append-only."""
+
+    __tablename__ = "road_evidence_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    road_stretch_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    #: CITIZEN_REPORT or PHOTO_MODEL. Official closures live in ``road_updates``.
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    condition: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: Set only when the request carried a valid session. NULL means anonymous.
+    reporter_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    #: Model confidence for PHOTO_MODEL; always NULL for citizens (the server decides weight).
+    confidence: Mapped[float | None] = mapped_column(Float)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    media_reference: Mapped[str | None] = mapped_column(String(1024))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_road_evidence_items_stretch_time", "road_stretch_id", "observed_at"),
+    )
+
+
+class RoadAssessmentRow(Base):
+    """What the rules concluded about a stretch, with the reasons. Append-only."""
+
+    __tablename__ = "road_assessments"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    road_stretch_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    reasons: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_road_assessments_stretch_time", "road_stretch_id", "computed_at"),)
+
+
+class RoadStretchRisk(Base):
+    """Risk of a stretch, produced elsewhere (a model, a study, a spreadsheet) and loaded here."""
+
+    __tablename__ = "road_stretch_risk"
+
+    road_stretch_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    assessed: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    risk: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    #: Where the numbers came from (file name, model run id). Informational.
+    source: Mapped[str | None] = mapped_column(String(255))

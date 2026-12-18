@@ -16,6 +16,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from app.domain.enums import (
     EvidenceStatus,
@@ -32,6 +33,9 @@ from app.routing.live import LiveTrips
 from app.routing.network import NetworkInfo, RoadNetwork
 from app.routing.road_updates import RoadUpdateStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
+
+if TYPE_CHECKING:
+    from app.roadevidence.store import RoadEvidenceBoard
 
 logger = logging.getLogger(__name__)
 
@@ -92,12 +96,22 @@ class RoutingService:
         *,
         provider: LiveNetworkProvider | None = None,
         updates: RoadUpdateStore | None = None,
+        evidence_board: RoadEvidenceBoard | None = None,
     ) -> None:
         if engine is None and provider is None:
             raise ValueError("RoutingService needs an engine or a network provider")
         self._engine = engine
         self._provider = provider
         self.updates = updates
+        #: Citizen reports, photo results and the risk table, judged by the rules in
+        #: ``app/roadevidence/rules.py``. Official updates are read from ``updates``.
+        # Imported here: the evidence store itself imports routing's condition types.
+        from app.roadevidence.store import RoadEvidenceBoard
+
+        self.evidence_board = evidence_board or RoadEvidenceBoard(
+            officials=updates.effects if updates is not None else None
+        )
+        self.evidence_board.subscribe(self._on_updates_changed)
         self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
         self.evidence: dict[str, EvidenceRecord] = {}
         self._board: RoadConditions | None = None
@@ -165,14 +179,17 @@ class RoutingService:
                     ) from exc
                 logger.warning("Road update refresh failed; using the last copy: %s", exc)
         evidence = self.active_evidence()
+        await self.evidence_board.ensure_fresh()
         key = (
             id(network),
             self.updates.version if self.updates is not None else 0,
+            self.evidence_board.version,
             tuple(sorted((r.id, r.status.value, r.expires_at) for r in evidence)),
         )
         if self._board is None or key != self._board_key:
             effects = self.updates.effects() if self.updates is not None else []
             effects += effects_from_evidence(evidence)
+            effects += self.evidence_board.effects()
             self._board_count += 1
             self._board = RoadConditions(network, effects, version=str(self._board_count))
             self._board_key = key
@@ -368,8 +385,21 @@ def build_live_service() -> RoutingService:
         async with get_session_factory()() as session:
             return await load_network(session)
 
+    from app.roadevidence.risk_table import FileRiskSource, SqlRiskSource
+    from app.roadevidence.store import RoadEvidenceBoard, SqlRepository
+
+    def session() -> Any:
+        return get_session_factory()()
+
+    updates = RoadUpdateStore.for_database()
+    risk = (
+        FileRiskSource(settings.road_risk_table_file)
+        if settings.road_risk_table_file
+        else SqlRiskSource(session)
+    )
+    board = RoadEvidenceBoard(SqlRepository(session), risk=risk, officials=updates.effects)
     return RoutingService(
-        provider=LiveNetworkProvider(load, latest), updates=RoadUpdateStore.for_database()
+        provider=LiveNetworkProvider(load, latest), updates=updates, evidence_board=board
     )
 
 

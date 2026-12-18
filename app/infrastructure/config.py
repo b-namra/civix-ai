@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     #: Never set it on a real deployment.
     allow_dev_officials: bool = False
 
+    #: Optional CSV/JSON file with road_stretch_risk rows (road_stretch_id, risk,
+    #: confidence, assessed). When unset the road_stretch_risk table is read instead.
+    road_risk_table_file: str | None = None
+
     #: Upload/object storage and background processing.
     max_upload_bytes: int = 25 * 1024 * 1024
     allowed_upload_mime_types: list[str] = Field(

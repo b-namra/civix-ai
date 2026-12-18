@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.application.road_update_schemas import (
@@ -33,13 +33,15 @@ from app.application.routing_schemas import (
     RouteResponse,
     RouteSegmentResponse,
 )
-from app.domain.enums import RoadEvidenceSource, RoutingMode
+from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
 from app.routing.risk import FRAMES, build_demo_grid
 from app.routing.service import RoutingService, get_routing_service
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
+from app.security.auth import optional_principal
+from app.security.rbac import Principal
 
 router = APIRouter(tags=["routing"])
 
@@ -339,7 +341,17 @@ async def list_road_evidence() -> list[RoadEvidenceResponse]:
 
 
 @router.post("/routing/evidence", response_model=RoadEvidenceResponse, status_code=201)
-async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceResponse:
+async def submit_road_evidence(
+    payload: RoadEvidenceCreate,
+    principal: Principal | None = Depends(optional_principal),  # noqa: B008
+) -> RoadEvidenceResponse:
+    """Report the state of a road.
+
+    Anyone may report, but the server decides what a report is worth. A signed-in
+    citizen counts as one independent voice; an anonymous request is stored and
+    never counted. No request can create official-level evidence: only an
+    official's road update (``/official/road-updates``) does that.
+    """
     service = get_routing_service()
     try:
         network = await service.network()
@@ -347,17 +359,65 @@ async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceRespo
         raise _http_error(exc) from exc
     if not network.segment_exists(payload.road_segment_id):
         raise HTTPException(status_code=422, detail="Unknown road segment")
-    # No login exists on this endpoint, so every report is an anonymous citizen
-    # report and stays PENDING. It never closes a road.
-    record = service.submit_evidence(
-        segment_id=payload.road_segment_id,
-        condition=payload.condition,
-        source_type=RoadEvidenceSource.CITIZEN_REPORT,
-        confidence=None,
+    item = await service.evidence_board.submit_citizen(
+        payload.road_segment_id,
+        payload.condition,
+        reporter=str(principal.user_id) if principal else None,
         notes=payload.notes,
         media_reference=payload.media_reference,
     )
-    return _evidence_response(record)
+    return RoadEvidenceResponse(
+        id=item.id,
+        source_type=RoadEvidenceSource.CITIZEN_REPORT,
+        road_segment_id=item.stretch_id,
+        condition=item.condition,
+        confidence=None,
+        verification_status=EvidenceStatus.PENDING,
+        observed_at=item.observed_at,
+        expires_at=item.observed_at + service.evidence_board.params.max_age,
+        provenance={
+            "submitted_via": "Civix API",
+            "verification_control": "server",
+            "signed_in": principal is not None,
+            "counted": principal is not None,
+        },
+        media_reference=item.media_reference,
+        notes=item.notes,
+    )
+
+
+@router.get("/routing/stretches/{stretch_id}/assessment")
+async def stretch_assessment(
+    stretch_id: str, history: int = Query(default=0, ge=0, le=50)
+) -> dict[str, Any]:
+    """The rules' current verdict on one road stretch, with the reasons behind it."""
+    service = get_routing_service()
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    if not network.segment_exists(stretch_id):
+        raise HTTPException(status_code=404, detail="Unknown road stretch")
+    await service.conditions()  # loads official updates so they are part of the verdict
+    result = await service.evidence_board.assess(stretch_id, store=False)
+    body: dict[str, Any] = {
+        "road_stretch_id": stretch_id,
+        "status": result.status.value,
+        "confidence": round(result.confidence, 4),
+        "reasons": result.reasons_as_dicts(),
+        "computed_at": result.computed_at,
+    }
+    if history:
+        body["history"] = [
+            {
+                "status": a.status.value,
+                "confidence": round(a.confidence, 4),
+                "reasons": a.reasons_as_dicts(),
+                "computed_at": a.computed_at,
+            }
+            for a in await service.evidence_board.history(stretch_id, history)
+        ]
+    return body
 
 
 @router.post("/routes/demo/scenario", response_model=RoadEvidenceResponse | None)

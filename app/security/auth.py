@@ -38,6 +38,9 @@ async def optional_principal(
     identity = await resolve_token(
         db, authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
     )
+    # The lookup was read-only. End its transaction now so the connection is not held
+    # for the rest of the request.
+    await db.rollback()
     if identity is None:
         raise HTTPException(
             status_code=401,
