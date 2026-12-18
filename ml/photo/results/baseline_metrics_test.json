@@ -1,0 +1,430 @@
+{
+  "split": "test",
+  "threshold": 0.5,
+  "n_photos": 877,
+  "classes": {
+    "waterlogging": {
+      "assessed": true,
+      "overall": {
+        "n": 492,
+        "yes": 452,
+        "no": 40,
+        "precision": 1.0,
+        "recall": 0.9933628318584071,
+        "f1": 0.9966703662597114,
+        "accuracy": 0.9939024390243902
+      },
+      "calibration": {
+        "ece": 0.016173950404049904,
+        "brier": 0.005441183222952241,
+        "bins": [
+          {
+            "bin": "0.0-0.1",
+            "n": 40,
+            "mean_predicted": 0.011932599358260632,
+            "actual_yes_rate": 0.0
+          },
+          {
+            "bin": "0.1-0.2",
+            "n": 1,
+            "mean_predicted": 0.12054443359375,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.2-0.3",
+            "n": 1,
+            "mean_predicted": 0.284423828125,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.3-0.4",
+            "n": 1,
+            "mean_predicted": 0.3056640625,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.5-0.6",
+            "n": 2,
+            "mean_predicted": 0.51904296875,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.6-0.7",
+            "n": 2,
+            "mean_predicted": 0.672119140625,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.7-0.8",
+            "n": 2,
+            "mean_predicted": 0.73876953125,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.8-0.9",
+            "n": 2,
+            "mean_predicted": 0.894287109375,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.9-1.0",
+            "n": 441,
+            "mean_predicted": 0.9935615658760071,
+            "actual_yes_rate": 1.0
+          }
+        ]
+      },
+      "by_source": {
+        "plitter": {
+          "n": 4,
+          "yes": 0,
+          "no": 4,
+          "note": "only one of yes/no present",
+          "correct": 4
+        },
+        "rdd_india": {
+          "n": 37,
+          "yes": 1,
+          "no": 36,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "accuracy": 0.972972972972973
+        },
+        "roadflood": {
+          "n": 66,
+          "yes": 66,
+          "no": 0,
+          "note": "only one of yes/no present",
+          "correct": 64
+        },
+        "sturm": {
+          "n": 385,
+          "yes": 385,
+          "no": 0,
+          "note": "only one of yes/no present",
+          "correct": 385
+        }
+      },
+      "source_only_baseline": {
+        "n": 492,
+        "yes": 452,
+        "no": 40,
+        "precision": 1.0,
+        "recall": 0.9977876106194691,
+        "f1": 0.9988925802879292,
+        "accuracy": 0.9979674796747967
+      },
+      "source_only_rule": {
+        "rdd_india": "no",
+        "plitter": "no",
+        "roadflood": "yes",
+        "sturm": "yes"
+      },
+      "mean_probability": {
+        "plitter/no": 0.024335861206054688,
+        "rdd_india/no": 0.010554458945989609,
+        "rdd_india/yes": 0.12054443359375,
+        "roadflood/yes": 0.9468994140625,
+        "sturm/yes": 0.99195796251297
+      },
+      "worst_mistakes": [
+        {
+          "file": "rdd_india\\India_005770.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.121
+        },
+        {
+          "file": "roadflood\\image_409.jpg",
+          "source": "roadflood",
+          "truth": "yes",
+          "p_yes": 0.284
+        },
+        {
+          "file": "roadflood\\image_345.jpg",
+          "source": "roadflood",
+          "truth": "yes",
+          "p_yes": 0.306
+        }
+      ],
+      "n_wrong": 3,
+      "gradcam_pictures": {
+        "right": "waterlogging_right.jpg",
+        "wrong": "waterlogging_wrong.jpg",
+        "n_right_shown": 10,
+        "n_wrong_shown": 3
+      }
+    },
+    "road_damage": {
+      "assessed": true,
+      "overall": {
+        "n": 374,
+        "yes": 164,
+        "no": 210,
+        "precision": 0.7608695652173914,
+        "recall": 0.6402439024390244,
+        "f1": 0.695364238410596,
+        "accuracy": 0.7540106951871658
+      },
+      "calibration": {
+        "ece": 0.11423224621118706,
+        "brier": 0.1847669432533705,
+        "bins": [
+          {
+            "bin": "0.0-0.1",
+            "n": 125,
+            "mean_predicted": 0.03458966314792633,
+            "actual_yes_rate": 0.144
+          },
+          {
+            "bin": "0.1-0.2",
+            "n": 44,
+            "mean_predicted": 0.1545202136039734,
+            "actual_yes_rate": 0.29545454545454547
+          },
+          {
+            "bin": "0.2-0.3",
+            "n": 35,
+            "mean_predicted": 0.24338728189468384,
+            "actual_yes_rate": 0.4
+          },
+          {
+            "bin": "0.3-0.4",
+            "n": 16,
+            "mean_predicted": 0.3557586669921875,
+            "actual_yes_rate": 0.375
+          },
+          {
+            "bin": "0.4-0.5",
+            "n": 16,
+            "mean_predicted": 0.446044921875,
+            "actual_yes_rate": 0.5
+          },
+          {
+            "bin": "0.5-0.6",
+            "n": 12,
+            "mean_predicted": 0.5503336787223816,
+            "actual_yes_rate": 0.5833333333333334
+          },
+          {
+            "bin": "0.6-0.7",
+            "n": 13,
+            "mean_predicted": 0.6525315642356873,
+            "actual_yes_rate": 0.6153846153846154
+          },
+          {
+            "bin": "0.7-0.8",
+            "n": 14,
+            "mean_predicted": 0.7646484375,
+            "actual_yes_rate": 0.5714285714285714
+          },
+          {
+            "bin": "0.8-0.9",
+            "n": 18,
+            "mean_predicted": 0.8540852665901184,
+            "actual_yes_rate": 0.7222222222222222
+          },
+          {
+            "bin": "0.9-1.0",
+            "n": 81,
+            "mean_predicted": 0.9782142043113708,
+            "actual_yes_rate": 0.8518518518518519
+          }
+        ]
+      },
+      "by_source": {
+        "rdd_india": {
+          "n": 374,
+          "yes": 164,
+          "no": 210,
+          "precision": 0.7608695652173914,
+          "recall": 0.6402439024390244,
+          "f1": 0.695364238410596,
+          "accuracy": 0.7540106951871658
+        }
+      },
+      "source_only_baseline": {
+        "n": 374,
+        "yes": 164,
+        "no": 210,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "accuracy": 0.5614973262032086
+      },
+      "source_only_rule": {
+        "rdd_india": "no"
+      },
+      "mean_probability": {
+        "rdd_india/no": 0.22403544187545776,
+        "rdd_india/yes": 0.6452649235725403
+      },
+      "worst_mistakes": [
+        {
+          "file": "rdd_india\\India_004394.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.001
+        },
+        {
+          "file": "rdd_india\\India_006378.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.002
+        },
+        {
+          "file": "rdd_india\\India_003150.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.003
+        },
+        {
+          "file": "rdd_india\\India_001498.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.006
+        },
+        {
+          "file": "rdd_india\\India_004235.jpg",
+          "source": "rdd_india",
+          "truth": "no",
+          "p_yes": 0.992
+        },
+        {
+          "file": "rdd_india\\India_006341.jpg",
+          "source": "rdd_india",
+          "truth": "no",
+          "p_yes": 0.991
+        },
+        {
+          "file": "rdd_india\\India_002401.jpg",
+          "source": "rdd_india",
+          "truth": "no",
+          "p_yes": 0.988
+        },
+        {
+          "file": "rdd_india\\India_006240.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.012
+        },
+        {
+          "file": "rdd_india\\India_001056.jpg",
+          "source": "rdd_india",
+          "truth": "yes",
+          "p_yes": 0.013
+        },
+        {
+          "file": "rdd_india\\India_001471.jpg",
+          "source": "rdd_india",
+          "truth": "no",
+          "p_yes": 0.986
+        }
+      ],
+      "n_wrong": 92,
+      "gradcam_pictures": {
+        "right": "road_damage_right.jpg",
+        "wrong": "road_damage_wrong.jpg",
+        "n_right_shown": 10,
+        "n_wrong_shown": 10
+      }
+    },
+    "garbage": {
+      "assessed": true,
+      "overall": {
+        "n": 77,
+        "yes": 52,
+        "no": 25,
+        "precision": 1.0,
+        "recall": 0.9807692307692307,
+        "f1": 0.9902912621359223,
+        "accuracy": 0.987012987012987
+      },
+      "calibration": {
+        "ece": 0.021590931631334416,
+        "brier": 0.007267218278450255,
+        "bins": [
+          {
+            "bin": "0.0-0.1",
+            "n": 25,
+            "mean_predicted": 0.020464865490794182,
+            "actual_yes_rate": 0.0
+          },
+          {
+            "bin": "0.3-0.4",
+            "n": 1,
+            "mean_predicted": 0.38330078125,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.6-0.7",
+            "n": 1,
+            "mean_predicted": 0.607421875,
+            "actual_yes_rate": 1.0
+          },
+          {
+            "bin": "0.9-1.0",
+            "n": 50,
+            "mean_predicted": 0.9971679449081421,
+            "actual_yes_rate": 1.0
+          }
+        ]
+      },
+      "by_source": {
+        "plitter": {
+          "n": 52,
+          "yes": 52,
+          "no": 0,
+          "note": "only one of yes/no present",
+          "correct": 51
+        },
+        "rdd_india": {
+          "n": 25,
+          "yes": 0,
+          "no": 25,
+          "note": "only one of yes/no present",
+          "correct": 25
+        }
+      },
+      "source_only_baseline": {
+        "n": 77,
+        "yes": 52,
+        "no": 25,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "accuracy": 1.0
+      },
+      "source_only_rule": {
+        "rdd_india": "no",
+        "plitter": "yes"
+      },
+      "mean_probability": {
+        "plitter/yes": 0.9778677225112915,
+        "rdd_india/no": 0.020464865490794182
+      },
+      "worst_mistakes": [
+        {
+          "file": "plitter\\ATT148_9585F9C2-AB2D-4B82-82E0-CCC3F7B01CAD.jpg",
+          "source": "plitter",
+          "truth": "yes",
+          "p_yes": 0.383
+        }
+      ],
+      "n_wrong": 1,
+      "gradcam_pictures": {
+        "right": "garbage_right.jpg",
+        "wrong": "garbage_wrong.jpg",
+        "n_right_shown": 10,
+        "n_wrong_shown": 1
+      }
+    },
+    "construction": {
+      "assessed": false
+    },
+    "fallen_tree": {
+      "assessed": false
+    }
+  }
+}
