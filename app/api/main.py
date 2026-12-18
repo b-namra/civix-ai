@@ -20,6 +20,7 @@ from app.api.routes import (
     observations,
     operations,
     public,
+    reporter_response,
     routing,
     routing_actions,
 )
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
     app.include_router(operations.router, prefix=settings.api_v1_prefix)
     app.include_router(duplicates.router, prefix=settings.api_v1_prefix)
+    app.include_router(reporter_response.router, prefix=settings.api_v1_prefix)
     app.include_router(map_products.router, prefix=settings.api_v1_prefix)
     app.include_router(media.router, prefix=settings.api_v1_prefix)
     app.include_router(public.router, prefix=settings.api_v1_prefix)
