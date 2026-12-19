@@ -39,6 +39,7 @@ from app.routing.engine import RoutingError
 from app.routing.live import Trip
 from app.routing.risk import FRAMES, build_demo_grid
 from app.routing.service import RoutingService, get_routing_service
+from app.routing.trip_store import TripStoreError
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
 from app.security.auth import optional_principal
 from app.security.rbac import Principal
@@ -227,15 +228,27 @@ def _trip_status(service: RoutingService, trip: Trip, *, with_route: bool = Fals
 
 async def _open_trip(trip_id: str) -> tuple[RoutingService, Trip]:
     service = get_routing_service()
-    trip = service.live.trips.get(trip_id)
-    if trip is None:
-        route = service.routes.get(trip_id)
-        if route is None:
-            raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
-        trip = service.live.open(route)
-        await _check(service, trip, force=True)
-    trip.touch()
+    try:
+        trip = await service.live.get(trip_id)
+        if trip is None:
+            route = service.routes.get(trip_id)
+            if route is None:
+                raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
+            trip = await service.live.open(route)
+            await _check(service, trip, force=True)
+    except TripStoreError as exc:
+        raise _trip_store_error(exc) from exc
     return service, trip
+
+
+def _trip_store_error(exc: TripStoreError) -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "code": "TRIP_STORE_UNAVAILABLE",
+            "message": "Live trips are temporarily unavailable.",
+        },
+    )
 
 
 async def _check(service: RoutingService, trip: Trip, *, force: bool = False) -> None:
@@ -243,6 +256,8 @@ async def _check(service: RoutingService, trip: Trip, *, force: bool = False) ->
         await service.live.check(trip, force=force)
     except RoutingError as exc:
         raise _http_error(exc) from exc
+    except TripStoreError as exc:
+        raise _trip_store_error(exc) from exc
 
 
 @router.get("/routes/{trip_id}/live", response_model=TripStatus)
@@ -259,10 +274,10 @@ async def trip_status(trip_id: str) -> TripStatus:
 async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
     """Server-Sent Events: a ``status`` event now and whenever the trip changes."""
     service, trip = await _open_trip(trip_id)
-    queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
-    trip.queues.add(queue)
+    queue = service.live.subscribe(trip_id)
 
     async def stream() -> AsyncIterator[str]:
+        nonlocal trip
         try:
             yield "retry: 3000\n\n"
             while True:
@@ -273,12 +288,19 @@ async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
                         await asyncio.wait_for(queue.get(), timeout=15)
                         break
                     except TimeoutError:
-                        trip.touch()
+                        await service.live.store.touch(trip_id)
                         yield ": keep-alive\n\n"
                     if await request.is_disconnected():
                         return
+                fresh = await service.live.get(trip_id, touch=False)
+                if fresh is None:  # it expired or was removed
+                    yield "event: gone\ndata: {}\n\n"
+                    return
+                trip = fresh
+        except TripStoreError:
+            yield 'event: error\ndata: {"code": "TRIP_STORE_UNAVAILABLE"}\n\n'
         finally:
-            trip.queues.discard(queue)
+            service.live.unsubscribe(trip_id, queue)
 
     return StreamingResponse(
         stream(),
@@ -305,7 +327,7 @@ async def trip_position(trip_id: str, payload: PositionRequest) -> TripStatus:
 async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.accept(trip, payload.proposal_id)
+        await service.live.accept(trip, payload.proposal_id)
     except KeyError as exc:
         raise HTTPException(
             409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
@@ -318,7 +340,7 @@ async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
 async def trip_keep(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.keep(trip, payload.proposal_id)
+        await service.live.keep(trip, payload.proposal_id)
     except KeyError as exc:
         raise HTTPException(
             409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}

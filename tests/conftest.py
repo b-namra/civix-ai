@@ -10,6 +10,9 @@ Unit tests never touch the database.
 from __future__ import annotations
 
 import os
+
+# Unit tests have no Redis; the Redis trip store has its own tests.
+os.environ.setdefault("TRIP_STORE", "memory")
 from collections.abc import AsyncGenerator
 from uuid import UUID
 

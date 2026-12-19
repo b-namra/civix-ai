@@ -12,6 +12,7 @@ explicitly provided.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -160,6 +161,9 @@ class Settings(BaseSettings):
     live_trip_check_seconds: float = 30.0
     #: Open trips are forgotten after this long without the page asking.
     live_trip_idle_minutes: float = 360.0
+    #: Where open trips live. ``redis`` (default) keeps them out of process memory;
+    #: ``memory`` is for tests and local tools only.
+    trip_store: Literal["redis", "memory"] = "redis"
     #: How often the road-update cache is reloaded from the database, so a
     #: second API process sees updates made in another one.
     road_updates_refresh_seconds: float = 15.0

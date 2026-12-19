@@ -32,6 +32,7 @@ from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, Rout
 from app.routing.live import LiveTrips
 from app.routing.network import NetworkInfo, RoadNetwork
 from app.routing.road_updates import RoadUpdateStore
+from app.routing.trip_store import InMemoryTripStore, RedisTripStore, TripStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
 
 if TYPE_CHECKING:
@@ -97,6 +98,7 @@ class RoutingService:
         provider: LiveNetworkProvider | None = None,
         updates: RoadUpdateStore | None = None,
         evidence_board: RoadEvidenceBoard | None = None,
+        trip_store: TripStore | None = None,
     ) -> None:
         if engine is None and provider is None:
             raise ValueError("RoutingService needs an engine or a network provider")
@@ -118,7 +120,7 @@ class RoutingService:
         self._board_key: tuple[object, ...] | None = None
         self._board_count = 0
         self._updates_loaded = False
-        self.live = LiveTrips(self._live_context, self._replan)
+        self.live = LiveTrips(self._live_context, self._replan, trip_store)
         self._tasks: set[asyncio.Task[None]] = set()
         if updates is not None:
             updates.subscribe(self._on_updates_changed)
@@ -337,7 +339,7 @@ class RoutingService:
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
         """One-off check of a stored route; the live trip checker makes the decision."""
-        trip = self.live.open(self.routes[route_id])
+        trip = await self.live.open(self.routes[route_id])
         trip.kept.clear()  # an explicit check always reports the current state
         trip.proposal = None
         await self.live.check(trip, force=True)
@@ -363,13 +365,23 @@ class RoutingService:
                 logger.exception("Periodic live trip check failed")
 
 
+def default_trip_store() -> TripStore:
+    """Redis for the real app. ``TRIP_STORE=memory`` is for tests and local tools only."""
+    idle = settings.live_trip_idle_minutes * 60
+    if settings.trip_store == "memory":
+        return InMemoryTripStore(idle)
+    return RedisTripStore.from_url(settings.redis_url, idle)
+
+
 def build_demo_service() -> RoutingService:
     nodes, edges = build_demo_topology()
     info = NetworkInfo(
         source="SIMULATED_DEMO",
         attribution="Demo topology at real place coordinates; not an OSM extract.",
     )
-    return RoutingService(InMemoryRoutingEngine(nodes, edges, info))
+    return RoutingService(
+        InMemoryRoutingEngine(nodes, edges, info), trip_store=default_trip_store()
+    )
 
 
 def build_live_service() -> RoutingService:
@@ -399,7 +411,10 @@ def build_live_service() -> RoutingService:
     )
     board = RoadEvidenceBoard(SqlRepository(session), risk=risk, officials=updates.effects)
     return RoutingService(
-        provider=LiveNetworkProvider(load, latest), updates=updates, evidence_board=board
+        provider=LiveNetworkProvider(load, latest),
+        updates=updates,
+        evidence_board=board,
+        trip_store=default_trip_store(),
     )
 
 
