@@ -21,7 +21,7 @@ licence, sequence, place and split for every photo. Credit the creators in the p
 | At most 10 per 0.009-degree cell | 355 cells, max 10, median 4 |
 | No creator over 10% | 88 creators, largest exactly 10.0% |
 | About 70% from 2019 | 70% |
-| Some June-September | **56%** (more than the 20% asked for: the leftover pool is monsoon-heavy; only a quarter of the sample is below... see note) |
+| Some June-September | **56%** (asked for at least 20%). The valley's photos themselves are 55% June-September (71% among 2019 or later), so a random sample is monsoon-heavy |
 | Split by area | 148 blocks of 2 x 2 whole cells; **1,200 train / 300 validation**; no block and no sequence is in both |
 
 Per year: 2014: 1, 2015: 176, 2016: 11, 2017: 246, 2018: 16, 2019: 114, 2020: 20, 2021: 13,
