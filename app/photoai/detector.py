@@ -1,0 +1,211 @@
+"""The road-damage detector interface, and an ONNX implementation for YOLO exports.
+
+The model file is never in the repository. Its path comes from
+``CIVIX_DAMAGE_MODEL``; when that is unset, missing or unloadable, photo AI is
+off and every report says its photos were "not assessed" (with the reason).
+
+The ONNX file is the plain Ultralytics export of a YOLO detector (see
+``docs/photo-ai.md``): input ``1x3xSxS`` RGB in 0-1, output ``1 x (4 + classes) x N``
+with centre-x, centre-y, width, height in input pixels and one score per class.
+Class names come from the export's own metadata (``names``) or a ``<model>.json``
+next to it (``{"names": [...], "model_version": "..."}``).
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import io
+import json
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+
+from app.infrastructure.config import settings
+
+
+@dataclass(frozen=True)
+class Detection:
+    label: str
+    confidence: float
+    #: x1, y1, x2, y2 as fractions (0-1) of the photo's width and height.
+    box: tuple[float, float, float, float]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "class": self.label,
+            "confidence": round(self.confidence, 4),
+            "box": [round(v, 4) for v in self.box],
+        }
+
+
+class Detector(Protocol):
+    model_version: str
+
+    def detect(self, image: bytes) -> list[Detection]:
+        """Damage found in one photo (JPEG or PNG bytes), strongest first."""
+        ...
+
+
+@dataclass(frozen=True)
+class DetectorStatus:
+    detector: Detector | None
+    reason: str | None  # why photo AI is off, when it is
+
+
+class PhotoAIUnavailable(RuntimeError):
+    pass
+
+
+def _letterbox(image: bytes, size: int) -> tuple[np.ndarray, float, float, float, int, int]:
+    """RGB 0-1 CHW array padded to ``size`` square, plus scale, pads and original size."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(image)) as opened:
+        rgb = opened.convert("RGB")
+        width, height = rgb.size
+        scale = min(size / width, size / height)
+        new_w, new_h = max(1, round(width * scale)), max(1, round(height * scale))
+        resized = rgb.resize((new_w, new_h))
+    canvas = Image.new("RGB", (size, size), (114, 114, 114))
+    pad_x, pad_y = (size - new_w) / 2, (size - new_h) / 2
+    canvas.paste(resized, (int(pad_x), int(pad_y)))
+    array = np.asarray(canvas, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
+    return array, scale, int(pad_x), int(pad_y), width, height
+
+
+def _iou(box: np.ndarray, others: np.ndarray) -> np.ndarray:
+    x1 = np.maximum(box[0], others[:, 0])
+    y1 = np.maximum(box[1], others[:, 1])
+    x2 = np.minimum(box[2], others[:, 2])
+    y2 = np.minimum(box[3], others[:, 3])
+    inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+    area = (box[2] - box[0]) * (box[3] - box[1])
+    areas = (others[:, 2] - others[:, 0]) * (others[:, 3] - others[:, 1])
+    return np.asarray(inter / np.maximum(area + areas - inter, 1e-9))
+
+
+def decode_yolo(
+    output: np.ndarray,
+    names: list[str],
+    *,
+    scale: float,
+    pad_x: float,
+    pad_y: float,
+    width: int,
+    height: int,
+    min_confidence: float,
+    iou: float = 0.5,
+    max_detections: int = 50,
+) -> list[Detection]:
+    """Turn a YOLO ``1 x (4 + classes) x N`` output into detections, with per-class NMS."""
+    rows = np.asarray(output)[0].T  # N x (4 + classes)
+    if rows.shape[1] != 4 + len(names):
+        raise PhotoAIUnavailable(
+            f"Model output has {rows.shape[1] - 4} classes but {len(names)} names"
+        )
+    scores = rows[:, 4:]
+    classes = scores.argmax(axis=1)
+    confidence = scores[np.arange(len(rows)), classes]
+    keep = confidence >= min_confidence
+    rows, classes, confidence = rows[keep], classes[keep], confidence[keep]
+    cx, cy, w, h = rows[:, 0], rows[:, 1], rows[:, 2], rows[:, 3]
+    boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
+    boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_x) / scale / width
+    boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_y) / scale / height
+    boxes = np.clip(boxes, 0.0, 1.0)
+    found: list[Detection] = []
+    for cls in np.unique(classes):
+        mask = np.where(classes == cls)[0]
+        order = mask[np.argsort(-confidence[mask])]
+        while order.size:
+            best, order = order[0], order[1:]
+            found.append(
+                Detection(
+                    names[int(cls)],
+                    float(confidence[best]),
+                    (
+                        float(boxes[best, 0]),
+                        float(boxes[best, 1]),
+                        float(boxes[best, 2]),
+                        float(boxes[best, 3]),
+                    ),
+                )
+            )
+            if order.size:
+                order = order[_iou(boxes[best], boxes[order]) < iou]
+    found.sort(key=lambda d: -d.confidence)
+    return found[:max_detections]
+
+
+def _names_and_version(path: Path, metadata: dict[str, str]) -> tuple[list[str], str]:
+    sidecar = path.with_suffix(".json")
+    info: dict[str, Any] = (
+        json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.exists() else {}
+    )
+    raw: Any = info.get("names") or metadata.get("names")
+    if isinstance(raw, str):  # Ultralytics stores "{0: 'pothole', ...}"
+        raw = ast.literal_eval(raw)
+    if isinstance(raw, dict):
+        raw = [raw[k] for k in sorted(raw, key=int)]
+    if not raw:
+        raise PhotoAIUnavailable("The model has no class names (metadata or .json)")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    version = str(info.get("model_version") or metadata.get("version") or path.stem)
+    return [str(n) for n in raw], f"{version}+{digest}"
+
+
+class OnnxYoloDetector:
+    """A YOLO detector exported to ONNX, run with onnxruntime on the CPU."""
+
+    def __init__(self, path: str | Path, *, min_confidence: float | None = None) -> None:
+        try:
+            import onnxruntime as ort  # type: ignore[import-not-found,unused-ignore]
+        except ImportError as exc:
+            raise PhotoAIUnavailable(
+                "onnxruntime is not installed (pip install '.[photo-ai]')"
+            ) from exc
+        self.path = Path(path)
+        if not self.path.is_file():
+            raise PhotoAIUnavailable(f"No model file at {self.path}")
+        try:
+            self.session = ort.InferenceSession(str(self.path), providers=["CPUExecutionProvider"])
+        except Exception as exc:  # a broken or wrong file
+            raise PhotoAIUnavailable(f"The model failed to load: {exc}") from exc
+        meta = self.session.get_modelmeta().custom_metadata_map
+        self.names, self.model_version = _names_and_version(self.path, meta)
+        shape = self.session.get_inputs()[0].shape
+        self.size = int(shape[-1]) if isinstance(shape[-1], int) else 640
+        self.min_confidence = (
+            settings.photo_ai_min_confidence if min_confidence is None else min_confidence
+        )
+
+    def detect(self, image: bytes) -> list[Detection]:
+        array, scale, pad_x, pad_y, width, height = _letterbox(image, self.size)
+        name = self.session.get_inputs()[0].name
+        output = self.session.run(None, {name: array})[0]
+        return decode_yolo(
+            output,
+            self.names,
+            scale=scale,
+            pad_x=pad_x,
+            pad_y=pad_y,
+            width=width,
+            height=height,
+            min_confidence=self.min_confidence,
+        )
+
+
+@lru_cache(maxsize=1)
+def load_detector() -> DetectorStatus:
+    """The configured detector, or None and the reason photo AI is off."""
+    path = settings.civix_damage_model
+    if not path:
+        return DetectorStatus(None, "CIVIX_DAMAGE_MODEL is not set")
+    try:
+        return DetectorStatus(OnnxYoloDetector(path), None)
+    except PhotoAIUnavailable as exc:
+        return DetectorStatus(None, str(exc))

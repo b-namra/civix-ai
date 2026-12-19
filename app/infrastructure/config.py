@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     cors_allow_methods: list[str] = Field(default_factory=lambda: ["*"])
     cors_allow_headers: list[str] = Field(default_factory=lambda: ["*"])
 
+    #: ``production`` turns on the start-up checks in ``app/infrastructure/production.py``:
+    #: the API refuses to start with default passwords, an open CORS list or demo data.
+    civix_env: Literal["development", "test", "production"] = "development"
+
     #: Application metadata.
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
@@ -189,6 +193,24 @@ class Settings(BaseSettings):
     default_municipality_code: str | None = None
     #: How long a signed link to an after-photo works.
     after_photo_url_seconds: int = 300
+    #: Photo AI: path to a road-damage detector exported to ONNX (never in git). Unset:
+    #: photo AI is off and reports say their photos were not assessed.
+    civix_damage_model: str | None = None
+    #: Detections weaker than this are dropped.
+    photo_ai_min_confidence: float = 0.25
+    #: How often the worker looks for new report photos, and how many per run.
+    photo_ai_poll_seconds: float = 30.0
+    photo_ai_batch: int = 20
+    #: Alerts: how often the worker looks for road changes and rain to alert about.
+    alerts_poll_seconds: float = 30.0
+    #: Where live alerts travel between the worker and API processes. ``redis`` (default)
+    #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
+    alert_stream_store: Literal["redis", "memory"] = "redis"
+    #: Phone push. ``none``: off. ``log``: write each push to the log (no provider yet).
+    alerts_push_provider: Literal["none", "log"] = "none"
+    #: CAP feed: the sender id and name in every message (``/alerts/cap.xml``).
+    cap_sender: str = "civix-ai.local"
+    cap_sender_name: str = "Civix AI (official road and incident alerts)"
     #: How many reverse proxies in front of the API append to X-Forwarded-For.
     #: 0 means the header is ignored and the socket address is used.
     trusted_proxy_hops: int = 0

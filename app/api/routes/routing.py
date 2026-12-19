@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from app.alerts.live import get_hub, sse
 from app.application.road_update_schemas import (
     PositionRequest,
     ProposalAnswer,
@@ -46,6 +47,7 @@ from app.roadevidence.reporting import (
     get_report_limiter,
     keyed_hash,
 )
+from app.roadevidence.rules import RAIN_HEURISTIC
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
@@ -284,9 +286,15 @@ async def trip_status(trip_id: str) -> TripStatus:
 
 @router.get("/routes/{trip_id}/events")
 async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
-    """Server-Sent Events: a ``status`` event now and whenever the trip changes."""
+    """Server-Sent Events: a ``status`` event now and whenever the trip changes.
+
+    An ``alert`` event (see ``GET /alerts/events``) is added whenever an alert is sent
+    to someone following this trip.
+    """
     service, trip = await _open_trip(trip_id)
     queue = service.live.subscribe(trip_id)
+    hub = get_hub()
+    alerts = hub.subscribe(trip_id=trip_id)
 
     async def stream() -> AsyncIterator[str]:
         nonlocal trip
@@ -296,10 +304,19 @@ async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
                 status = _trip_status(service, trip)
                 yield f"event: status\nid: {trip.revision}\ndata: {status.model_dump_json()}\n\n"
                 while True:
-                    try:
-                        await asyncio.wait_for(queue.get(), timeout=15)
+                    changed = asyncio.ensure_future(queue.get())
+                    alerted = asyncio.ensure_future(alerts.get())
+                    done, pending = await asyncio.wait(
+                        {changed, alerted}, timeout=15, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for task in pending:
+                        task.cancel()
+                    if alerted in done:
+                        alert = alerted.result()["alert"]
+                        yield sse("alert", alert, alert.get("id"))
+                    if changed in done:
                         break
-                    except TimeoutError:
+                    if not done:
                         await service.live.store.touch(trip_id)
                         yield ": keep-alive\n\n"
                     if await request.is_disconnected():
@@ -313,6 +330,7 @@ async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
             yield 'event: error\ndata: {"code": "TRIP_STORE_UNAVAILABLE"}\n\n'
         finally:
             service.live.unsubscribe(trip_id, queue)
+            hub.unsubscribe(alerts)
 
     return StreamingResponse(
         stream(),
@@ -485,6 +503,7 @@ async def rain_status() -> dict[str, Any]:
     body: dict[str, Any] = {
         "source": RAIN_SOURCE,
         "attribution": RAIN_ATTRIBUTION,
+        "risk_scale": RAIN_HEURISTIC,
         "available": False,
         "last_success_at": None,
         "cells": 0,

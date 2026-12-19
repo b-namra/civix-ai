@@ -120,10 +120,12 @@ async def test_two_settled_citizens_make_a_road_likely_blocked_and_the_trip_goes
             .all()
         )
     assert len(stored) == 2 and all(o.road_snap_m and o.road_snap_m < 40 for o in stored)
-    mine = (await world.client.get("/api/v1/me/reports", headers=asha)).json()
-    assert [(r["kind"], r["road_stretch_id"], r["road_status"]) for r in mine] == [
-        ("observation", BC, "likely_blocked")
+    mine = (await world.client.get("/api/v1/observations/mine", headers=asha)).json()
+    assert [(r["road_stretch_id"], r["road_status"]["status"]) for r in mine] == [
+        (BC, "LIKELY_BLOCKED")
     ]
+    assert mine[0]["road_status"]["label"] == "likely_blocked"
+    assert "INDEPENDENT_CITIZENS" in mine[0]["road_status"]["reasons"]
     assert mine[0]["road_condition"] == "IMPASSABLE"
 
 
@@ -164,8 +166,10 @@ async def test_far_reports_are_kept_unlinked_and_some_categories_say_nothing(
             )
         ).all()
     assert dict(rows) == {ids[0]: None, ids[1]: BC}
-    mine = (await world.client.get("/api/v1/me/reports", headers=citizen)).json()
-    assert {(r["road_stretch_id"], r["road_status"]) for r in mine} == {(None, None), (BC, "ok")}
+    mine = (await world.client.get("/api/v1/observations/mine", headers=citizen)).json()
+    assert {
+        (r["road_stretch_id"], r["road_status"] and r["road_status"]["label"]) for r in mine
+    } == {(None, None), (BC, "ok")}
     # Observations need a sign-in; an anonymous road report is stored but not counted.
     assert (
         await world.client.post(
