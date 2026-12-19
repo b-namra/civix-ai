@@ -10,6 +10,10 @@ Unit tests never touch the database.
 from __future__ import annotations
 
 import os
+
+# Unit tests have no Redis; the Redis trip store has its own tests.
+os.environ.setdefault("TRIP_STORE", "memory")
+os.environ.setdefault("RATE_LIMIT_STORE", "memory")
 from collections.abc import AsyncGenerator
 from uuid import UUID
 
@@ -84,3 +88,11 @@ async def api_client(
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_report_limiter() -> None:
+    """Each test starts with empty report counters (the limiter is a process singleton)."""
+    from app.roadevidence.reporting import _default_limiter
+
+    _default_limiter.cache_clear()

@@ -6,13 +6,16 @@ import { useEffect } from "react";
 import { Bell, ChevronDown, CircleUserRound, MapPinned, Search } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
 import { CommandPalette } from "@/components/shell/command-palette";
+import { routePageIsDemo } from "@/lib/api/routing";
 
-const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["City overview", "/analytics"]] as const;
+const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["Road updates", "/official"], ["City overview", "/analytics"]] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { setCommandOpen, role, setRole } = useWorkspace();
   useEffect(() => { const handler = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setCommandOpen(true); } }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, [setCommandOpen]);
+  // The live /route page is a full-screen phone-style map, so it has no header.
+  if (pathname === "/route" && !routePageIsDemo()) return <>{children}<CommandPalette /></>;
   return <div className="municipal-shell">
     <header className="product-header">
       <Link href="/" className="product-brand"><span><MapPinned /></span><strong>Civix</strong><small>Municipal operations</small></Link>

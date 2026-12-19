@@ -20,6 +20,7 @@ from typing import Any
 
 from geoalchemy2 import Geometry
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     Float,
     ForeignKey,
@@ -47,6 +48,7 @@ from app.domain.enums import (
     RoadEvidenceSource,
     RoutingMode,
 )
+from app.roadevidence import models as road_evidence_models  # noqa: F401
 
 SRID_WGS84 = 4326
 
@@ -95,6 +97,9 @@ class Observation(Base):
     )
     provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     freshness_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    #: The road stretch a citizen's GPS report was linked to (None: no road in range).
+    road_stretch_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    road_snap_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -365,6 +370,17 @@ class RoutingEdge(Base):
     speed_source: Mapped[str] = mapped_column(String(128), nullable=False)
     one_way: Mapped[bool] = mapped_column(nullable=False, default=False)
     bridge: Mapped[bool] = mapped_column(nullable=False, default=False)
+    #: OSM ``layer`` (0 when untagged); bridges and tunnels sit on other levels.
+    layer: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Whether this direction suits each vehicle: ``yes``, ``no`` or ``unknown``.
+    access_car: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    access_motorcycle: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    access_foot: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    #: ``speed_kph`` is the car estimate; these are the motorbike and walking estimates.
+    speed_motorcycle_kph: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed_foot_kph: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: Every OSM way that this junction-to-junction stretch was built from.
+    osm_way_ids: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     geometry: Mapped[object] = mapped_column(
         Geometry("LINESTRING", srid=SRID_WGS84), nullable=False
     )
@@ -374,6 +390,24 @@ class RoutingEdge(Base):
     source_tags: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (Index("ix_routing_edges_geometry", "geometry", postgresql_using="gist"),)
+
+
+class RoutingImport(Base):
+    """One completed road-network import; the newest row is the active map."""
+
+    __tablename__ = "routing_imports"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    import_version: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="OpenStreetMap")
+    source_file: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    #: Timestamp of the OSM data itself (Overpass ``osm_base``), when known.
+    osm_base: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bounds: Mapped[dict[str, float]] = mapped_column(JSONB, nullable=False)
+    counts: Mapped[dict[str, int]] = mapped_column(JSONB, nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
 
 
 class RoadConditionEvidence(Base):
@@ -466,3 +500,91 @@ __all__ = [
     "RouteRequest",
     "SRID_WGS84",
 ]
+
+
+class OfficialCredential(Base):
+    """Password login for a municipal user. Created only by an administrator script."""
+
+    __tablename__ = "official_credentials"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    #: ``scrypt$n$r$p$salt$hash``; see :mod:`app.security.passwords`.
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class OfficialSession(Base):
+    """A signed-in official. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "official_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RoadUpdate(Base):
+    """An official closure, restriction, one-way change or slowdown. Never deleted."""
+
+    __tablename__ = "road_updates"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    municipality_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("municipalities.id"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    cause: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: ``[{"stretch_id": ..., "direction": "BOTH"|"FORWARD"|"BACKWARD"}, ...]``
+    segments: Mapped[list[dict[str, str]]] = mapped_column(JSONB, nullable=False)
+    allowed_vehicles: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    slowdown_factor: Mapped[float | None] = mapped_column(Float)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expected_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+    road_names: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    #: GeoJSON MultiLineString snapshot, so the update still shows after a map re-import.
+    geometry: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    import_version: Mapped[str | None] = mapped_column(String(128))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class RoadUpdateEvent(Base):
+    """Append-only history of a road update (the database refuses edits and deletes)."""
+
+    __tablename__ = "road_update_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    road_update_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("road_updates.id"), nullable=False, index=True
+    )
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)

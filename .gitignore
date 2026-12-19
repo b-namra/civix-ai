@@ -42,3 +42,8 @@ datasets/metadata/validation-report.json
 Thumbs.db
 .idea/
 .vscode/
+
+# Vector map tiles: kept on the data/osm-map branch, never in feature branches
+frontend/public/map/*.pmtiles
+map-data/
+frontend/screenshots/

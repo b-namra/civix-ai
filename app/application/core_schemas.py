@@ -13,6 +13,7 @@ from app.domain.enums import (
     IncidentCategory,
     PublicVisibilityState,
     ReviewDecision,
+    RoadCondition,
 )
 
 
@@ -25,6 +26,9 @@ class ObservationCreate(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     media_asset_ids: list[str] = Field(default_factory=list, max_length=8)
     raw_metadata: dict[str, Any] = Field(default_factory=dict)
+    #: What the report says about the road, if anything. Without it the category decides
+    #: (see ``app/roadevidence/linking.py``); a category like dumping says nothing.
+    road_condition: RoadCondition | None = None
 
 
 class MediaUploadCreate(BaseModel):
@@ -74,9 +78,16 @@ class IncidentAssignmentCreate(BaseModel):
     priority: float | None = Field(default=None, ge=0, le=1)
 
 
+class StartWorkCreate(BaseModel):
+    notes: str | None = Field(default=None, min_length=4, max_length=4000)
+
+
 class IncidentResolutionCreate(BaseModel):
+    """Closing an incident needs proof: an after-photo and a note on what was done."""
+
     resolution_type: Literal["CLEARED", "REPAIRED", "FALSE_REPORT", "NATURALLY_SUBSIDED"]
     notes: str = Field(min_length=4, max_length=4000)
+    after_photo_media_asset_id: UUID
     evidence_media_asset_ids: list[UUID] = Field(default_factory=list, max_length=8)
 
 
@@ -125,5 +136,6 @@ __all__ = [
     "ObservationCreate",
     "PublicIncident",
     "RoutingActionCreate",
+    "StartWorkCreate",
     "VisibilityDecisionCreate",
 ]

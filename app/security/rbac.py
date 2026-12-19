@@ -7,6 +7,7 @@ this module is the authoritative application-side authorization layer.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -29,6 +30,8 @@ class Permission(StrEnum):
     VIEW_SENSITIVE_EVIDENCE = "view_sensitive_evidence"
     VIEW_AUDIT_HISTORY = "view_audit_history"
     MANAGE_MUNICIPALITY_CONFIGURATION = "manage_municipality_configuration"
+    #: Create, edit, end and extend official road updates (closures and the like).
+    MANAGE_ROAD_UPDATES = "manage_road_updates"
 
 
 ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
@@ -49,6 +52,7 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
             Permission.ASSIGN_INCIDENT,
             Permission.RESOLVE_INCIDENT,
             Permission.REOPEN_INCIDENT,
+            Permission.MANAGE_ROAD_UPDATES,
         }
     ),
     UserRole.MUNICIPAL_SUPERVISOR: frozenset(Permission),
@@ -62,6 +66,8 @@ class Principal:
     role: UserRole
     municipality_id: UUID | None
     external_subject: str | None = None
+    #: When the account was created; used to give brand-new accounts less weight.
+    account_created_at: datetime | None = None
 
     def can(self, permission: Permission) -> bool:
         return permission in ROLE_PERMISSIONS[self.role]

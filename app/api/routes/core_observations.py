@@ -1,10 +1,17 @@
-"""Validated observation ingestion that emits a durable workflow event."""
+"""Validated observation ingestion that emits a durable workflow event.
+
+A citizen's observation carries GPS. It is linked to the nearest road stretch
+within ``Params.report_snap_max_m`` (or kept unlinked, and the answer says so),
+and, when its category or ``road_condition`` says something about the road, it
+also goes to the road evidence service as that citizen's report.
+"""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 from sqlalchemy import select
@@ -15,6 +22,22 @@ from app.domain.core_models import MediaAsset, ObservationMedia
 from app.domain.enums import ObservationDataType, ObservationSourceType
 from app.domain.models import Observation
 from app.infrastructure.database import get_db
+from app.roadevidence.linking import (
+    RoadLink,
+    condition_for,
+    current_status,
+    link_point,
+)
+from app.roadevidence.reporting import (
+    RateLimited,
+    RateLimiter,
+    RateLimiterUnavailable,
+    check_report_limits,
+    client_address,
+    get_report_limiter,
+    keyed_hash,
+)
+from app.routing.service import get_routing_service
 from app.security.auth import get_principal
 from app.security.rbac import Principal
 from app.services.workflows import enqueue_domain_event
@@ -22,14 +45,27 @@ from app.services.workflows import enqueue_domain_event
 router = APIRouter(tags=["observations"])
 
 
+def _link_body(link: RoadLink) -> dict[str, Any]:
+    return {
+        "reason": link.reason.value,
+        "distance_m": None if link.distance_m is None else round(link.distance_m, 1),
+        "max_m": link.max_m,
+        "message": link.message(),
+    }
+
+
 @router.post("/observations", status_code=202)
 async def create_observation(
     payload: ObservationCreate,
+    request: Request,
     session: AsyncSession = Depends(get_db),
     principal: Principal = Depends(get_principal),
-) -> dict[str, str | bool]:
+    limiter: RateLimiter = Depends(get_report_limiter),
+    x_device_id: str | None = Header(default=None, max_length=128),
+) -> dict[str, Any]:
     if principal.municipality_id is None:
         raise HTTPException(status_code=422, detail="A municipality context is required")
+    service = get_routing_service()
 
     if payload.source_id:
         existing = await session.execute(
@@ -41,7 +77,12 @@ async def create_observation(
         )
         duplicate = existing.scalars().first()
         if duplicate is not None:
-            return {"observation_id": str(duplicate.id), "duplicate": True}
+            return {
+                "observation_id": str(duplicate.id),
+                "duplicate": True,
+                "road_stretch_id": duplicate.road_stretch_id,
+                "road_status": await current_status(service, duplicate.road_stretch_id),
+            }
 
     if payload.media_asset_ids:
         assets = await session.execute(
@@ -49,6 +90,9 @@ async def create_observation(
         )
         if len(list(assets.scalars().all())) != len(set(payload.media_asset_ids)):
             raise HTTPException(status_code=422, detail="Unknown media asset")
+
+    board = service.evidence_board
+    link = await link_point(service, payload.latitude, payload.longitude, board.params)
 
     observation = Observation(
         municipality_id=principal.municipality_id,
@@ -66,6 +110,8 @@ async def create_observation(
         description=payload.description,
         raw_payload=payload.raw_metadata,
         provenance={"kind": "CITIZEN_SUBMISSION"},
+        road_stretch_id=link.road_stretch_id,
+        road_snap_m=link.distance_m,
     )
     session.add(observation)
     await session.flush()
@@ -85,4 +131,43 @@ async def create_observation(
         payload={"observation_id": str(observation.id)},
     )
     await session.commit()
-    return {"observation_id": str(observation.id), "duplicate": False}
+
+    # The civic report is stored whatever happens next; the road report is extra.
+    condition = condition_for(payload.category_suggested, payload.road_condition)
+    road_report: dict[str, Any] = {"submitted": False, "condition": None, "reason": None}
+    if link.road_stretch_id is None:
+        road_report["reason"] = link.reason.value
+    elif condition is None:
+        road_report["reason"] = "SAYS_NOTHING_ABOUT_THE_ROAD"
+    else:
+        source_key = keyed_hash(client_address(request), "address")
+        try:
+            await check_report_limits(
+                limiter, account=str(principal.user_id), source_key=source_key
+            )
+        except RateLimited:
+            road_report["reason"] = "RATE_LIMITED"
+        except RateLimiterUnavailable:
+            road_report["reason"] = "REPORTS_UNAVAILABLE"
+        else:
+            await board.submit_citizen(
+                link.road_stretch_id,
+                condition,
+                reporter=str(principal.user_id),
+                source_key=source_key,
+                device_key=keyed_hash(x_device_id, "device"),
+                reporter_since=principal.account_created_at,
+                observation_id=str(observation.id),
+            )
+            road_report.update(submitted=True, condition=condition.value)
+    return {
+        "observation_id": str(observation.id),
+        "duplicate": False,
+        "road_stretch_id": link.road_stretch_id,
+        "road_status": await current_status(service, link.road_stretch_id),
+        "road_link": _link_body(link),
+        "road_report": road_report,
+    }
+
+
+__all__ = ["router"]

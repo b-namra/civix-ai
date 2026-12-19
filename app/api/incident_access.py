@@ -1,0 +1,24 @@
+"""Load an incident for an official, with the municipality check every route needs."""
+
+from __future__ import annotations
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.models import Incident
+from app.security.rbac import Principal, assert_same_municipality
+
+
+async def load_incident(session: AsyncSession, incident_id: str, principal: Principal) -> Incident:
+    result = await session.execute(select(Incident).where(Incident.id == incident_id))
+    incident = result.scalars().first()
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.municipality_id is None:
+        raise HTTPException(status_code=409, detail="Incident is not assigned to a municipality")
+    try:
+        assert_same_municipality(principal, incident.municipality_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return incident
