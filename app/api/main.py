@@ -13,7 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from app.api.routes import (
+    complaints,
     core_observations,
+    duplicates,
     environment,
     gis,
     health,
@@ -22,12 +24,16 @@ from app.api.routes import (
     media,
     observations,
     official_auth,
+    open311,
     operations,
     places,
     public,
+    reporter_response,
+    responsible_office,
     road_updates,
     routing,
     routing_actions,
+    ward_scoreboard,
 )
 from app.infrastructure.config import settings
 from app.routing.engine import RoutingError
@@ -94,9 +100,15 @@ def create_app() -> FastAPI:
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
     app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
     app.include_router(operations.router, prefix=settings.api_v1_prefix)
+    app.include_router(duplicates.router, prefix=settings.api_v1_prefix)
+    app.include_router(reporter_response.router, prefix=settings.api_v1_prefix)
+    app.include_router(responsible_office.router, prefix=settings.api_v1_prefix)
+    app.include_router(complaints.router, prefix=settings.api_v1_prefix)
     app.include_router(map_products.router, prefix=settings.api_v1_prefix)
     app.include_router(media.router, prefix=settings.api_v1_prefix)
     app.include_router(public.router, prefix=settings.api_v1_prefix)
+    app.include_router(open311.router, prefix=settings.api_v1_prefix)
+    app.include_router(ward_scoreboard.router, prefix=settings.api_v1_prefix)
     app.include_router(routing_actions.router, prefix=settings.api_v1_prefix)
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
