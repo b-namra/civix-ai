@@ -14,6 +14,28 @@
 Hard negative = the old YOLO drew a box, a person says there is no damage (paving, shutters,
 brick, shadows). They are repeated 3 times in `train.txt` (`--hardneg-repeat`).
 
+## AI-made labels and the audit
+`labelstudio_autosubmit.py` submits Claude's first-pass labels as completed annotations (skips become
+skipped annotations), marked AI-generated five ways (parent prediction, box `origin`/`meta`, task meta, CSV log,
+JSON log with the original boxes). It never touches tasks that already have an annotation or the 1,056 tasks
+Claude did not label, and `--dry` prints the plan first. It also tags a seeded audit sample
+(`audit_set=audit`) and creates the tab "3 - AUDIT (50)".
+
+`prepare` reads that log and gives every label a provenance:
+`human` > `human_edited_ai` (you changed it: your version is used) > `ai_confirmed` (you opened it and pressed
+Update, no change) > `ai_unreviewed`. A person's annotation always beats an AI one. The prepare output
+lists how many labels in train and in the false-alarm test are AI-made, and how many audit photos are still
+unreviewed (`--require-audit` refuses to prepare until all are done).
+
+**Important limit:** the false-alarm test (the 300 Mapillary validation photos) is labelled almost entirely
+by Claude; only the audited part is human-checked. Its numbers measure agreement with Claude's labels, not
+with ground truth. The phone test is the only fully human test.
+
+`finetune_kathmandu.py audit --export E.json` compares Claude's original labels with yours on the audited photos
+you opened and updated (untouched ones are excluded, since a copy would look like perfect agreement) and writes
+photo-level and box-level agreement into `RDD_BASELINE.md` (between `audit:start`/`audit:end` markers, rerunnable).
+Export from Label Studio as **JSON** (not JSON-MIN): the timestamps are needed to see which photos you opened.
+
 ## Area rules (so the test is honest)
 - Same blocks as `mapillary_sample.py` (2 x 2 cells of 0.009 degrees). Checked: the script's
   block function reproduces all 1,500 blocks in `sample.csv`.

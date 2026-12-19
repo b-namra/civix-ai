@@ -2,6 +2,7 @@
 
     python ml/photo/finetune_kathmandu.py strip     phone originals (JPG, PNG, HEIC) -> 1024 px copies without GPS + manifest
     python ml/photo/finetune_kathmandu.py prepare --name ft1 --mapillary-export M.json --phone-export P.json
+    python ml/photo/finetune_kathmandu.py audit    --export E.json     agreement on the audit photos -> RDD_BASELINE.md
     python ml/photo/finetune_kathmandu.py train    --name ft1 --stage 1   head only, backbone frozen (only after you say go)
     python ml/photo/finetune_kathmandu.py train    --name ft1 --stage 2   unfreeze the last backbone stages, lower lr, from stage 1
     python ml/photo/finetune_kathmandu.py evaluate --name ft1
@@ -20,6 +21,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import random
 import shutil
 from collections import Counter, defaultdict
@@ -27,6 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from common import DATA
+from labelstudio_autosubmit import _boxes as canonical_boxes
 
 CLASSES = ["pothole", "crack"]
 LONG_EDGE = 1024
@@ -59,34 +62,95 @@ def percent_to_yolo(x, y, w, h):
     return ((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1)
 
 
-def parse_ls_export(path):
+def load_auto_log(path):
+    """The log written by labelstudio_autosubmit.py: {annotation id (str): {original_boxes, cancelled, ...}}."""
+    if not path or not Path(path).exists():
+        return {}
+    return json.loads(Path(path).read_text(encoding="utf-8")).get("annotations", {})
+
+
+def _utc(text):
+    from datetime import datetime
+
+    return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+
+
+def touched_after_creation(annotation, seconds=2.0):
+    """A person opened it and pressed Update/Submit: Label Studio moved updated_at past created_at."""
+    try:
+        return (_utc(annotation["updated_at"]) - _utc(annotation["created_at"])).total_seconds() > seconds
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def percent_boxes(result):
+    """[(label, x, y, w, h)] in percent, rounded: what 'the same box' means when comparing two versions."""
+    return [tuple(b) for b in canonical_boxes(result)]
+
+
+def boxes_from_result(stem, result):
+    boxes = []
+    for item in result or []:
+        if item.get("type") != "rectanglelabels":
+            continue
+        value = item["value"]
+        label = value["rectanglelabels"][0]
+        if label not in CLASSES:
+            raise ValueError(f"{stem}: unknown label {label!r} (allowed: {CLASSES})")
+        cx, cy, w, h = percent_to_yolo(value["x"], value["y"], value["width"], value["height"])
+        if w >= 0.002 and h >= 0.002:
+            boxes.append((CLASSES.index(label), cx, cy, w, h))
+    return boxes
+
+
+def parse_ls_export(path, auto_log=None):
     """Reviewed Label Studio JSON export -> {stem: item}.
 
-    status 'ok'         a person submitted it (an empty submit means: no damage here)
-           'skipped'    the reviewer skipped/cancelled it (unusable photo): never used
+    status 'ok'         a submitted annotation (an empty one means: no damage here)
+           'skipped'    skipped/cancelled (unusable photo): never used
            'unreviewed' no annotation yet: never used
-    Only people's annotations count; predictions (YOLO, claude-pass-1) are never labels."""
+    Predictions (YOLO, claude-pass-1) are never labels. Annotations that labelstudio_autosubmit.py created
+    from claude-pass-1 are found through its log (auto_log) and get a provenance:
+      'human'              not in the log: a person made it. A person's annotation ALWAYS wins over an AI one.
+      'human_edited_ai'    an AI annotation whose boxes a person changed: the person's version is used
+      'ai_confirmed'       an AI annotation, boxes unchanged, but a person opened it and pressed Update
+      'ai_unreviewed'      an AI annotation nobody has touched since it was created
+    Without a log every annotation counts as human (the old behaviour)."""
+    auto = auto_log if isinstance(auto_log, dict) else load_auto_log(auto_log)
     items = {}
     for task in json.loads(Path(path).read_text(encoding="utf-8")):
         data = task.get("data", {})
         stem = image_stem(data.get("image", ""))
-        done = [a for a in task.get("annotations", []) if not a.get("was_cancelled")]
-        status = "ok" if done else ("skipped" if task.get("annotations") else "unreviewed")
-        boxes = []
-        for result in (done[-1]["result"] if done else []):
-            if result.get("type") != "rectanglelabels":
-                continue
-            value = result["value"]
-            label = value["rectanglelabels"][0]
-            if label not in CLASSES:
-                raise ValueError(f"{stem}: unknown label {label!r} (allowed: {CLASSES})")
-            cx, cy, w, h = percent_to_yolo(value["x"], value["y"], value["width"], value["height"])
-            if w >= 0.002 and h >= 0.002:
-                boxes.append((CLASSES.index(label), cx, cy, w, h))
+        annos = task.get("annotations", [])
+        ai = [a for a in annos if str(a.get("id")) in auto]
+        human = [a for a in annos if str(a.get("id")) not in auto]
+        human_done = [a for a in human if not a.get("was_cancelled")]
+        ai_done = [a for a in ai if not a.get("was_cancelled")]
+        chosen, provenance, reviewed = None, "human", True
+        if human_done:
+            status, chosen = "ok", human_done[-1]
+        elif human:  # a person skipped it: that beats any AI annotation
+            status = "skipped"
+        elif ai:
+            ref = (ai_done or ai)[-1]
+            status, chosen = ("ok", ai_done[-1]) if ai_done else ("skipped", None)
+            original = [tuple(b) for b in auto[str(ref["id"])].get("original_boxes", [])]
+            changed = status == "ok" and percent_boxes(ref.get("result")) != original
+            reviewed = touched_after_creation(ref)
+            provenance = "human_edited_ai" if changed else ("ai_confirmed" if reviewed else "ai_unreviewed")
+            reviewed = reviewed or changed
+        else:
+            status = "unreviewed"
+        boxes = boxes_from_result(stem, chosen["result"]) if chosen else []
         yolo_n = sum(len(p.get("result", [])) for p in task.get("predictions", [])
                      if str(p.get("model_version", "")).startswith("yolo"))
+        first_ai = auto.get(str(ai[0]["id"])) if ai else None
         items[stem] = {"stem": stem, "status": status, "boxes": boxes, "yolo_n": yolo_n,
-                       "claude_skip": data.get("claude_tag") == "skip", "data": data}
+                       "claude_skip": data.get("claude_tag") == "skip", "data": data, "provenance": provenance,
+                       "reviewed": reviewed if annos else False, "audit": data.get("audit_set") == "audit",
+                       "ai": ({"boxes": [tuple(b) for b in first_ai["original_boxes"]], "cancelled": first_ai["cancelled"]}
+                              if first_ai else None),
+                       "final_boxes": percent_boxes(chosen["result"]) if chosen else []}
     return items
 
 
@@ -211,6 +275,133 @@ def cmd_strip(args):
                       "no_gps_no_manual_block_skipped": skipped}, indent=2))
 
 
+# ---------------------------------------------------------------- audit of the AI labels
+AUDIT_START, AUDIT_END = "<!-- audit:start -->", "<!-- audit:end -->"
+AUTO_LOG = DATA / "mapillary" / "labelstudio" / "autosubmit_log.json"
+
+
+def audit_status(items):
+    """How far the person has got through the audit sample (the tasks tagged audit_set=audit)."""
+    rows = [i for i in items.values() if i["audit"]]
+    return {"audit_tasks": len(rows), "reviewed": sum(1 for i in rows if i["reviewed"]),
+            "corrected_by_person": sum(1 for i in rows if i["provenance"] == "human_edited_ai" or
+                                       (i["provenance"] == "human" and i["ai"] is not None)),
+            "not_yet_reviewed": sum(1 for i in rows if not i["reviewed"])}
+
+
+def wilson(k, n, z=1.96):
+    """95% interval for a share k/n (honest about small samples)."""
+    if n == 0:
+        return None
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return [round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)]
+
+
+def _xyxy(b):
+    label, x, y, w, h = b
+    return (label, x / 100, y / 100, (x + w) / 100, (y + h) / 100)
+
+
+def _category(skipped, boxes):
+    return "skip" if skipped else ("damage" if boxes else "no_damage")
+
+
+def audit_agreement(items):
+    """Compare Claude's original label with the person's final label on the REVIEWED audit photos.
+    Photos nobody has opened and updated are excluded (an untouched copy would look like perfect agreement).
+    Photo level: same category (damage / no damage / skip). Box level: only photos neither side skipped; a box
+    is kept if the person's version has a box of the same class with IoU >= 0.5."""
+    rows = [i for i in items.values() if i["audit"] and i["ai"] is not None]
+    reviewed = [i for i in rows if i["reviewed"]]
+    pairs, totals, by_split = [], {c: [0, 0, 0] for c in CLASSES}, defaultdict(lambda: [0, 0])
+    for i in reviewed:
+        ai_cat = _category(i["ai"]["cancelled"], i["ai"]["boxes"])
+        final_cat = _category(i["status"] == "skipped", i["final_boxes"])
+        pairs.append((ai_cat, final_cat))
+        split = i["data"].get("split", "?")
+        by_split[split][0] += ai_cat == final_cat
+        by_split[split][1] += 1
+        if ai_cat != "skip" and final_cat != "skip":
+            got = match_photo([_xyxy(b) for b in i["final_boxes"]], [(*_xyxy(b)[:1], 1.0, *_xyxy(b)[1:]) for b in i["ai"]["boxes"]], 0.0)
+            for c in CLASSES:
+                totals[c] = [a + b for a, b in zip(totals[c], got[c])]
+    agree = sum(a == b for a, b in pairs)
+    both = [(a, b) for a, b in pairs if a != "skip" and b != "skip"]
+    overall = prf(*(sum(totals[c][k] for c in CLASSES) for k in range(3)))
+    return {"audit_tasks": len(rows), "reviewed": len(reviewed), "not_reviewed_excluded": len(rows) - len(reviewed),
+            "corrected_by_person": sum(1 for i in reviewed if i["provenance"] in ("human_edited_ai", "human")),
+            "photo_level": {"n": len(pairs), "same_category": agree,
+                            "agreement": (agree / len(pairs)) if pairs else None, "agreement_95ci": wilson(agree, len(pairs)),
+                            "damage_vs_no_damage_agreement": (sum(a == b for a, b in both) / len(both)) if both else None,
+                            "pairs": dict(Counter(f"{a} -> {b}" for a, b in pairs)),
+                            "by_split": {k: {"same": v[0], "n": v[1]} for k, v in by_split.items()}},
+            "box_level": {"photos": len(both), "claude_boxes": overall["tp"] + overall["fp"], "person_boxes": overall["tp"] + overall["fn"],
+                          "kept": overall["tp"], "removed_by_person": overall["fp"], "added_by_person": overall["fn"],
+                          "share_of_claude_boxes_kept": overall["precision"], "share_of_person_boxes_found_by_claude": overall["recall"],
+                          "f1": overall["f1"], "per_class": {c: prf(*totals[c]) for c in CLASSES}}}
+
+
+def _pct(x):
+    return "n/a" if x is None else f"{100 * x:.0f}%"
+
+
+def audit_markdown(result, when):
+    p, b = result["photo_level"], result["box_level"]
+    lines = [AUDIT_START, "## Audit of Claude's labels (first-pass, claude-pass-1)", "",
+             f"Checked on {when} by a person, on a seeded random sample of the AI-labelled photos. Claude's labels were "
+             "submitted unchanged as annotations marked AI-generated; the person then opened each audit photo and corrected "
+             "or confirmed it. Only photos the person actually opened and pressed Update on count.", "",
+             f"- Audit photos: {result['audit_tasks']}; reviewed: {result['reviewed']}; "
+             f"not reviewed (excluded): {result['not_reviewed_excluded']}; changed by the person: {result['corrected_by_person']}.",
+             f"- **Photo level** (same call: damage / no damage / skip): {p['same_category']} of {p['n']} = {_pct(p['agreement'])}"
+             f" (95% interval {p['agreement_95ci']}). Damage vs no damage only: {_pct(p['damage_vs_no_damage_agreement'])}.",
+             f"- **Box level** ({b['photos']} photos where neither side skipped; a box matches at IoU >= 0.5 with the same class): "
+             f"Claude drew {b['claude_boxes']} boxes, the person's final version has {b['person_boxes']}; "
+             f"{b['kept']} agree, {b['removed_by_person']} removed by the person, {b['added_by_person']} added. "
+             f"Share of Claude's boxes kept: {_pct(b['share_of_claude_boxes_kept'])}; share of the person's boxes Claude found: "
+             f"{_pct(b['share_of_person_boxes_found_by_claude'])}; box F1: {_pct(b['f1'])}.",
+             f"- Photo-level pairs (Claude -> person): {p['pairs']}.", "",
+             "Limits: the sample is small, photos with boxes were deliberately over-sampled, and the 'no damage' and "
+             "'skip' labels were audited only on the part that fell in the sample. The rest of the AI labels are unaudited.",
+             AUDIT_END]
+    return "\n".join(lines) + "\n"
+
+
+def update_markdown_section(path, text):
+    """Replace the audit section in a markdown file (or append it); nothing else in the file changes."""
+    path = Path(path)
+    body = path.read_text(encoding="utf-8") if path.exists() else ""
+    if AUDIT_START in body and AUDIT_END in body:
+        head, rest = body.split(AUDIT_START, 1)
+        tail = rest.split(AUDIT_END, 1)[1].lstrip("\n")
+        body = head + text + ("\n" + tail if tail else "")
+    else:
+        body = body.rstrip("\n") + "\n\n" + text
+    path.write_text(body, encoding="utf-8")
+
+
+def cmd_audit(args):
+    from datetime import date
+
+    items = parse_ls_export(args.export, args.auto_log)
+    status = audit_status(items)
+    print(json.dumps(status, indent=2))
+    if status["audit_tasks"] == 0:
+        raise SystemExit("No task is tagged audit_set=audit in this export: nothing to report.")
+    result = audit_agreement(items)
+    print(json.dumps(result, indent=2))
+    if result["reviewed"] == 0:
+        raise SystemExit("No audit photo has been opened and updated yet. Not writing a report.")
+    if args.dry:
+        return
+    out = Path(args.results) / "audit_agreement.json"
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    update_markdown_section(args.report, audit_markdown(result, date.today().isoformat()))
+    print(f"wrote {out} and the audit section of {args.report}")
+
+
 # ---------------------------------------------------------------- prepare
 def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
     """Decide where every usable photo goes. Pure function: no files are touched.
@@ -224,7 +415,8 @@ def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
         if meta is None:
             continue
         entries.append({"src": MLY / "images" / f"{stem}.jpg", "name": f"m_{stem}", "split": "train" if meta["split"] == "train" else "fa",
-                        "group": meta["block"], "sequence": meta["sequence"], "boxes": item["boxes"], "hard": is_hard_negative(item)})
+                        "group": meta["block"], "sequence": meta["sequence"], "boxes": item["boxes"], "hard": is_hard_negative(item),
+                        "provenance": item["provenance"]})
     by_file = {r["file"]: r for r in phone_rows}
     for stem, item in phone_items.items():
         row = by_file.get(f"{stem}.jpg")
@@ -232,7 +424,7 @@ def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
             continue
         entries.append({"src": PHONE / "images_nogps" / row["file"], "name": f"p_{stem}", "split": row["split"],
                         "group": f"{row['block']}|{row['date']}", "block": row["block"], "sequence": "",
-                        "boxes": item["boxes"], "hard": False})
+                        "boxes": item["boxes"], "hard": False, "provenance": "human"})
     check_no_leak(entries, mly_meta)
     for e in entries:
         e["repeat"] = hardneg_repeat if (e["hard"] and e["split"] == "train") else 1
@@ -270,7 +462,8 @@ def summarise(entries):
         boxes = Counter(CLASSES[b[0]] for e in es for b in e["boxes"])
         out[split] = {"photos": len(es), "photos_with_damage": sum(1 for e in es if e["boxes"]), "boxes": dict(boxes),
                       "negatives": sum(1 for e in es if not e["boxes"]), "hard_negatives": sum(1 for e in es if e["hard"]),
-                      "groups": len({e["group"] for e in es}), "blocks": len({e.get("block", e["group"]) for e in es})}
+                      "groups": len({e["group"] for e in es}), "blocks": len({e.get("block", e["group"]) for e in es}),
+                      "label_provenance": dict(Counter(e.get("provenance", "human") for e in es))}
     return out
 
 
@@ -284,6 +477,13 @@ def warnings_for(summary):
                      f"{MIN_TEST_BLOCKS} blocks and >= {MIN_TEST_BOXES} boxes): scores will be very noisy")
     if summary["fa"]["photos"] == 0:
         notes.append("no reviewed Mapillary validation photos: no false-alarm test")
+    for split, what in (("fa", "the false-alarm test"), ("train", "training")):
+        prov = summary[split].get("label_provenance", {})
+        ai = prov.get("ai_unreviewed", 0) + prov.get("ai_confirmed", 0)
+        if ai:
+            notes.append(f"{ai} of {summary[split]['photos']} {what} labels are AI-generated (claude-pass-1); "
+                         f"only {prov.get('ai_confirmed', 0)} were opened and confirmed by a person, "
+                         f"{prov.get('human_edited_ai', 0)} were corrected by a person")
     return notes
 
 
@@ -319,7 +519,7 @@ def materialise(entries, out):
 def cmd_prepare(args):
     out = WORK / args.name
     require_data_drive(out)
-    mly_items = parse_ls_export(args.mapillary_export)
+    mly_items = parse_ls_export(args.mapillary_export, args.auto_log)
     mly_meta = load_mapillary_meta(MLY / "sample.csv")
     phone_items, phone_rows = {}, []
     if args.phone_export:
@@ -328,8 +528,14 @@ def cmd_prepare(args):
             phone_rows = list(csv.DictReader(f))
     entries = plan(mly_items, mly_meta, phone_items, phone_rows, args.hardneg_repeat)
     summary = summarise(entries)
-    print(json.dumps({"summary": summary, "warnings": warnings_for(summary),
+    audit = audit_status(mly_items)
+    print(json.dumps({"summary": summary, "warnings": warnings_for(summary), "audit_of_ai_labels": audit,
                       "reviewed_mapillary": Counter(i["status"] for i in mly_items.values())}, indent=2))
+    if audit["audit_tasks"] and audit["not_yet_reviewed"]:
+        msg = f"{audit['not_yet_reviewed']} of {audit['audit_tasks']} audit photos have not been opened and updated yet"
+        if args.require_audit:
+            raise SystemExit(f"Not preparing: {msg}. (--require-audit)")
+        print(f"WARNING: {msg}. Where you changed an AI label, your version is used; the rest is still the AI label.")
     if summary["val"]["photos"] == 0:
         raise SystemExit("Not preparing: no phone VAL photos yet. Waiting for the phone photos.")
     if args.dry:
@@ -555,6 +761,14 @@ def main():
     p.add_argument("--phone-manifest", default=str(PHONE / "phone_manifest.csv"))
     p.add_argument("--hardneg-repeat", type=int, default=3)
     p.add_argument("--dry", action="store_true", help="print the counts and checks, write nothing")
+    p.add_argument("--auto-log", default=str(AUTO_LOG), help="log written by labelstudio_autosubmit.py (finds the AI annotations)")
+    p.add_argument("--require-audit", action="store_true", help="refuse to prepare until every audit photo has been reviewed")
+    a = sub.add_parser("audit")
+    a.add_argument("--export", required=True, help="Label Studio JSON export of the review project (after you did the audit)")
+    a.add_argument("--auto-log", default=str(AUTO_LOG))
+    a.add_argument("--report", default=str(Path(__file__).parent / "RDD_BASELINE.md"))
+    a.add_argument("--results", default=str(Path(__file__).parent / "results"))
+    a.add_argument("--dry", action="store_true", help="print the agreement, do not write the report")
     t = sub.add_parser("train")
     t.add_argument("--name", required=True)
     t.add_argument("--stage", type=int, choices=[1, 2], required=True, help="1: head only; 2: unfreeze last backbone stages")
@@ -571,7 +785,7 @@ def main():
     e = sub.add_parser("evaluate")
     e.add_argument("--name", required=True)
     args = parser.parse_args()
-    {"strip": cmd_strip, "prepare": cmd_prepare, "train": cmd_train, "evaluate": cmd_evaluate}[args.cmd](args)
+    {"strip": cmd_strip, "prepare": cmd_prepare, "audit": cmd_audit, "train": cmd_train, "evaluate": cmd_evaluate}[args.cmd](args)
 
 
 if __name__ == "__main__":

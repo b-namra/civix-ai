@@ -255,5 +255,131 @@ class HeicTests(Base):
         self.assertTrue(all(r["block"] and r["split"] for r in rows))
 
 
+T0, T1 = "2026-12-19T10:00:00.000000Z", "2026-12-19T10:00:30.000000Z"
+
+
+def anno(aid, boxes, cancelled=False, touched=False):
+    result = [{"type": "rectanglelabels", "value": {"x": x, "y": y, "width": w, "height": h, "rectanglelabels": [lab]}}
+              for lab, x, y, w, h in boxes]
+    return {"id": aid, "result": result, "was_cancelled": cancelled, "created_at": T0, "updated_at": T1 if touched else T0}
+
+
+def audit_task(stem, annotations, audit=True, split="val"):
+    return {"data": {"image": f"/data/local-files/?d=images/{stem}.jpg", "split": split, "claude_tag": "ok",
+                     **({"audit_set": "audit"} if audit else {})}, "annotations": annotations}
+
+
+def log_entry(boxes, cancelled=False):
+    return {"original_boxes": [list(b) for b in boxes], "cancelled": cancelled}
+
+
+POT = ("pothole", 10.0, 10.0, 20.0, 20.0)
+CRK = ("crack", 50.0, 50.0, 20.0, 10.0)
+
+
+class ProvenanceTests(Base):
+    def test_human_always_wins_and_edits_are_detected(self):
+        log = {"1": log_entry([POT]), "2": log_entry([POT]), "3": log_entry([POT]), "4": log_entry([POT]),
+               "5": log_entry([], cancelled=True), "6": log_entry([POT])}
+        items = ft.parse_ls_export(self.export([
+            audit_task("untouched", [anno(1, [POT])]),
+            audit_task("confirmed", [anno(2, [POT], touched=True)]),
+            audit_task("edited", [anno(3, [CRK], touched=True)]),
+            audit_task("own", [anno(4, [POT]), anno(90, [CRK])]),                  # a person's own annotation next to the AI one
+            audit_task("ai_skip", [anno(5, [], cancelled=True)]),
+            audit_task("human_skip", [anno(6, [POT]), anno(91, [], cancelled=True)]),
+            audit_task("mine_only", [anno(92, [POT])], audit=False),               # never in the log
+        ]), log)
+        got = {k: (v["status"], v["provenance"], v["reviewed"]) for k, v in items.items()}
+        self.assertEqual(got["untouched"], ("ok", "ai_unreviewed", False))
+        self.assertEqual(got["confirmed"], ("ok", "ai_confirmed", True))
+        self.assertEqual(got["edited"], ("ok", "human_edited_ai", True))
+        self.assertEqual(items["edited"]["boxes"][0][0], ft.CLASSES.index("crack"))   # YOUR version is the label
+        self.assertEqual(got["own"], ("ok", "human", True))
+        self.assertEqual(items["own"]["boxes"][0][0], ft.CLASSES.index("crack"))      # not the AI pothole
+        self.assertEqual(got["ai_skip"], ("skipped", "ai_unreviewed", False))         # an AI skip is a skip, never "no damage"
+        self.assertEqual(got["human_skip"], ("skipped", "human", True))               # a person's skip beats the AI label
+        self.assertEqual(got["mine_only"], ("ok", "human", True))
+
+    def test_without_a_log_everything_is_human_as_before(self):
+        items = ft.parse_ls_export(self.export([audit_task("a", [anno(1, [POT])])]))
+        self.assertEqual(items["a"]["provenance"], "human")
+
+    def test_ai_labels_are_flagged_in_the_prepare_warnings(self):
+        summary = {s: {"photos": 10, "boxes": {}, "label_provenance": {}} for s in ("train", "val", "test", "fa")}
+        summary["test"].update(blocks=0)
+        summary["fa"]["label_provenance"] = {"ai_unreviewed": 7, "ai_confirmed": 2, "human_edited_ai": 1}
+        notes = ft.warnings_for(summary)
+        self.assertTrue(any("AI-generated" in n and "9 of 10" in n and "2 were opened and confirmed" in n for n in notes))
+
+
+class AuditReportTests(Base):
+    def items(self):
+        log = {"1": log_entry([POT]), "2": log_entry([CRK]), "3": log_entry([]), "4": log_entry([], cancelled=True),
+               "5": log_entry([POT])}
+        tasks = [
+            audit_task("t1", [anno(1, [POT], touched=True)]),                 # confirmed: damage -> damage, box kept
+            audit_task("t2", [anno(2, [], touched=True)]),                    # you deleted Claude's crack
+            audit_task("t3", [anno(3, [POT], touched=True)]),                 # you added a pothole Claude missed
+            audit_task("t4", [anno(4, [], cancelled=True, touched=True)]),    # skip confirmed
+            audit_task("t5", [anno(5, [POT])]),                               # never opened: must be excluded
+            audit_task("t6", [anno(93, [POT])], audit=False),                 # not an audit photo
+        ]
+        return ft.parse_ls_export(self.export(tasks), log)
+
+    def test_status_and_agreement_numbers(self):
+        items = self.items()
+        status = ft.audit_status(items)
+        self.assertEqual((status["audit_tasks"], status["reviewed"], status["not_yet_reviewed"]), (5, 4, 1))
+        r = ft.audit_agreement(items)
+        self.assertEqual((r["audit_tasks"], r["reviewed"], r["not_reviewed_excluded"]), (5, 4, 1))
+        self.assertEqual((r["photo_level"]["n"], r["photo_level"]["same_category"]), (4, 2))   # t1 and t4 agree
+        self.assertEqual(r["photo_level"]["agreement"], 0.5)
+        self.assertEqual(r["photo_level"]["pairs"], {"damage -> damage": 1, "damage -> no_damage": 1,
+                                                     "no_damage -> damage": 1, "skip -> skip": 1})
+        b = r["box_level"]
+        self.assertEqual((b["photos"], b["kept"], b["removed_by_person"], b["added_by_person"]), (3, 1, 1, 1))  # t4 (skip) is not a box-level photo
+        self.assertEqual((b["share_of_claude_boxes_kept"], b["share_of_person_boxes_found_by_claude"], b["f1"]), (0.5, 0.5, 0.5))
+        self.assertEqual(r["photo_level"]["by_split"], {"val": {"same": 2, "n": 4}})
+        self.assertEqual(ft.wilson(0, 0), None)
+        lo, hi = ft.wilson(2, 4)
+        self.assertTrue(0 < lo < 0.5 < hi < 1)
+
+    def test_class_must_match_for_a_box_to_count_as_kept(self):
+        log = {"1": log_entry([POT])}
+        items = ft.parse_ls_export(self.export([audit_task("x", [anno(1, [("crack",) + POT[1:]], touched=True)])]), log)
+        b = ft.audit_agreement(items)["box_level"]
+        self.assertEqual((b["kept"], b["removed_by_person"], b["added_by_person"]), (0, 1, 1))
+
+    def test_markdown_section_is_replaced_not_duplicated_and_other_text_survives(self):
+        report = self.tmp / "RDD_BASELINE.md"
+        report.write_text("# Baseline\n\nnumbers here\n")
+        text = ft.audit_markdown(ft.audit_agreement(self.items()), "2026-12-20")
+        ft.update_markdown_section(report, text)
+        ft.update_markdown_section(report, text.replace("2026-12-20", "2026-12-21"))
+        body = report.read_text()
+        self.assertEqual(body.count(ft.AUDIT_START), 1)
+        self.assertIn("2026-12-21", body)
+        self.assertNotIn("2026-12-20", body)
+        self.assertTrue(body.startswith("# Baseline\n\nnumbers here"))
+        self.assertIn("2 of 4 = 50%", body)
+        self.assertIn("not reviewed (excluded): 1", body)
+
+    def test_audit_command_refuses_to_report_before_the_audit_is_done_and_writes_after(self):
+        log_path = self.tmp / "log.json"
+        log_path.write_text(json.dumps({"annotations": {"1": log_entry([POT])}}))
+        report, results = self.tmp / "RDD_BASELINE.md", self.tmp / "results"
+        results.mkdir()
+        args = types.SimpleNamespace(auto_log=str(log_path), report=str(report), results=str(results), dry=False,
+                                     export=str(self.export([audit_task("x", [anno(1, [POT])])])))   # nobody touched it
+        with self.assertRaises(SystemExit):
+            ft.cmd_audit(args)
+        self.assertFalse(report.exists())
+        args.export = str(self.export([audit_task("x", [anno(1, [POT], touched=True)])]))
+        ft.cmd_audit(args)
+        self.assertIn(ft.AUDIT_START, report.read_text())
+        self.assertTrue((results / "audit_agreement.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
