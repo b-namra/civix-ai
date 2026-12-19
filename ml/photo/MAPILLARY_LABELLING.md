@@ -52,3 +52,10 @@ label-studio start
 Label rules: `pothole` = a hole in the road surface. `crack` = any crack, long, cross or
 alligator (the model's three crack types are merged on purpose). Do not label road
 markings, manholes or shadows. Photos from before 2019 are lower quality; label what you can see.
+
+## Fast path: build the review project with a script
+`ml/photo/labelstudio_setup.py` creates the project "kathmandu-review", adds the images folder,
+imports `tasks_claude.json` (YOLO + `claude-pass-1` predictions), switches the pre-labels on and
+creates two saved tabs ("1 - validation (300)", "2 - train with Claude labels (143)").
+It reads the key from `LABEL_STUDIO_API_KEY`, never prints or saves it, and refuses to run twice.
+The manual steps above are only needed if the script cannot be used.
