@@ -6355,6 +6355,30 @@
         ]
       }
     },
+    "/api/v1/open311/v2/discovery.json": {
+      "get": {
+        "description": "Where this GeoReport v2 service is and what it supports (Open311 discovery).",
+        "operationId": "discovery_api_v1_open311_v2_discovery_json_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Discovery Api V1 Open311 V2 Discovery Json Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Discovery",
+        "tags": [
+          "open311"
+        ]
+      }
+    },
     "/api/v1/open311/v2/requests.json": {
       "get": {
         "operationId": "requests_api_v1_open311_v2_requests_json_get",
@@ -6470,14 +6494,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Requests Api V1 Open311 V2 Requests Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -6508,9 +6525,26 @@
             "name": "service_request_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Service Request Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
             }
           }
         ],
@@ -6518,14 +6552,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Request By Id Api V1 Open311 V2 Requests  Service Request Id  Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -6550,24 +6577,106 @@
     "/api/v1/open311/v2/services.json": {
       "get": {
         "operationId": "services_api_v1_open311_v2_services_json_get",
+        "parameters": [
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Services Api V1 Open311 V2 Services Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Services",
+        "tags": [
+          "open311"
+        ]
+      }
+    },
+    "/api/v1/open311/v2/services/{service_code}.json": {
+      "get": {
+        "description": "Services take no extra attributes (``metadata`` is false), so the list is empty.",
+        "operationId": "service_definition_api_v1_open311_v2_services__service_code__json_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service_code",
+            "required": true,
+            "schema": {
+              "title": "Service Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service Definition",
         "tags": [
           "open311"
         ]
