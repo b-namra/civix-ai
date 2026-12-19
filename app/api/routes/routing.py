@@ -46,6 +46,7 @@ from app.roadevidence.reporting import (
     get_report_limiter,
     keyed_hash,
 )
+from app.roadevidence.rules import RAIN_HEURISTIC
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
@@ -485,6 +486,7 @@ async def rain_status() -> dict[str, Any]:
     body: dict[str, Any] = {
         "source": RAIN_SOURCE,
         "attribution": RAIN_ATTRIBUTION,
+        "risk_scale": RAIN_HEURISTIC,
         "available": False,
         "last_success_at": None,
         "cells": 0,
