@@ -1,0 +1,77 @@
+{
+ "name": "road_stretch_risk",
+ "version": "0.1.0",
+ "created": "2026-12-19",
+ "file": "road_stretch_risk.csv.gz",
+ "rows": 53703,
+ "key": "road_stretch_id",
+ "columns": {
+  "road_stretch_id": {
+   "type": "string",
+   "format": "<osm way id>-<k>",
+   "description": "A run of one OpenStreetMap highway way of at most about 250 m, cut at a node by ml/passability/osm_stretches.py. A stand-in until the routing branch publishes its own ids; the way id inside it is stable, the suffix is not."
+  },
+  "risk": {
+   "type": "number|null",
+   "range": [
+    0,
+    1
+   ],
+   "description": "Relative index, NOT a probability. Percentile among assessed stretches of a logistic regression score: 1 means more prone to a REPORTED road problem than every other stretch. It ranks places, ignores current rain, and says nothing about a stretch being safe. Null when assessed is false."
+  },
+  "confidence": {
+   "type": "number|null",
+   "range": [
+    0,
+    1
+   ],
+   "description": "Agreement of the logistic regression and gradient boosting percentiles (1 - |difference|) times min(1, events/20). With 13 events behind it the cap is 0.65. Not a probability and not a calibrated interval. Null when assessed is false."
+  },
+  "assessed": {
+   "type": "boolean",
+   "description": "False where there is no basis for a number: stretch outside the valley box, a tunnel, or a missing terrain value. Never read risk from a row with assessed false."
+  }
+ },
+ "assessed_false_reasons": {
+  "none": 53158,
+  "outside_valley_box": 489,
+  "missing_terrain_feature": 36,
+  "tunnel": 20
+ },
+ "meaning_of_labels": "Positives are stretches within 400 m of an area record (60 m of a point record) that has a coordinate. Every record is a problem somebody reported. A stretch with no report is unknown, not dry.",
+ "training": {
+  "records_used": 34,
+  "events": 13,
+  "models": [
+   "logistic regression",
+   "histogram gradient boosting"
+  ],
+  "features": [
+   "dem_mean",
+   "slope_deg_mean",
+   "slope_deg_max",
+   "hand_m_min",
+   "hand_m_mean",
+   "upstream_km2_max",
+   "depression_m_max",
+   "tpi_300m_mean",
+   "dist_dem_stream_m_min",
+   "dist_osm_waterway_m",
+   "highway_rank",
+   "is_bridge"
+  ],
+  "evaluation": "leave-one-event-out, see results/loeo_metrics.json and REPORT.md"
+ },
+ "known_limits": [
+  "Only 34 records have a coordinate, and they cluster in central Kathmandu, so the index mostly describes low, flat, wide-catchment urban ground.",
+  "No negative examples exist; false alarm rate cannot be measured.",
+  "Landslide-prone hill roads (Kanti Lokpath) are not in the training positives because the OSM extract lacks their places.",
+  "The Sentinel-1 flood labels attempt for 28 Sep 2024 produced nothing usable and is not included."
+ ],
+ "credits": [
+  "Copernicus DEM GLO-30 (c) DLR, Airbus, ESA, EU",
+  "OpenStreetMap contributors, ODbL 1.0",
+  "NASA GPM IMERG via NASA POWER",
+  "DHM Nepal via BIPAD (rain gauge, not used in the table)"
+ ]
+}
