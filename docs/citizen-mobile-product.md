@@ -42,7 +42,7 @@ Activity presents the citizen’s report lifecycle in plain language from submis
 
 ## Privacy and authentication
 
-Public APIs exclude names, contact details, user identifiers, raw media and internal audit data. Approximate locations and redacted variants are used for public evidence. Authenticated report submission expects a mobile OIDC bearer token to be validated or exchanged by the deployment identity gateway before reaching Civix’s trusted identity boundary; no shared proxy secret is embedded in the app.
+Public APIs exclude names, contact details, user identifiers, raw media and internal audit data. Approximate locations and redacted variants are used for public evidence. Authenticated report submission uses the same Civix login as everyone else (`/api/v1/auth/register`, `/api/v1/auth/login`) and sends its bearer token; no shared secret is embedded in the app.
 
 ## Low bandwidth and resilience
 

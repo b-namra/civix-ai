@@ -2,8 +2,11 @@
 
 ## Controls delivered
 
-- Authentication is delegated to an OIDC-aware identity proxy. Civix accepts
-  identity headers only with a constant-time shared-secret match.
+- There is one login for the whole API (`/api/v1/auth/*`). Officials, citizens
+  and the mobile app sign in the same way and send `Authorization: Bearer`.
+  Role and municipality come from the database, never from the request. Citizens
+  can sign up and only ever become CITIZEN; official accounts come from an
+  administrator script. There is no identity-proxy secret and role headers are ignored.
 - A centralized role-to-permission matrix is enforced in FastAPI dependencies,
   plus municipality ownership checks in command handlers and queries.
 - Original media uses signed, short-lived private S3 upload URLs. MIME and size
@@ -16,16 +19,15 @@
 
 ```mermaid
 flowchart LR
-  Client --> IdP[OIDC / MFA IdP]
-  IdP --> Proxy[Trusted proxy]
-  Proxy --> RBAC[FastAPI RBAC]
+  Client --> Login[Civix login: bearer session]
+  Login --> RBAC[FastAPI RBAC]
   RBAC --> Tenant[Municipality scope]
   Tenant --> Command[Domain command]
   Command --> Audit[Append audit + event]
 ```
 
-Municipal identities should require MFA at the provider. Production must rotate
-the proxy secret, restrict direct API network access, use TLS, configure exact
+Municipal accounts should get MFA before production. Production must restrict
+direct API network access, use TLS, configure exact
 CORS origins, rate-limit at the ingress/Redis layer, scan uploads, and apply
 bucket lifecycle/retention policy. Cookie-based deployments additionally need
 same-site cookies and CSRF tokens; the current trusted-header API does not use

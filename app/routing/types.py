@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource, RoutingMode
+from app.domain.enums import (
+    EvidenceStatus,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
+    Vehicle,
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,13 @@ class TopologyEdge:
     bridge: bool = False
     flood_risk: dict[str, float] = field(default_factory=dict)
     provenance: dict[str, Any] = field(default_factory=dict)
+    #: OSM ``layer``: roads on different levels (bridges, tunnels) never block each other.
+    layer: int = 0
+    #: ``yes``/``no``/``unknown`` per :class:`Vehicle` value; missing means ``yes``.
+    access: dict[str, str] = field(default_factory=dict)
+    #: ESTIMATED speed per :class:`Vehicle` value; missing falls back to ``speed_kph``.
+    vehicle_speeds_kph: dict[str, float] = field(default_factory=dict)
+    osm_way_ids: tuple[int, ...] = ()
 
 
 @dataclass
@@ -80,9 +93,20 @@ class CalculatedRoute:
     coordinates: list[RoutePoint]
     distance_m: float
     duration_seconds: float
-    risk_score: float
+    #: Modelled flood risk; ``None`` when no hazard data exists (live mode today).
+    risk_score: float | None
     warnings: list[str]
     explanation: list[RouteExplanation]
     calculated_at: datetime
     frame: str
     provenance: dict[str, Any]
+    vehicle: Vehicle = Vehicle.CAR
+    #: Time spent finding the route, for performance reporting.
+    calculation_ms: float = 0.0
+    #: When the trip starts; every road was judged at the time it is reached.
+    depart_at: datetime | None = None
+    #: Per entry of ``edges``: the network edge index and the estimated seconds
+    #: after departure when the traveller enters and leaves it.
+    edge_index: list[int] = field(default_factory=list)
+    edge_start_s: list[float] = field(default_factory=list)
+    edge_end_s: list[float] = field(default_factory=list)

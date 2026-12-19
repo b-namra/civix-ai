@@ -1,0 +1,201 @@
+"""Load ``road_stretch_risk`` from a file or a table. The app holds no model code.
+
+Whatever produces the numbers (a flood model, a study, a spreadsheet) writes
+rows with four columns::
+
+    road_stretch_id, risk, confidence, assessed
+
+``risk`` and ``confidence`` are between 0 and 1; ``assessed`` is when the number
+was produced, as an ISO-8601 time with a time zone. The app only reads them,
+and the rules (``rules.py``) decide how much they may matter.
+
+Load a file into the table::
+
+    python -m app.roadevidence.risk_table road_risk.csv      # or .json
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.roadevidence.models import RoadStretchRisk
+from app.roadevidence.rules import RiskReading
+
+COLUMNS = ("road_stretch_id", "risk", "confidence", "assessed")
+
+
+class RiskTableError(ValueError):
+    """The input had bad rows. ``problems`` lists every one, not just the first."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems[:5]) + (" …" if len(problems) > 5 else ""))
+        self.problems = problems
+
+
+def parse_rows(rows: Iterable[Mapping[str, Any]]) -> list[RiskReading]:
+    """Validate rows. Raises :class:`RiskTableError` naming every bad row."""
+    readings: list[RiskReading] = []
+    problems: list[str] = []
+    for number, row in enumerate(rows, start=1):
+        missing = [column for column in COLUMNS if row.get(column) in (None, "")]
+        if missing:
+            problems.append(f"row {number}: missing {', '.join(missing)}")
+            continue
+        try:
+            stretch = str(row["road_stretch_id"]).strip()
+            risk, confidence = float(row["risk"]), float(row["confidence"])
+            assessed = datetime.fromisoformat(str(row["assessed"]).strip().replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            problems.append(f"row {number}: risk, confidence or assessed is not readable")
+            continue
+        if not stretch or len(stretch) > 128:
+            problems.append(f"row {number}: road_stretch_id must be 1-128 characters")
+        elif not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in (risk, confidence)):
+            problems.append(f"row {number}: risk and confidence must be between 0 and 1")
+        elif assessed.tzinfo is None:
+            problems.append(f"row {number}: assessed needs a time zone (e.g. ...Z or +05:45)")
+        else:
+            readings.append(RiskReading(stretch, risk, confidence, assessed))
+    if problems:
+        raise RiskTableError(problems)
+    return readings
+
+
+def read_file(path: str | Path) -> list[RiskReading]:
+    """Read a ``.csv`` (with a header row) or ``.json`` (a list of objects) file."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        with path.open(newline="", encoding="utf-8-sig") as handle:
+            return parse_rows(csv.DictReader(handle))
+    if suffix == ".json":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+            raise RiskTableError(["the JSON file must be a list of objects"])
+        return parse_rows(data)
+    raise RiskTableError([f"unsupported file type {suffix!r}; use .csv or .json"])
+
+
+class RiskSource(Protocol):
+    """Where the rules get the risk of a stretch. Returns the newest reading, or None."""
+
+    async def latest(self, stretch_id: str) -> RiskReading | None: ...
+
+
+class NoRiskSource:
+    async def latest(self, stretch_id: str) -> RiskReading | None:
+        return None
+
+
+class FileRiskSource:
+    """Reads a file, and reads it again whenever the file changes."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._mtime: float | None = None
+        self._by_stretch: dict[str, RiskReading] = {}
+
+    def _refresh(self) -> None:
+        mtime = self.path.stat().st_mtime
+        if mtime != self._mtime:
+            newest: dict[str, RiskReading] = {}
+            for reading in read_file(self.path):
+                known = newest.get(reading.road_stretch_id)
+                if known is None or reading.assessed > known.assessed:
+                    newest[reading.road_stretch_id] = reading
+            self._by_stretch, self._mtime = newest, mtime
+
+    async def latest(self, stretch_id: str) -> RiskReading | None:
+        self._refresh()
+        return self._by_stretch.get(stretch_id)
+
+
+class SqlRiskSource:
+    """Reads the newest row per stretch from ``road_stretch_risk``."""
+
+    def __init__(self, session_factory: Callable[[], Any]) -> None:
+        self.session_factory = session_factory
+
+    async def latest(self, stretch_id: str) -> RiskReading | None:
+        async with self.session_factory() as db:
+            row = (
+                (
+                    await db.execute(
+                        select(RoadStretchRisk)
+                        .where(RoadStretchRisk.road_stretch_id == stretch_id)
+                        .order_by(RoadStretchRisk.assessed.desc())
+                        .limit(1)
+                    )
+                )
+                .scalars()
+                .first()
+            )
+        return (
+            None
+            if row is None
+            else RiskReading(row.road_stretch_id, row.risk, row.confidence, row.assessed)
+        )
+
+
+async def store_readings(
+    db: AsyncSession, readings: list[RiskReading], source: str | None = None
+) -> int:
+    """Insert readings into ``road_stretch_risk``. A reading already stored is left alone."""
+    stored = 0
+    for reading in readings:
+        result = await db.execute(
+            insert(RoadStretchRisk)
+            .values(
+                road_stretch_id=reading.road_stretch_id,
+                assessed=reading.assessed,
+                risk=reading.risk,
+                confidence=reading.confidence,
+                source=source,
+            )
+            .on_conflict_do_nothing()
+        )
+        stored += result.rowcount or 0
+    await db.commit()
+    return stored
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import asyncio
+
+    from app.infrastructure.database import dispose_engine, get_session_factory
+
+    parser = argparse.ArgumentParser(description="Load road_stretch_risk from a CSV or JSON file.")
+    parser.add_argument("file")
+    args = parser.parse_args(argv)
+    try:
+        readings = read_file(args.file)
+    except RiskTableError as error:
+        for problem in error.problems:
+            print(problem)
+        return 1
+
+    async def run() -> int:
+        try:
+            async with get_session_factory()() as db:
+                return await store_readings(db, readings, source=Path(args.file).name)
+        finally:
+            await dispose_engine()
+
+    stored = asyncio.run(run())
+    print(f"{len(readings)} rows read, {stored} new rows stored")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

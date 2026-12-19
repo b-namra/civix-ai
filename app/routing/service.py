@@ -1,25 +1,155 @@
-"""Application orchestration for planning, comparison and impact-aware rerouting."""
+"""Application orchestration for planning, comparison and impact-aware rerouting.
+
+The road network is loaded from PostGIS once and reused. Every
+``routing_network_refresh_seconds`` the service checks whether a newer import
+exists and reloads only if it does. The 8-point demo network is used only when
+``routing_demo_mode`` is explicitly on; with demo mode off and no imported map,
+requests fail with ``ROAD_NETWORK_NOT_IMPORTED`` rather than falling back.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
 import uuid
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
+from typing import TYPE_CHECKING, Any
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource, RoutingMode
+from app.domain.enums import (
+    EvidenceStatus,
+    RoadCondition,
+    RoadEvidenceSource,
+    RoutingMode,
+    Vehicle,
+)
 from app.infrastructure.config import settings
+from app.routing.conditions import RoadConditions, effects_from_evidence
 from app.routing.demo import build_demo_topology
-from app.routing.engine import InMemoryRoutingEngine, RoutingEngine
+from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, RoutingError
+from app.routing.live import LiveTrips
+from app.routing.network import NetworkInfo, RoadNetwork
+from app.routing.road_updates import RoadUpdateStore
+from app.routing.trip_store import InMemoryTripStore, RedisTripStore, TripStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
+
+if TYPE_CHECKING:
+    from app.roadevidence.store import RoadEvidenceBoard
+
+logger = logging.getLogger(__name__)
+
+MAX_STORED_ROUTES = 1_000
+NetworkLoader = Callable[[], Awaitable[RoadNetwork | None]]
+VersionCheck = Callable[[], Awaitable[str | None]]
+
+
+class LiveNetworkProvider:
+    """Loads the imported network once, then reloads only when a newer import exists."""
+
+    def __init__(self, load: NetworkLoader, latest_version: VersionCheck) -> None:
+        self._load = load
+        self._latest_version = latest_version
+        self._lock = asyncio.Lock()
+        self.network: RoadNetwork | None = None
+        self._checked_at = 0.0
+
+    async def get(self) -> RoadNetwork:
+        fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
+        if self.network is not None and fresh:
+            return self.network
+        async with self._lock:
+            fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
+            if self.network is not None and fresh:
+                return self.network
+            try:
+                version = await self._latest_version()
+                if version is None:
+                    self.network = None
+                elif self.network is None or self.network.info.import_version != version:
+                    self.network = await self._load()
+            except Exception as exc:
+                if self.network is not None:
+                    logger.warning("Road network refresh failed; keeping loaded map: %s", exc)
+                    self._checked_at = time.monotonic()
+                    return self.network
+                raise RoutingError(
+                    "ROAD_NETWORK_UNAVAILABLE",
+                    "The road network couldn't be loaded from the database.",
+                ) from exc
+            self._checked_at = time.monotonic()
+        if self.network is None:
+            raise RoutingError(
+                "ROAD_NETWORK_NOT_IMPORTED",
+                "No road map has been imported yet. Run "
+                "scripts/build_kathmandu_routing_data.py --osm-file <file>.",
+            )
+        return self.network
 
 
 class RoutingService:
-    """Stateful demo adapter whose engine boundary remains production-replaceable."""
+    """Plans routes over the live road network (or the demo fixture when enabled)."""
 
-    def __init__(self, engine: RoutingEngine) -> None:
-        self.engine = engine
-        self.routes: dict[str, CalculatedRoute] = {}
+    def __init__(
+        self,
+        engine: NetworkRoutingEngine | None = None,
+        *,
+        provider: LiveNetworkProvider | None = None,
+        updates: RoadUpdateStore | None = None,
+        evidence_board: RoadEvidenceBoard | None = None,
+        trip_store: TripStore | None = None,
+    ) -> None:
+        if engine is None and provider is None:
+            raise ValueError("RoutingService needs an engine or a network provider")
+        self._engine = engine
+        self._provider = provider
+        self.updates = updates
+        #: Citizen reports, photo results and the risk table, judged by the rules in
+        #: ``app/roadevidence/rules.py``. Official updates are read from ``updates``.
+        # Imported here: the evidence store itself imports routing's condition types.
+        from app.roadevidence.store import RoadEvidenceBoard
+
+        self.evidence_board = evidence_board or RoadEvidenceBoard(
+            officials=updates.effects if updates is not None else None
+        )
+        self.evidence_board.subscribe(self._on_updates_changed)
+        self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
         self.evidence: dict[str, EvidenceRecord] = {}
+        self._board: RoadConditions | None = None
+        self._board_key: tuple[object, ...] | None = None
+        self._board_count = 0
+        self._updates_loaded = False
+        self.live = LiveTrips(self._live_context, self._replan, trip_store)
+        self._tasks: set[asyncio.Task[None]] = set()
+        if updates is not None:
+            updates.subscribe(self._on_updates_changed)
+
+    async def _on_updates_changed(self) -> None:
+        # Re-check open trips in the background so the official's save returns at once.
+        task = asyncio.create_task(self.live.check_all())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    @property
+    def is_demo(self) -> bool:
+        return self._engine is not None and self._engine.network.info.source == "SIMULATED_DEMO"
+
+    async def network(self) -> RoadNetwork:
+        if self._engine is not None:
+            return self._engine.network
+        assert self._provider is not None
+        return await self._provider.get()
+
+    async def engine(self) -> NetworkRoutingEngine:
+        if self._engine is not None:
+            return self._engine
+        return NetworkRoutingEngine(await self.network())
+
+    def _remember(self, route: CalculatedRoute) -> None:
+        self.routes[route.id] = route
+        while len(self.routes) > MAX_STORED_ROUTES:
+            self.routes.popitem(last=False)
 
     def active_evidence(self) -> list[EvidenceRecord]:
         now = datetime.now(tz=UTC)
@@ -33,20 +163,92 @@ class RoutingService:
             record for record in self.evidence.values() if record.status != EvidenceStatus.EXPIRED
         ]
 
-    async def plan(
-        self, origin: RoutePoint, destination: RoutePoint, mode: RoutingMode, frame: str = "NOW"
-    ) -> CalculatedRoute:
-        route = await self.engine.calculate_route(
-            origin, destination, mode=mode, frame=frame, evidence=self.active_evidence()
+    async def conditions(self) -> RoadConditions:
+        """Official updates plus verified evidence, compiled for the current map.
+
+        Planning, rerouting and the live trip checker all use this one object.
+        """
+        network = await self.network()
+        if self.updates is not None:
+            try:
+                await self.updates.ensure_fresh()
+                self._updates_loaded = True
+            except Exception as exc:
+                if not self._updates_loaded:
+                    raise RoutingError(
+                        "ROAD_UPDATES_UNAVAILABLE",
+                        "Official road updates couldn't be loaded, so routes can't be trusted.",
+                    ) from exc
+                logger.warning("Road update refresh failed; using the last copy: %s", exc)
+        evidence = self.active_evidence()
+        await self.evidence_board.ensure_fresh()
+        key = (
+            id(network),
+            self.updates.version if self.updates is not None else 0,
+            self.evidence_board.version,
+            tuple(sorted((r.id, r.status.value, r.expires_at) for r in evidence)),
         )
-        self.routes[route.id] = route
+        if self._board is None or key != self._board_key:
+            effects = self.updates.effects() if self.updates is not None else []
+            effects += effects_from_evidence(evidence)
+            effects += self.evidence_board.effects()
+            self._board_count += 1
+            self._board = RoadConditions(network, effects, version=str(self._board_count))
+            self._board_key = key
+        return self._board
+
+    async def _live_context(self) -> tuple[RoadNetwork, RoadConditions]:
+        board = await self.conditions()
+        return board.network, board
+
+    async def plan(
+        self,
+        origin: RoutePoint,
+        destination: RoutePoint,
+        mode: RoutingMode,
+        frame: str = "NOW",
+        vehicle: Vehicle = Vehicle.CAR,
+        depart_at: datetime | None = None,
+    ) -> CalculatedRoute:
+        board = await self.conditions()
+        route = board.network.route(
+            origin,
+            destination,
+            vehicle=vehicle,
+            mode=mode,
+            frame=frame,
+            evidence=self.active_evidence(),
+            conditions=board,
+            depart_at=depart_at,
+        )
+        self._remember(route)
+        return route
+
+    async def _replan(
+        self, here: RoutePoint, current: CalculatedRoute, now: datetime
+    ) -> CalculatedRoute:
+        """New route from where the traveller is now, under the same rules as planning."""
+        route = await self.plan(
+            here, current.destination, current.mode, current.frame, current.vehicle, now
+        )
+        route.explanation.append(
+            RouteExplanation(
+                type="DYNAMIC_REROUTE",
+                message="Planned again from your current position after a road update.",
+                source="Civix routing",
+            )
+        )
         return route
 
     async def compare(
-        self, origin: RoutePoint, destination: RoutePoint, frame: str = "NOW"
+        self,
+        origin: RoutePoint,
+        destination: RoutePoint,
+        frame: str = "NOW",
+        vehicle: Vehicle = Vehicle.CAR,
     ) -> tuple[CalculatedRoute, CalculatedRoute, dict[str, float | int]]:
-        fastest = await self.plan(origin, destination, RoutingMode.FASTEST, frame)
-        safest = await self.plan(origin, destination, RoutingMode.SAFEST, frame)
+        fastest = await self.plan(origin, destination, RoutingMode.FASTEST, frame, vehicle)
+        safest = await self.plan(origin, destination, RoutingMode.SAFEST, frame, vehicle)
         fastest_segments = {edge.physical_segment_id for edge in fastest.edges}
         safest_segments = {edge.physical_segment_id for edge in safest.edges}
         avoided = fastest_segments - safest_segments
@@ -67,13 +269,14 @@ class RoutingService:
                         risk_level="HIGH" if edge.flood_risk.get(frame, 0) < 0.75 else "CRITICAL",
                     )
                 )
-        risk_reduction = max(0.0, fastest.risk_score - safest.risk_score)
+        fastest_risk = fastest.risk_score or 0.0
+        risk_reduction = max(0.0, fastest_risk - (safest.risk_score or 0.0))
         metrics: dict[str, float | int] = {
             "additional_distance_m": safest.distance_m - fastest.distance_m,
             "additional_duration_seconds": safest.duration_seconds - fastest.duration_seconds,
             "risk_reduction": risk_reduction,
-            "risk_reduction_percent": (risk_reduction / fastest.risk_score * 100)
-            if fastest.risk_score
+            "risk_reduction_percent": (risk_reduction / fastest_risk * 100)
+            if fastest_risk
             else 0.0,
             "hazardous_segments_avoided": len(high_risk_avoided),
             "closures_avoided": 0,
@@ -135,33 +338,98 @@ class RoutingService:
         return record
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
-        current = self.routes[route_id]
-        active_segments = {
-            record.physical_segment_id
-            for record in self.active_evidence()
-            if record.status == EvidenceStatus.VERIFIED
-        }
-        route_segments = {edge.physical_segment_id for edge in current.edges}
-        affected = bool(active_segments & route_segments)
-        if not affected:
-            return current, False, "Current route is unaffected by the latest evidence."
-        replacement = await self.plan(
-            current.origin, current.destination, RoutingMode.SAFEST, current.frame
-        )
-        replacement.explanation.append(
-            RouteExplanation(
-                type="DYNAMIC_REROUTE",
-                message=(
-                    "Route updated because verified road-condition evidence affects the "
-                    "active path."
-                ),
-                source="Civix routing impact service",
+        """One-off check of a stored route; the live trip checker makes the decision."""
+        trip = await self.live.open(self.routes[route_id])
+        trip.kept.clear()  # an explicit check always reports the current state
+        trip.proposal = None
+        await self.live.check(trip, force=True)
+        proposal = trip.proposal
+        if proposal is not None and proposal.route is not None:
+            return proposal.route, True, proposal.message
+        if trip.state == "NO_ROUTE" and proposal is not None:
+            details = (
+                {"retry_after": proposal.retry_after.isoformat()} if proposal.retry_after else {}
             )
-        )
-        return replacement, True, "Route updated — flooding or a road closure was reported ahead."
+            raise RoutingError("NO_SAFE_ROUTE", proposal.message, details)
+        return trip.route, False, "Current route is unaffected by the latest road updates."
+
+    async def run_live_checks(self) -> None:
+        """Background loop: reload updates and re-check open trips regularly."""
+        while True:
+            await asyncio.sleep(settings.live_trip_check_seconds)
+            try:
+                if self.updates is not None:
+                    await self.updates.ensure_fresh()
+                await self.live.check_all()
+            except Exception:
+                logger.exception("Periodic live trip check failed")
 
 
-@lru_cache
-def get_routing_service() -> RoutingService:
+def default_trip_store() -> TripStore:
+    """Redis for the real app. ``TRIP_STORE=memory`` is for tests and local tools only."""
+    idle = settings.live_trip_idle_minutes * 60
+    if settings.trip_store == "memory":
+        return InMemoryTripStore(idle)
+    return RedisTripStore.from_url(settings.redis_url, idle)
+
+
+def build_demo_service() -> RoutingService:
     nodes, edges = build_demo_topology()
-    return RoutingService(InMemoryRoutingEngine(nodes, edges))
+    info = NetworkInfo(
+        source="SIMULATED_DEMO",
+        attribution="Demo topology at real place coordinates; not an OSM extract.",
+    )
+    return RoutingService(
+        InMemoryRoutingEngine(nodes, edges, info), trip_store=default_trip_store()
+    )
+
+
+def build_live_service() -> RoutingService:
+    from app.infrastructure.database import get_session_factory
+    from app.routing.loader import latest_import_version, load_network
+
+    async def latest() -> str | None:
+        async with get_session_factory()() as session:
+            found = await latest_import_version(session)
+        return None if found is None else found[0]
+
+    async def load() -> RoadNetwork | None:
+        async with get_session_factory()() as session:
+            return await load_network(session)
+
+    from app.roadevidence.risk_table import FileRiskSource, SqlRiskSource
+    from app.roadevidence.store import RoadEvidenceBoard, SqlRepository
+
+    def session() -> Any:
+        return get_session_factory()()
+
+    updates = RoadUpdateStore.for_database()
+    risk = (
+        FileRiskSource(settings.road_risk_table_file)
+        if settings.road_risk_table_file
+        else SqlRiskSource(session)
+    )
+    board = RoadEvidenceBoard(SqlRepository(session), risk=risk, officials=updates.effects)
+    return RoutingService(
+        provider=LiveNetworkProvider(load, latest),
+        updates=updates,
+        evidence_board=board,
+        trip_store=default_trip_store(),
+    )
+
+
+_service: RoutingService | None = None
+
+
+def get_routing_service() -> RoutingService:
+    """Process-wide routing service; demo only when ``routing_demo_mode`` is on."""
+    global _service
+    if _service is None:
+        _service = build_demo_service() if settings.routing_demo_mode else build_live_service()
+    return _service
+
+
+def reset_routing_service() -> None:
+    """Forget the cached service (tests, or after changing demo mode)."""
+    global _service
+    _service = None

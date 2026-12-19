@@ -12,6 +12,7 @@ from sqlalchemy import text
 pytestmark = pytest.mark.usefixtures("db_engine")
 
 EXPECTED_TABLES = {
+    "places",
     "observations",
     "incidents",
     "incident_events",
@@ -21,6 +22,14 @@ EXPECTED_TABLES = {
     "hazard_observations",
     "routing_nodes",
     "routing_edges",
+    "routing_imports",
+    "official_credentials",
+    "official_sessions",
+    "road_updates",
+    "road_update_events",
+    "road_evidence_items",
+    "road_assessments",
+    "road_stretch_risk",
     "waterways",
     "road_condition_evidence",
     "road_risk_states",
@@ -70,4 +79,4 @@ async def test_alembic_version_is_recorded(db_engine: object) -> None:  # type: 
         result = await conn.execute(text("SELECT version_num FROM alembic_version"))
         version = result.scalar_one_or_none()
     assert version is not None
-    assert version == "0004_canonical_civix_core"
+    assert version == "0008_road_evidence"

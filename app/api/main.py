@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
 from typing import cast
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import (
     complaints,
@@ -20,16 +24,46 @@ from app.api.routes import (
     media,
     my_reports,
     observations,
+    official_auth,
     open311,
     operations,
+    places,
     public,
+    replay,
     reporter_response,
     responsible_office,
+    road_updates,
     routing,
     routing_actions,
     ward_scoreboard,
 )
 from app.infrastructure.config import settings
+from app.routing.engine import RoutingError
+from app.routing.service import get_routing_service
+from app.routing.trip_store import TripStoreError
+
+logger = logging.getLogger(__name__)
+
+
+async def _warm_road_network() -> None:
+    """Load the road network in the background so the first route request is fast."""
+    try:
+        await get_routing_service().network()
+    except RoutingError as exc:
+        logger.warning("Road network not loaded at startup: %s", exc)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(_warm_road_network())
+    # Re-check open trips regularly (closures that start or end on their own).
+    checks = asyncio.create_task(get_routing_service().run_live_checks())
+    get_routing_service().live.start()  # hear about trip changes made by other API processes
+    yield
+    task.cancel()
+    checks.cancel()
+    get_routing_service().live.stop()
+
 
 DESCRIPTION = (
     "Civix AI — urban civic intelligence platform. "
@@ -45,7 +79,21 @@ def create_app() -> FastAPI:
         description=DESCRIPTION,
         version="0.1.0",
         openapi_url=f"{settings.api_v1_prefix}/openapi.json",
+        lifespan=lifespan,
     )
+
+    @app.exception_handler(TripStoreError)
+    async def trip_store_down(_: Request, __: TripStoreError) -> JSONResponse:
+        # Open trips live in Redis. If it is down we say so; we never fall back to memory.
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": {
+                    "code": "TRIP_STORE_UNAVAILABLE",
+                    "message": "Live trips are temporarily unavailable.",
+                }
+            },
+        )
 
     app.add_middleware(
         CORSMiddleware,
@@ -85,6 +133,10 @@ def create_app() -> FastAPI:
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
+    app.include_router(replay.router, prefix=settings.api_v1_prefix)
+    app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
+    app.include_router(road_updates.router, prefix=settings.api_v1_prefix)
+    app.include_router(places.router, prefix=settings.api_v1_prefix)
 
     return app
 
