@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import replay_scenarios
 from app.roadevidence.replay import MAX_EVENTS, ReplayError, parse_events, replay
 from app.roadevidence.risk_table import RiskTableError, parse_rows
 from app.routing.network import RoutingError
@@ -76,3 +77,72 @@ async def replay_events(payload: ReplayRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"Bad trip: {exc}") from exc
+
+
+# ---------------------------------------------------------------------- scenarios
+
+
+class ScenarioRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sample_minutes: int | None = Field(default=None, ge=1, le=180)
+    #: Replay without the scenario's trip.
+    without_trip: bool = False
+
+
+@router.get("/replay/scenarios")
+async def list_scenarios() -> list[dict[str, Any]]:
+    """Ready-made scenarios (see ``docs/demo-replay.md``)."""
+    return replay_scenarios.available()
+
+
+@router.post("/replay/scenarios/{name}")
+async def play_scenario(name: str, payload: ScenarioRequest | None = None) -> dict[str, Any]:
+    """Play a scenario on this server's map. Simulated: nothing is stored or changed."""
+    payload = payload or ScenarioRequest()
+    try:
+        scenario = replay_scenarios.load(name)
+    except replay_scenarios.ScenarioError as exc:
+        raise HTTPException(status_code=404, detail="Unknown scenario") from exc
+    service = get_routing_service()
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise HTTPException(
+            status_code=503, detail="A scenario replay needs an imported road network."
+        ) from exc
+    try:
+        resolved = replay_scenarios.resolve(scenario, network)
+    except replay_scenarios.ScenarioError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not resolved.events:
+        raise HTTPException(
+            status_code=422,
+            detail="None of the scenario's places is on this map. See map_note.",
+        )
+    trip = None if payload.without_trip else scenario.get("trip")
+    try:
+        result = await replay(
+            parse_events(resolved.events),
+            network=network,
+            sample_minutes=payload.sample_minutes or scenario.get("sample_minutes"),
+            trip=trip,
+            risk=service.evidence_board.risk,
+            params=service.evidence_board.params,
+        )
+    except ReplayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result["scenario"] = {
+        "name": scenario["name"],
+        "title": scenario["title"],
+        "description": scenario["description"],
+        "map_note": scenario.get("map_note"),
+        "sources": scenario.get("sources", []),
+        "synthetic_notice": scenario.get("synthetic_reports", {}).get("notice"),
+        "placed": resolved.placed,
+        "off_map": resolved.off_map,
+        "unplaced": scenario.get("unplaced", []),
+        "rain": resolved.rain,
+        "trip": trip,
+    }
+    return result

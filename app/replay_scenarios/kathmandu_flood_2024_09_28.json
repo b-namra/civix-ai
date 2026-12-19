@@ -1,0 +1,124 @@
+{
+  "name": "kathmandu_flood_2024_09_28",
+  "title": "Kathmandu Valley floods, 27-28 September 2024",
+  "description": "Roads around the valley change status and a cross-valley trip reroutes as the 27-28 September 2024 floods unfold. Official closures come from published reports that name their official source. Citizen reports are SYNTHETIC: invented for the demo, placed where news reports described waterlogging. Rain comes from the Open-Meteo historical archive when it has been fetched (scripts/fetch_replay_rain.py).",
+  "starts_at": "2024-09-27T18:00:00+05:45",
+  "ends_at": "2024-09-28T20:00:00+05:45",
+  "sample_minutes": 60,
+  "snap_max_m": 150,
+  "map_note": "Several official closures are at the valley's edge (Nagdhunga, Bhimdhunga, Dharmasthali, Pharping, Kanti Highway). The default routing bounds (85.26-85.40 E, 27.65-27.75 N) leave them out; they are listed as outside the map unless the map was imported with a wider --bbox. Place points are approximate and are snapped to the nearest mapped road within snap_max_m; check the snapped road names before a demo.",
+  "sources": [
+    {
+      "id": "khabarhub-402008",
+      "title": "Heavy rains disrupt traffic across Kathmandu Valley, landslides block key routes across Nepal",
+      "publisher": "Khabarhub",
+      "published": "2024-09-28T09:14:00+05:45",
+      "url": "https://english.khabarhub.com/2024/28/402008/"
+    },
+    {
+      "id": "khabarhub-402162",
+      "title": "Landslides, floods obstruct transport across 23 roadways",
+      "publisher": "Khabarhub",
+      "published": "2024-09-28T18:38:00+05:45",
+      "url": "https://english.khabarhub.com/2024/28/402162/"
+    },
+    {
+      "id": "republica-havoc",
+      "title": "Heavy rainfall and flood wreak havoc across Kathmandu Valley",
+      "publisher": "Republica",
+      "published": "2024-09-28",
+      "url": "https://myrepublica.nagariknetwork.com/news/heavy-rainfall-and-flood-wreak-havoc-across-kathmandu-valley"
+    }
+  ],
+  "rain": {
+    "provider": "Open-Meteo historical weather API (archive)",
+    "points": [{"label": "Kathmandu", "lat": 27.70, "lon": 85.32}],
+    "from": "2024-09-26",
+    "to": "2024-09-29",
+    "attribution": "Weather data by Open-Meteo.com (CC BY 4.0), generated using Copernicus Climate Change Service information."
+  },
+  "closures": [
+    {
+      "id": "nagdhunga",
+      "at": "2024-09-28T09:14:00+05:45",
+      "place": "Nagdhunga-Naubise road at the Nagdhunga checkpoint",
+      "point": {"lat": 27.7058, "lon": 85.2150},
+      "official_source": "Police",
+      "source": "khabarhub-402008",
+      "says": "Police said vehicles could not run on the Nagadhunga-Naubise, Pharping, Bhimdhunga, Dharmasthali, Tinpiple and Kanti Highway roads (paraphrased; read the source).",
+      "time_note": "The time is when the report was published; the closure began earlier."
+    },
+    {
+      "id": "bhimdhunga",
+      "at": "2024-09-28T09:14:00+05:45",
+      "place": "Bhimdhunga road",
+      "point": {"lat": 27.7335, "lon": 85.2290},
+      "official_source": "Police",
+      "source": "khabarhub-402008",
+      "says": "Police said vehicles could not run on the Nagadhunga-Naubise, Pharping, Bhimdhunga, Dharmasthali, Tinpiple and Kanti Highway roads (paraphrased; read the source).",
+      "time_note": "The time is when the report was published; the closure began earlier."
+    },
+    {
+      "id": "dharmasthali",
+      "at": "2024-09-28T09:14:00+05:45",
+      "place": "Dharmasthali road",
+      "point": {"lat": 27.7570, "lon": 85.2830},
+      "official_source": "Police",
+      "source": "khabarhub-402008",
+      "says": "Police said vehicles could not run on the Nagadhunga-Naubise, Pharping, Bhimdhunga, Dharmasthali, Tinpiple and Kanti Highway roads (paraphrased; read the source).",
+      "time_note": "The time is when the report was published; the closure began earlier."
+    },
+    {
+      "id": "pharping",
+      "at": "2024-09-28T09:14:00+05:45",
+      "place": "Pharping road",
+      "point": {"lat": 27.6140, "lon": 85.2640},
+      "official_source": "Police",
+      "source": "khabarhub-402008",
+      "says": "Police said vehicles could not run on the Nagadhunga-Naubise, Pharping, Bhimdhunga, Dharmasthali, Tinpiple and Kanti Highway roads (paraphrased; read the source).",
+      "time_note": "The time is when the report was published; the closure began earlier."
+    },
+    {
+      "id": "kanti-highway",
+      "at": "2024-09-28T09:14:00+05:45",
+      "place": "Kanti Highway south of the valley",
+      "point": {"lat": 27.6000, "lon": 85.3230},
+      "official_source": "Police",
+      "source": "khabarhub-402008",
+      "says": "Police said vehicles could not run on the Nagadhunga-Naubise, Pharping, Bhimdhunga, Dharmasthali, Tinpiple and Kanti Highway roads (paraphrased; read the source).",
+      "time_note": "The time is when the report was published; the closure began earlier."
+    }
+  ],
+  "unplaced": [
+    {
+      "place": "Tinpiple road",
+      "source": "khabarhub-402008",
+      "reason": "Named by police in the same sentence, but which road it is could not be placed with confidence, so it is left out."
+    },
+    {
+      "place": "All checkpoints into the valley; Tribhuvan Highway",
+      "source": "khabarhub-402162",
+      "reason": "The Department of Roads said all checkpoints were shut and the Tribhuvan Highway was completely blocked, without saying where along it; the Nagdhunga closure above stands for the western exit."
+    }
+  ],
+  "synthetic_reports": {
+    "notice": "SYNTHETIC. These citizen reports were invented for the demo. Their places follow news reports of waterlogging (republica-havoc, khabarhub-402008), which named no official source; no real person sent them.",
+    "reports": [
+      {"at": "2024-09-28T06:10:00+05:45", "place": "Balkhu, Ring Road bridge over the Bagmati", "point": {"lat": 27.6845, "lon": 85.2985}, "condition": "IMPASSABLE", "reporter": "synthetic-citizen-1"},
+      {"at": "2024-09-28T06:25:00+05:45", "place": "Balkhu, Ring Road bridge over the Bagmati", "point": {"lat": 27.6845, "lon": 85.2985}, "condition": "IMPASSABLE", "reporter": "synthetic-citizen-2"},
+      {"at": "2024-09-28T06:40:00+05:45", "place": "Teku, Bishnumati corridor", "point": {"lat": 27.6955, "lon": 85.3040}, "condition": "DANGEROUS", "reporter": "synthetic-citizen-3"},
+      {"at": "2024-09-28T07:05:00+05:45", "place": "Teku, Bishnumati corridor", "point": {"lat": 27.6955, "lon": 85.3040}, "condition": "DANGEROUS", "reporter": "synthetic-citizen-4"},
+      {"at": "2024-09-28T07:30:00+05:45", "place": "Tinkune", "point": {"lat": 27.6858, "lon": 85.3470}, "condition": "SHALLOW", "reporter": "synthetic-citizen-5"},
+      {"at": "2024-09-28T08:00:00+05:45", "place": "Balkhu, Ring Road bridge over the Bagmati", "point": {"lat": 27.6845, "lon": 85.2985}, "condition": "IMPASSABLE", "reporter": "synthetic-citizen-6"},
+      {"at": "2024-09-28T13:30:00+05:45", "place": "Balkhu, Ring Road bridge over the Bagmati", "point": {"lat": 27.6845, "lon": 85.2985}, "condition": "PASSABLE", "reporter": "synthetic-citizen-7"},
+      {"at": "2024-09-28T13:45:00+05:45", "place": "Balkhu, Ring Road bridge over the Bagmati", "point": {"lat": 27.6845, "lon": 85.2985}, "condition": "PASSABLE", "reporter": "synthetic-citizen-8"}
+    ]
+  },
+  "trip": {
+    "label": "Kalanki to Koteshwor by car",
+    "origin": {"lat": 27.6935, "lon": 85.2812},
+    "destination": {"lat": 27.6786, "lon": 85.3496},
+    "vehicle": "CAR",
+    "mode": "FASTEST"
+  }
+}

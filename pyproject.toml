@@ -38,6 +38,9 @@ routing-data = [
 where = ["."]
 include = ["app*", "tests*"]
 
+[tool.setuptools.package-data]
+"app.replay_scenarios" = ["*.json"]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
