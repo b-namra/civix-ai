@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import * as Location from "expo-location";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -7,13 +7,13 @@ import { loadPublicSituation } from "./src/api/client";
 import { demoSituation } from "./src/data/demo";
 import { translate, type Locale } from "./src/i18n";
 import { citizenReducer, initialCitizenState } from "./src/state";
-import {
-  ActivityScreen,
-  AlertsScreen,
-  MapScreen,
-  ProfileScreen,
-  ReportScreen,
-} from "./src/screens";
+import { AlertsScreen, MapScreen, ProfileScreen } from "./src/screens";
+import { AccountPanel } from "./src/screens/AccountPanel";
+import { MyReportsScreen } from "./src/screens/MyReportsScreen";
+import { ReportScreen } from "./src/screens/ReportScreen";
+import { auth, type Account } from "./src/auth";
+import { defaultTransport } from "./src/report/transport";
+import { useReports } from "./src/useReports";
 import { palette } from "./src/components/ui";
 import type { AppTab, Coordinate, PublicSituation } from "./src/types";
 
@@ -31,6 +31,16 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>("en");
   const [lowBandwidth, setLowBandwidth] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [account, setAccount] = useState<Account | null>(null);
+  const transport = useMemo(() => defaultTransport(), []);
+  const reports = useReports(transport, account !== null);
+
+  // Pick up a session left from last time (it is checked with the server first).
+  useEffect(() => {
+    void auth.restore().then(setAccount);
+  }, []);
+
+  const goToAccount = () => dispatch({ type: "TAB", tab: "profile" });
 
   useEffect(() => {
     let active = true;
@@ -94,7 +104,7 @@ export default function App() {
               <View style={styles.loading}>
                 <Text style={styles.loadingMark}>◎</Text>
                 <Text style={styles.loadingText}>
-                  Loading public civic conditions…
+                  {translate(locale, "loadingPublic")}
                 </Text>
               </View>
             )}
@@ -125,14 +135,28 @@ export default function App() {
             {!loading && state.tab === "report" && (
               <ReportScreen
                 locale={locale}
-                offline={state.offline}
-                onSubmitted={(activity) =>
-                  dispatch({ type: "REPORT_SUBMITTED", activity })
-                }
+                signedIn={account !== null}
+                demo={transport.demo}
+                submit={reports.submit}
+                onOpenAccount={goToAccount}
+                onViewMine={() => dispatch({ type: "TAB", tab: "activity" })}
               />
             )}
             {!loading && state.tab === "activity" && (
-              <ActivityScreen activities={state.activities} locale={locale} />
+              <MyReportsScreen
+                locale={locale}
+                signedIn={account !== null}
+                demo={transport.demo}
+                queued={reports.queued}
+                mine={reports.mine}
+                error={reports.mineError}
+                loading={reports.loading}
+                onRefresh={reports.refresh}
+                onRetry={reports.retryNow}
+                onDiscard={reports.discard}
+                onAnswer={reports.answer}
+                onOpenAccount={goToAccount}
+              />
             )}
             {!loading && state.tab === "profile" && (
               <ProfileScreen
@@ -143,6 +167,23 @@ export default function App() {
                 lowBandwidth={lowBandwidth}
                 onLowBandwidth={setLowBandwidth}
                 locationDenied={state.locationPermission === "denied"}
+                accountPanel={
+                  <AccountPanel
+                    locale={locale}
+                    account={account}
+                    defaultMunicipality={process.env.EXPO_PUBLIC_CIVIX_MUNICIPALITY ?? ""}
+                    onLogin={async (username, password) =>
+                      setAccount(await auth.login(username, password))
+                    }
+                    onRegister={async (input) =>
+                      setAccount(await auth.register(input))
+                    }
+                    onLogout={async () => {
+                      await auth.logout();
+                      setAccount(null);
+                    }}
+                  />
+                }
               />
             )}
           </View>

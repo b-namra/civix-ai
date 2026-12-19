@@ -1,14 +1,11 @@
-import { useMemo, useState } from "react";
-import * as ImagePicker from "expo-image-picker";
+import { useMemo, useState, type ReactNode } from "react";
 import * as Location from "expo-location";
 import {
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import {
@@ -18,7 +15,6 @@ import {
   verificationCopy,
 } from "./domain";
 import { translate, type Locale, type TranslationKey } from "./i18n";
-import { submitCitizenReport } from "./api/client";
 import { CivixMap } from "./components/CivixMap";
 import {
   palette,
@@ -36,7 +32,6 @@ import type {
   MapMode,
   PublicAlert,
   PublicSituation,
-  ReportActivity,
   SavedArea,
 } from "./types";
 
@@ -650,321 +645,6 @@ export function AlertsScreen({
   );
 }
 
-export function ReportScreen({
-  locale,
-  onSubmitted,
-  offline,
-}: {
-  locale: Locale;
-  onSubmitted: (activity: ReportActivity) => void;
-  offline: boolean;
-}) {
-  const t = (key: TranslationKey) => translate(locale, key);
-  const [mediaUri, setMediaUri] = useState<string>();
-  const [mediaMimeType, setMediaMimeType] = useState("image/jpeg");
-  const [description, setDescription] = useState("");
-  const [step, setStep] = useState<
-    "capture" | "analysis" | "checking" | "done"
-  >("capture");
-  const [category, setCategory] = useState("ROAD_OBSTRUCTION");
-  const [linked, setLinked] = useState(false);
-  const chooseMedia = async (camera: boolean) => {
-    const result = camera
-      ? await ImagePicker.launchCameraAsync({
-          mediaTypes: ["images", "videos"],
-          quality: 0.65,
-          videoMaxDuration: 15,
-        })
-      : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ["images", "videos"],
-          quality: 0.65,
-          videoMaxDuration: 15,
-        });
-    if (!result.canceled && result.assets[0]) {
-      setMediaUri(result.assets[0].uri);
-      setMediaMimeType(
-        result.assets[0].mimeType ??
-          (result.assets[0].type === "video" ? "video/mp4" : "image/jpeg"),
-      );
-    }
-  };
-  const submit = async () => {
-    setStep("checking");
-    const clientId = `citizen-${Date.now()}`;
-    try {
-      const result = await submitCitizenReport({
-        description,
-        category,
-        latitude: 27.6924,
-        longitude: 85.3006,
-        clientId,
-        media: mediaUri
-          ? { uri: mediaUri, mimeType: mediaMimeType }
-          : undefined,
-      });
-      setLinked(Boolean(result.linkedIncidentId));
-      setStep("done");
-      onSubmitted({
-        id: result.observationId,
-        title: description || category.replaceAll("_", " "),
-        locationName: "Current / selected map location",
-        submittedAt: new Date().toISOString(),
-        status: offline ? "SUBMITTED" : "UNDER_REVIEW",
-        linkedIncidentId: result.linkedIncidentId,
-        strengthenedCount: result.corroborations,
-      });
-    } catch {
-      setStep("done");
-      setLinked(false);
-      onSubmitted({
-        id: clientId,
-        title: description || category.replaceAll("_", " "),
-        locationName: "Current / selected map location",
-        submittedAt: new Date().toISOString(),
-        status: "SUBMITTED",
-      });
-    }
-  };
-  if (step === "done")
-    return (
-      <ScrollView
-        style={styles.page}
-        contentContainerStyle={styles.pageContent}
-      >
-        <View style={styles.successMark}>
-          <Text>✓</Text>
-        </View>
-        <SectionTitle
-          title={
-            linked
-              ? "Your observation strengthened an existing incident"
-              : offline
-                ? t("retrying")
-                : "A new incident is awaiting verification"
-          }
-        />
-        <Text style={styles.pageIntro}>
-          {linked
-            ? "It was linked to an incident supported by 5 other observations. Duplicate evidence improves confidence and freshness."
-            : "You can follow each review and response step in Activity."}
-        </Text>
-        <PrimaryButton label="View report activity" onPress={() => undefined} />
-      </ScrollView>
-    );
-  if (step === "checking")
-    return (
-      <View style={styles.centerPage}>
-        <Text style={styles.checkingMark}>◎</Text>
-        <Text style={styles.checkingTitle}>
-          Checking whether this is already known…
-        </Text>
-        <Text style={styles.pageIntro}>
-          Your media is compressed and queued safely. This may continue on a
-          slower connection.
-        </Text>
-      </View>
-    );
-  if (step === "analysis")
-    return (
-      <ScrollView
-        style={styles.page}
-        contentContainerStyle={styles.pageContent}
-      >
-        <SectionTitle
-          eyebrow="Simple confirmation"
-          title="Civix reviewed your report"
-        />
-        <View style={styles.analysisCard}>
-          <Text style={styles.miniLabel}>Civix thinks this is</Text>
-          <Text style={styles.analysisTitle}>
-            {category.replaceAll("_", " ")}
-          </Text>
-          <View style={styles.factGrid}>
-            <Fact label="Confidence" value="High" />
-            <Fact label="Estimated severity" value="High" />
-            <Fact label="Location" value="Teku" />
-          </View>
-          <Text style={styles.analysisNote}>
-            This is an AI suggestion, not municipal verification. Your
-            correction is retained separately.
-          </Text>
-        </View>
-        <Text style={styles.whyTitle}>Is this correct?</Text>
-        <View style={styles.categoryGrid}>
-          {["ROAD_OBSTRUCTION", "WATERLOGGING", "FLOOD", "ROAD_DAMAGE"].map(
-            (item) => (
-              <Pressable
-                key={item}
-                onPress={() => setCategory(item)}
-                style={[
-                  styles.categoryButton,
-                  item === category && styles.categoryActive,
-                ]}
-              >
-                <Text
-                  style={
-                    item === category
-                      ? styles.categoryActiveText
-                      : styles.categoryText
-                  }
-                >
-                  {item.replaceAll("_", " ")}
-                </Text>
-              </Pressable>
-            ),
-          )}
-        </View>
-        <View style={styles.twoButtons}>
-          <PrimaryButton
-            label={t("correct")}
-            onPress={() => setStep("capture")}
-            secondary
-          />
-          <PrimaryButton label={t("confirm")} onPress={submit} />
-        </View>
-      </ScrollView>
-    );
-  return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
-      <SectionTitle eyebrow="Minimal typing" title={t("reportIssue")} />
-      <Text style={styles.pageIntro}>
-        Capture what you can see. Civix attaches time and location, then checks
-        whether the issue is already known.
-      </Text>
-      <View style={styles.captureBox}>
-        {mediaUri ? (
-          <Image
-            source={{ uri: mediaUri }}
-            style={styles.captureImage}
-            resizeMode="cover"
-          />
-        ) : (
-          <>
-            <Text style={styles.captureMark}>▧</Text>
-            <Text style={styles.captureTitle}>Photo or short video</Text>
-            <Text style={styles.cardMeta}>
-              Images are compressed. Videos are limited to 15 seconds.
-            </Text>
-          </>
-        )}
-      </View>
-      <View style={styles.twoButtons}>
-        <PrimaryButton
-          label={t("takePhoto")}
-          onPress={() => chooseMedia(true)}
-        />
-        <PrimaryButton
-          label={t("chooseMedia")}
-          onPress={() => chooseMedia(false)}
-          secondary
-        />
-      </View>
-      <Text style={styles.inputLabel}>Optional short description</Text>
-      <TextInput
-        value={description}
-        onChangeText={setDescription}
-        placeholder="What can you see?"
-        placeholderTextColor="#839197"
-        multiline
-        maxLength={320}
-        style={styles.descriptionInput}
-      />
-      <View style={styles.locationCard}>
-        <Text style={styles.locationMark}>⌖</Text>
-        <View style={styles.flex}>
-          <Text style={styles.cardTitle}>Location and timestamp ready</Text>
-          <Text style={styles.cardMeta}>
-            You can correct the map point before final submission.
-          </Text>
-        </View>
-      </View>
-      <PrimaryButton
-        label={t("continue")}
-        onPress={() => setStep("analysis")}
-        disabled={!mediaUri && description.trim().length < 4}
-      />
-    </ScrollView>
-  );
-}
-
-export function ActivityScreen({
-  activities,
-  locale,
-}: {
-  activities: ReportActivity[];
-  locale: Locale;
-}) {
-  const t = (key: TranslationKey) => translate(locale, key);
-  return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
-      <SectionTitle eyebrow={t("reportStatus")} title={t("myReports")} />
-      <Text style={styles.pageIntro}>
-        Your contribution remains useful when it strengthens something already
-        known.
-      </Text>
-      {activities.map((activity) => (
-        <View key={activity.id} style={styles.activityCard}>
-          <View style={styles.activityLine}>
-            <View
-              style={[
-                styles.activityDot,
-                {
-                  backgroundColor:
-                    activity.status === "RESOLVED"
-                      ? palette.green
-                      : palette.teal,
-                },
-              ]}
-            />
-            <View style={styles.flex}>
-              <Text style={styles.cardTitle}>{activity.title}</Text>
-              <Text style={styles.cardMeta}>
-                {activity.locationName} · {formatAgo(activity.submittedAt)}
-              </Text>
-            </View>
-            <Text style={styles.activityStatus}>
-              {activity.status.replaceAll("_", " ")}
-            </Text>
-          </View>
-          {activity.strengthenedCount && (
-            <Text style={styles.strengthened}>
-              Your observation strengthened an incident supported by{" "}
-              {activity.strengthenedCount} observations.
-            </Text>
-          )}
-          <View style={styles.lifecycle}>
-            {[
-              "SUBMITTED",
-              "AI ANALYZED",
-              "UNDER REVIEW",
-              activity.status === "RESOLVED" ? "RESOLVED" : "VERIFIED",
-            ].map((item, index) => (
-              <View key={item} style={styles.lifeStep}>
-                <View style={[styles.lifeDot, index < 3 && styles.lifeDone]} />
-                <Text>{item}</Text>
-              </View>
-            ))}
-          </View>
-          {activity.status === "RESOLVED" && (
-            <View style={styles.verifyRequest}>
-              <Text style={styles.cardTitle}>
-                Municipality marked this resolved. Can you confirm?
-              </Text>
-              <View style={styles.threeButtons}>
-                {[t("fixed"), t("stillExists"), t("notChecked")].map((item) => (
-                  <Pressable key={item}>
-                    <Text>{item}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
-        </View>
-      ))}
-    </ScrollView>
-  );
-}
-
 export function ProfileScreen({
   locale,
   onLocale,
@@ -973,7 +653,9 @@ export function ProfileScreen({
   lowBandwidth,
   onLowBandwidth,
   locationDenied,
+  accountPanel,
 }: {
+  accountPanel?: ReactNode;
   locale: Locale;
   onLocale: (locale: Locale) => void;
   savedAreas: SavedArea[];
@@ -986,6 +668,7 @@ export function ProfileScreen({
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
       <SectionTitle eyebrow="Preferences" title={t("profile")} />
+      {accountPanel}
       <View style={styles.profileCard}>
         <Text style={styles.settingTitle}>Language</Text>
         <View style={styles.segment}>

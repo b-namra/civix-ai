@@ -3,6 +3,7 @@ import { File } from "expo-file-system";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { getAuthToken } from "../auth";
+import { API_URL, DATA_MODE } from "./config";
 import { demoMyReports } from "../data/demo";
 import {
   HttpError,
@@ -10,7 +11,8 @@ import {
   type QueuedReport,
   type SendOutcome,
 } from "./queue";
-import type { MyIncident, MyReport } from "./status";
+import { reportFromApi, type MineRow } from "./mapping";
+import type { MyReport } from "./status";
 
 export type Answer = "CONFIRMED" | "NOT_FIXED";
 
@@ -22,9 +24,7 @@ export interface ReportTransport {
   answer(incidentId: string, answer: Answer): Promise<void>;
 }
 
-export const API_URL =
-  process.env.EXPO_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
-export const DATA_MODE = process.env.EXPO_PUBLIC_CIVIX_DATA_MODE ?? "demo";
+export { API_URL, DATA_MODE };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getAuthToken();
@@ -50,63 +50,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-interface MineRow {
-  observation_id: string;
-  client_id: string | null;
-  category: string | null;
-  description: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  observed_at: string | null;
-  received_at: string | null;
-  incident: {
-    id: string;
-    status: string;
-    resolved_at: string | null;
-    confirmed_by_reporter: boolean;
-    can_respond: boolean;
-    respond_until: string | null;
-    resolution: {
-      resolution_type: string | null;
-      note: string | null;
-      after_photo_recorded: boolean;
-      after_photo_url: string | null;
-    } | null;
-  } | null;
-}
-
-export function reportFromApi(row: MineRow): MyReport {
-  const incident = row.incident;
-  const mapped: MyIncident | null = incident && {
-    id: incident.id,
-    status: incident.status,
-    resolvedAt: incident.resolved_at,
-    confirmedByReporter: incident.confirmed_by_reporter,
-    canRespond: incident.can_respond,
-    respondUntil: incident.respond_until,
-    resolution: incident.resolution && {
-      resolutionType: incident.resolution.resolution_type,
-      note: incident.resolution.note,
-      afterPhotoRecorded: incident.resolution.after_photo_recorded,
-      afterPhotoUrl: incident.resolution.after_photo_url,
-    },
-  };
-  return {
-    observationId: row.observation_id,
-    clientId: row.client_id,
-    category: row.category,
-    description: row.description,
-    latitude: row.latitude,
-    longitude: row.longitude,
-    observedAt: row.observed_at,
-    receivedAt: row.received_at,
-    incident: mapped,
-  };
-}
-
 export const apiTransport: ReportTransport = {
   demo: false,
   async send(report, uploaded) {
+    // Without a session the server would refuse the report anyway. Keep it on the phone.
+    if (!(await getAuthToken())) return { kind: "sign_in" };
     try {
       let mediaAssetId = report.mediaAssetId;
       if (report.photo && !mediaAssetId) {

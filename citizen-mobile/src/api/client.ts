@@ -1,9 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { File } from "expo-file-system";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { demoSituation } from "../data/demo";
-import { demoReportLink, severityFromScore } from "../domain";
+import { severityFromScore } from "../domain";
 import type {
   CitizenIncident,
   HeatZone,
@@ -171,83 +168,4 @@ export async function loadPublicSituation(
       return { ...(JSON.parse(cached) as PublicSituation), cached: true };
     throw error;
   }
-}
-
-export async function submitCitizenReport(
-  input: {
-    description: string;
-    category: string;
-    latitude: number;
-    longitude: number;
-    clientId: string;
-    media?: { uri: string; mimeType: string };
-  },
-  bearerToken?: string,
-): Promise<{
-  observationId: string;
-  duplicate: boolean;
-  linkedIncidentId?: string;
-  corroborations?: number;
-}> {
-  if (DATA_MODE === "demo")
-    return {
-      observationId: input.clientId,
-      duplicate: false,
-      ...demoReportLink(input.category),
-    };
-  const mediaAssetIds = input.media
-    ? [await uploadCitizenMedia(input.media, bearerToken)]
-    : [];
-  const result = await fetchJson<{
-    observation_id: string;
-    duplicate: boolean;
-  }>("/observations", {
-    method: "POST",
-    headers: bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {},
-    body: JSON.stringify({
-      source_id: input.clientId,
-      category_suggested: input.category,
-      latitude: input.latitude,
-      longitude: input.longitude,
-      observed_at: new Date().toISOString(),
-      description: input.description,
-      media_asset_ids: mediaAssetIds,
-      raw_metadata: { client: "citizen-civix", low_bandwidth: true },
-    }),
-  });
-  return { observationId: result.observation_id, duplicate: result.duplicate };
-}
-
-async function uploadCitizenMedia(
-  media: { uri: string; mimeType: string },
-  bearerToken?: string,
-): Promise<string> {
-  const file = new File(media.uri);
-  const bytes = await file.bytes();
-  const digest = bytesToHex(sha256(bytes));
-  const initialized = await fetchJson<{
-    media_asset_id: string;
-    upload_url: string;
-    required_content_type: string;
-  }>("/media/uploads", {
-    method: "POST",
-    headers: bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {},
-    body: JSON.stringify({
-      mime_type: media.mimeType,
-      size_bytes: bytes.byteLength,
-      integrity_sha256: digest,
-    }),
-  });
-  const body = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-  const response = await fetch(initialized.upload_url, {
-    method: "PUT",
-    headers: { "Content-Type": initialized.required_content_type },
-    body,
-  });
-  if (!response.ok)
-    throw new Error(`Private media upload returned ${response.status}`);
-  return initialized.media_asset_id;
 }

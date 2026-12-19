@@ -117,6 +117,17 @@ export class ReportQueue {
     await this.save();
   }
 
+  /** The citizen signed in: everything that was waiting for that may be sent now. */
+  async releaseSignInWaiting(): Promise<void> {
+    for (const item of this.items) {
+      if (item.state === "needs_sign_in") {
+        item.state = "waiting";
+        item.nextAttemptAt = 0;
+      }
+    }
+    await this.save();
+  }
+
   async discard(clientId: string): Promise<void> {
     this.items = this.items.filter((entry) => entry.clientId !== clientId);
     await this.save();

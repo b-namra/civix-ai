@@ -9,6 +9,7 @@ export interface MyReport {
   observedAt: string | null;
   receivedAt: string | null;
   incident: MyIncident | null;
+  roadStatus?: RoadStatus | null;
 }
 
 export interface MyIncident {
@@ -24,6 +25,17 @@ export interface MyIncident {
     afterPhotoRecorded: boolean;
     afterPhotoUrl: string | null;
   } | null;
+}
+
+/**
+ * What the road-evidence rules concluded about the road a report is on. The API may attach
+ * this to a report; when it does not, the app shows nothing rather than guessing.
+ */
+export interface RoadStatus {
+  status: "CLOSED" | "LIKELY_BLOCKED" | "CAUTION" | "OPEN" | "UNKNOWN";
+  confidence: number;
+  /** Reason codes, e.g. "CITIZEN_BLOCKED", "ANONYMOUS_IGNORED". */
+  reasons: string[];
 }
 
 export type Stage =
@@ -91,4 +103,22 @@ export function daysLeft(report: MyReport, now: number = Date.now()): number | n
   const until = report.incident?.respondUntil;
   if (!until) return null;
   return Math.max(0, Math.ceil((Date.parse(until) - now) / 86_400_000));
+}
+
+/** Key of the plain-words line for a road status (see i18n). */
+export function roadStatusKey(
+  status: RoadStatus["status"],
+): "roadClosed" | "roadLikelyBlocked" | "roadCaution" | "roadOpen" | "roadUnknown" {
+  return {
+    CLOSED: "roadClosed",
+    LIKELY_BLOCKED: "roadLikelyBlocked",
+    CAUTION: "roadCaution",
+    OPEN: "roadOpen",
+    UNKNOWN: "roadUnknown",
+  }[status] as ReturnType<typeof roadStatusKey>;
+}
+
+/** Was this report left out of the count because nobody was signed in? */
+export function wasNotCounted(status: RoadStatus | null | undefined): boolean {
+  return Boolean(status?.reasons.includes("ANONYMOUS_IGNORED"));
 }
