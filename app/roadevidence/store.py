@@ -31,6 +31,7 @@ from app.roadevidence.rules import (
     Source,
     Status,
     assess,
+    rain_scale,
 )
 from app.routing.conditions import ConditionSource, StretchEffect
 
@@ -63,6 +64,8 @@ class StoredItem:
     device_key: str | None = None
     #: When the reporter's account was created, to tell new accounts from old ones.
     reporter_since: datetime | None = None
+    #: The citizen observation this report came from, if any.
+    observation_id: str | None = None
 
     def as_report(self) -> Report:
         if self.kind == PHOTO_MODEL:
@@ -91,6 +94,7 @@ class StoredItem:
 class EvidenceRepository(Protocol):
     async def add_item(self, item: StoredItem) -> None: ...
     async def items_since(self, stretch_id: str, since: datetime) -> list[StoredItem]: ...
+    async def items_by_reporter(self, reporter: str, limit: int) -> list[StoredItem]: ...
     async def stretches_since(self, since: datetime) -> list[str]: ...
     async def add_assessment(self, assessment: Assessment) -> None: ...
     async def latest_assessment(self, stretch_id: str) -> Assessment | None: ...
@@ -107,6 +111,10 @@ class InMemoryRepository:
 
     async def items_since(self, stretch_id: str, since: datetime) -> list[StoredItem]:
         return [i for i in self.items if i.stretch_id == stretch_id and i.observed_at >= since]
+
+    async def items_by_reporter(self, reporter: str, limit: int) -> list[StoredItem]:
+        mine = [i for i in self.items if i.reporter == reporter]
+        return sorted(mine, key=lambda i: i.observed_at, reverse=True)[:limit]
 
     async def stretches_since(self, since: datetime) -> list[str]:
         return sorted({i.stretch_id for i in self.items if i.observed_at >= since})
@@ -165,24 +173,30 @@ class SqlRepository:
                     source_hash=item.source_key,
                     device_hash=item.device_key,
                     reporter_since=item.reporter_since,
+                    observation_id=uuid.UUID(item.observation_id) if item.observation_id else None,
                 )
             )
             await db.commit()
 
     async def items_since(self, stretch_id: str, since: datetime) -> list[StoredItem]:
-        async with self.session_factory() as db:
-            rows = (
-                (
-                    await db.execute(
-                        select(RoadEvidenceItem).where(
-                            RoadEvidenceItem.road_stretch_id == stretch_id,
-                            RoadEvidenceItem.observed_at >= since,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+        return await self._select(
+            select(RoadEvidenceItem).where(
+                RoadEvidenceItem.road_stretch_id == stretch_id,
+                RoadEvidenceItem.observed_at >= since,
             )
+        )
+
+    async def items_by_reporter(self, reporter: str, limit: int) -> list[StoredItem]:
+        return await self._select(
+            select(RoadEvidenceItem)
+            .where(RoadEvidenceItem.reporter_user_id == uuid.UUID(reporter))
+            .order_by(RoadEvidenceItem.observed_at.desc())
+            .limit(limit)
+        )
+
+    async def _select(self, query: Any) -> list[StoredItem]:
+        async with self.session_factory() as db:
+            rows = (await db.execute(query)).scalars().all()
         return [
             StoredItem(
                 id=str(r.id),
@@ -198,6 +212,7 @@ class SqlRepository:
                 source_key=r.source_hash,
                 device_key=r.device_hash,
                 reporter_since=r.reporter_since,
+                observation_id=str(r.observation_id) if r.observation_id else None,
             )
             for r in rows
         ]
@@ -302,6 +317,7 @@ class RoadEvidenceBoard:
         source_key: str | None = None,
         device_key: str | None = None,
         reporter_since: datetime | None = None,
+        observation_id: str | None = None,
     ) -> StoredItem:
         """Store a citizen report. ``reporter`` is the signed-in user id, or None if anonymous.
 
@@ -321,6 +337,7 @@ class RoadEvidenceBoard:
             source_key=source_key,
             device_key=device_key,
             reporter_since=reporter_since if reporter else None,
+            observation_id=observation_id,
         )
         await self.repository.add_item(item)
         await self.assess(stretch_id)
@@ -401,6 +418,13 @@ class RoadEvidenceBoard:
         stretches = set(await self.repository.stretches_since(now - self.params.max_age))
         # Where it has rained, the risk table may matter even with no reports.
         stretches.update(await self.rain.wet_stretches(now, self.params))
+        candidates = getattr(self.risk, "candidates", None)
+        if candidates is not None:
+            for stretch_id in await candidates(self.params):
+                if stretch_id not in stretches and rain_scale(
+                    await self.rain.totals(stretch_id, now, self.params), self.params
+                ):
+                    stretches.add(stretch_id)
         for stretch_id in sorted(stretches):
             result = await self.assess(stretch_id)
             effect = effect_for(result, now, self.params)

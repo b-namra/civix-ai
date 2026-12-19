@@ -34,6 +34,9 @@ from app.application.routing_schemas import (
     RouteSegmentResponse,
 )
 from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
+from app.rain.ingest import ATTRIBUTION as RAIN_ATTRIBUTION
+from app.rain.ingest import SOURCE as RAIN_SOURCE
+from app.roadevidence.linking import RoadLink, current_status, link_point
 from app.roadevidence.reporting import (
     RateLimited,
     RateLimiter,
@@ -415,14 +418,28 @@ async def submit_road_evidence(
             },
         ) from exc
     service = get_routing_service()
-    try:
-        network = await service.network()
-    except RoutingError as exc:
-        raise _http_error(exc) from exc
-    if not network.segment_exists(payload.road_segment_id):
-        raise HTTPException(status_code=422, detail="Unknown road segment")
-    item = await service.evidence_board.submit_citizen(
-        payload.road_segment_id,
+    board = service.evidence_board
+    link: RoadLink | None = None
+    if payload.road_segment_id is not None:
+        try:
+            network = await service.network()
+        except RoutingError as exc:
+            raise _http_error(exc) from exc
+        if not network.segment_exists(payload.road_segment_id):
+            raise HTTPException(status_code=422, detail="Unknown road segment")
+        stretch = payload.road_segment_id
+    else:
+        assert payload.latitude is not None and payload.longitude is not None
+        link = await link_point(service, payload.latitude, payload.longitude, board.params)
+        if link.road_stretch_id is None:
+            # A road report needs a road; a civic report (/observations) is kept unlinked.
+            raise HTTPException(
+                status_code=422,
+                detail={"code": link.reason.value, "message": link.message()},
+            )
+        stretch = link.road_stretch_id
+    item = await board.submit_citizen(
+        stretch,
         payload.condition,
         reporter=str(principal.user_id) if principal else None,
         notes=payload.notes,
@@ -448,7 +465,34 @@ async def submit_road_evidence(
         },
         media_reference=item.media_reference,
         notes=item.notes,
+        road_stretch_id=item.stretch_id,
+        road_status=await current_status(service, item.stretch_id),
+        road_link=None
+        if link is None
+        else {
+            "reason": link.reason.value,
+            "distance_m": round(link.distance_m or 0.0, 1),
+            "max_m": link.max_m,
+        },
     )
+
+
+@router.get("/routing/rain")
+async def rain_status() -> dict[str, Any]:
+    """Is live rain data in use? When it is not, the risk table has no effect on routes."""
+    service = get_routing_service()
+    status = getattr(service.evidence_board.rain, "status", None)
+    body: dict[str, Any] = {
+        "source": RAIN_SOURCE,
+        "attribution": RAIN_ATTRIBUTION,
+        "available": False,
+        "last_success_at": None,
+        "cells": 0,
+        "wet_cells": 0,
+    }
+    if status is not None:
+        body.update(await status(datetime.now(UTC)))
+    return body
 
 
 @router.get("/routing/stretches/{stretch_id}/assessment")

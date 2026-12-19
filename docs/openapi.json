@@ -802,6 +802,16 @@
             "title": "Raw Metadata",
             "type": "object"
           },
+          "road_condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoadCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_id": {
             "anyOf": [
               {
@@ -1483,10 +1493,17 @@
             "title": "Display Name"
           },
           "municipality_code": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Municipality Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipality Code"
           },
           "password": {
             "maxLength": 256,
@@ -1504,8 +1521,7 @@
         },
         "required": [
           "username",
-          "password",
-          "municipality_code"
+          "password"
         ],
         "title": "RegisterRequest",
         "type": "object"
@@ -1668,6 +1684,32 @@
           "condition": {
             "$ref": "#/components/schemas/RoadCondition"
           },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
           "media_reference": {
             "anyOf": [
               {
@@ -1693,14 +1735,20 @@
             "title": "Notes"
           },
           "road_segment_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Road Segment Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Segment Id"
           }
         },
         "required": [
-          "road_segment_id",
           "condition"
         ],
         "title": "RoadEvidenceCreate",
@@ -1763,9 +1811,43 @@
             "title": "Provenance",
             "type": "object"
           },
+          "road_link": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Link"
+          },
           "road_segment_id": {
             "title": "Road Segment Id",
             "type": "string"
+          },
+          "road_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Status"
+          },
+          "road_stretch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Stretch Id"
           },
           "source_type": {
             "$ref": "#/components/schemas/RoadEvidenceSource"
@@ -4420,6 +4502,67 @@
         ]
       }
     },
+    "/api/v1/incidents/{incident_id}/after-photo": {
+      "get": {
+        "description": "``{\"url\", \"expires_at\", \"media_asset_id\", \"resolved_at\"}``. The link works for\n``AFTER_PHOTO_URL_SECONDS`` (default 300); ask again for a fresh one.",
+        "operationId": "after_photo_api_v1_incidents__incident_id__after_photo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response After Photo Api V1 Incidents  Incident Id  After Photo Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "After Photo",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/{incident_id}/assignment": {
       "post": {
         "operationId": "assign_incident_api_v1_incidents__incident_id__assignment_post",
@@ -5391,6 +5534,73 @@
         ]
       }
     },
+    "/api/v1/me/reports": {
+      "get": {
+        "description": "Newest first: civic reports (observations) and road reports.\n\n``road_status`` is the road's status now: ok, caution, likely_blocked or closed,\nor null when the report is not linked to a road.",
+        "operationId": "my_reports_api_v1_me_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response My Reports Api V1 Me Reports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Reports",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/v1/media/uploads": {
       "post": {
         "operationId": "initialize_media_upload_api_v1_media_uploads_post",
@@ -5571,6 +5781,23 @@
         "parameters": [
           {
             "in": "header",
+            "name": "x-device-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "in": "header",
             "name": "authorization",
             "required": false,
             "schema": {
@@ -5601,16 +5828,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "boolean"
-                      }
-                    ]
-                  },
+                  "additionalProperties": true,
                   "title": "Response Create Observation Api V1 Observations Post",
                   "type": "object"
                 }
@@ -7753,6 +7971,30 @@
           }
         },
         "summary": "Routing Network",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
+    "/api/v1/routing/rain": {
+      "get": {
+        "description": "Is live rain data in use? When it is not, the risk table has no effect on routes.",
+        "operationId": "rain_status_api_v1_routing_rain_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rain Status Api V1 Routing Rain Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rain Status",
         "tags": [
           "routing"
         ]

@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import (
+    after_photo,
     complaints,
     core_observations,
     duplicates,
@@ -22,6 +23,7 @@ from app.api.routes import (
     incidents,
     map_products,
     media,
+    my_reports,
     observations,
     official_auth,
     open311,
@@ -130,6 +132,8 @@ def create_app() -> FastAPI:
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
+    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
+    app.include_router(after_photo.router, prefix=settings.api_v1_prefix)
     app.include_router(replay.router, prefix=settings.api_v1_prefix)
     app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
     app.include_router(road_updates.router, prefix=settings.api_v1_prefix)

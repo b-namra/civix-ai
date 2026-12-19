@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.enums import (
     EvidenceStatus,
@@ -115,10 +115,22 @@ class RoadEvidenceCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    road_segment_id: str = Field(min_length=1, max_length=128)
+    #: The stretch, or leave it out and send GPS: the nearest road in range is used.
+    road_segment_id: str | None = Field(default=None, min_length=1, max_length=128)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     condition: RoadCondition
     notes: str | None = Field(default=None, max_length=1000)
     media_reference: str | None = Field(default=None, max_length=1024)
+
+    @model_validator(mode="after")
+    def _where(self) -> RoadEvidenceCreate:
+        has_gps = self.latitude is not None and self.longitude is not None
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Send both latitude and longitude, or neither")
+        if self.road_segment_id is None and not has_gps:
+            raise ValueError("Send road_segment_id, or latitude and longitude")
+        return self
 
 
 class RoadEvidenceResponse(BaseModel):
@@ -133,6 +145,12 @@ class RoadEvidenceResponse(BaseModel):
     provenance: dict[str, Any]
     media_reference: str | None
     notes: str | None
+    #: The stretch the report is about (same as road_segment_id) and its status now:
+    #: ok, caution, likely_blocked or closed. None for the older evidence list.
+    road_stretch_id: str | None = None
+    road_status: str | None = None
+    #: How the report was linked: LINKED (with distance_m) when it came with GPS.
+    road_link: dict[str, Any] | None = None
 
 
 class DemoScenarioRequest(BaseModel):

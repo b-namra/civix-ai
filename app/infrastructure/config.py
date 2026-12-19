@@ -176,6 +176,19 @@ class Settings(BaseSettings):
     #: Secret for the keyed hashes of reporters' network addresses and device ids.
     #: Set it in production; without it a fixed, public salt is used.
     report_hash_secret: str | None = None
+    #: Live rain. A Celery job fetches recent rainfall for each cell of a grid over
+    #: ``routing_bounds`` from Open-Meteo (keyless; free for non-commercial use; data
+    #: CC BY 4.0) and stores the accumulated totals. Routing ignores rain older than
+    #: ``rain_feed_max_age_minutes`` or when the last fetch failed.
+    rain_source_url: str = "https://api.open-meteo.com/v1/forecast"
+    rain_grid_cell_deg: float = 0.025
+    rain_ingest_minutes: float = 15.0
+    rain_feed_max_age_minutes: float = 90.0
+    rain_request_timeout_seconds: float = 20.0
+    #: Sign-up without a municipality uses this one (e.g. "KMC" in the demo). None: required.
+    default_municipality_code: str | None = None
+    #: How long a signed link to an after-photo works.
+    after_photo_url_seconds: int = 300
     #: How many reverse proxies in front of the API append to X-Forwarded-For.
     #: 0 means the header is ignored and the socket address is used.
     trusted_proxy_hops: int = 0

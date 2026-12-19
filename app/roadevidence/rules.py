@@ -123,6 +123,10 @@ class Params:
     #: Rain over the long window at which the risk table has its full effect.
     rain_full_long_mm: float = 75.0
 
+    # --- linking a GPS report to a road ---
+    #: A report is linked to the nearest road stretch only if it is at most this far away.
+    report_snap_max_m: float = 40.0
+
 
 DEFAULT_PARAMS = Params()
 
@@ -172,6 +176,8 @@ class RainTotals:
 
     short_mm: float
     long_mm: float
+    #: False when the rain feed has failed or is stale: then the risk table has no effect.
+    available: bool = True
 
     def as_dict(self, params: Params | None = None) -> dict[str, Any]:
         params = params or DEFAULT_PARAMS
@@ -179,6 +185,7 @@ class RainTotals:
             f"mm_last_{_hours(params.rain_short_window)}h": round(self.short_mm, 2),
             f"mm_last_{_hours(params.rain_long_window)}h": round(self.long_mm, 2),
             "risk_scale": round(rain_scale(self, params), 3),
+            "available": self.available,
         }
 
 
@@ -188,7 +195,7 @@ def _hours(window: timedelta) -> str:
 
 def rain_scale(rain: RainTotals | None, params: Params) -> float:
     """0 with no rain, 1 at the full-effect totals; whichever window is wetter decides."""
-    if rain is None:
+    if rain is None or not rain.available:
         return 0.0
     short = max(0.0, rain.short_mm) / params.rain_full_short_mm
     long = max(0.0, rain.long_mm) / params.rain_full_long_mm
@@ -451,7 +458,15 @@ def assess(
                 * decay(age, params.risk_half_life)
             )
             rank = f"{round(100 * min(1.0, max(0.0, risk.risk)))}th percentile"
-            if scale <= 0.0:
+            if rain is not None and not rain.available:
+                reasons.append(
+                    Reason(
+                        "RAIN_FEED_DOWN",
+                        "Live rain data is unavailable, so the risk table is not used.",
+                        Source.RISK_TABLE,
+                    )
+                )
+            elif scale <= 0.0:
                 reasons.append(
                     Reason(
                         "RISK_NO_RAIN",

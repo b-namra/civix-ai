@@ -19,6 +19,7 @@ from app.application.road_update_schemas import (
     OfficialResponse,
     RegisterRequest,
 )
+from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.security.sessions import (
     LOGIN_FAILED,
@@ -99,12 +100,18 @@ async def auth_register(
         raise HTTPException(
             status_code=429, detail={"code": "TOO_MANY_ATTEMPTS", "message": "Try again later."}
         )
+    municipality_code = payload.municipality_code or settings.default_municipality_code
+    if municipality_code is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_SIGNUP", "message": "Choose a municipality."},
+        )
     try:
         await register_citizen(
             db,
             username=payload.username,
             password=payload.password,
-            municipality_code=payload.municipality_code,
+            municipality_code=municipality_code,
             display_name=payload.display_name,
         )
     except UsernameTaken as exc:

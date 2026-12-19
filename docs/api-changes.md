@@ -26,7 +26,7 @@ The role and municipality come from the database, never from the request.
 | Endpoint | Body | Answer |
 | --- | --- | --- |
 | `POST /auth/login` | `{"username", "password"}` | `200 LoginResponse` |
-| `POST /auth/register` | `{"username", "password", "municipality_code", "display_name"?}` | `201 LoginResponse`, always a CITIZEN |
+| `POST /auth/register` | `{"username", "password", "municipality_code"?, "display_name"?}` | `201 LoginResponse`, always a CITIZEN |
 | `GET /auth/me` | header only | `200 OfficialResponse` |
 | `POST /auth/logout` | header only | `204` |
 | `/auth/official/login`, `/me`, `/logout` | same | old names for the same handlers; there is no `/auth/official/register` |
@@ -49,7 +49,8 @@ POST /api/v1/auth/login
 ```
 
 * `register` refuses unknown fields with 422, so a `"role"` field is an error,
-  not ignored. Passwords need at least 10 characters. Usernames are 3 to 64 of
+  not ignored. `municipality_code` may be left out when the server sets
+  `DEFAULT_MUNICIPALITY_CODE` (as in the demo); without either it is a 422. Passwords need at least 10 characters. Usernames are 3 to 64 of
   `A-Z a-z 0-9 _ . -`, compared without case.
 * Errors: `401 {"detail": {"code": "LOGIN_FAILED"}}` (the same message whether
   the user exists or not), `429 TOO_MANY_ATTEMPTS`, `409 USERNAME_TAKEN`,
@@ -89,9 +90,14 @@ every report was stored as an anonymous, pending citizen report.
 
 **After.**
 
-* Body: only `road_segment_id`, `condition`, `notes`?, `media_reference`?.
-  `source_type` and `confidence` are refused with 422: the server decides what a
-  report is worth.
+* Body: `condition`, and either `road_segment_id` or `latitude` + `longitude`
+  (GPS), plus `notes`? and `media_reference`?. With GPS the report is linked to
+  the nearest road stretch within 40 m (`report_snap_max_m` in `rules.Params`);
+  with no road that close it is refused with
+  `422 {"detail": {"code": "NO_ROAD_WITHIN_RANGE", "message"}}`, because a road
+  report needs a road (a civic report through `/observations` is kept unlinked
+  instead). `source_type` and `confidence` are refused with 422: the server
+  decides what a report is worth.
 * Optional `Authorization: Bearer`. A signed-in citizen counts as one voice; an
   anonymous report is stored and never counted.
 * New optional header `X-Device-Id`: a stable, random install id from the
@@ -101,6 +107,9 @@ every report was stored as an anonymous, pending citizen report.
   hour: `429 {"detail": {"code": "RATE_LIMITED", "scope": "account" | "address"}}`
   with `Retry-After` in seconds. `503 REPORTS_UNAVAILABLE` if the limiter is down.
 * `provenance` in the answer now says `"signed_in"` and `"counted"`.
+* The answer also has `road_stretch_id`, `road_status` (`ok`, `caution`,
+  `likely_blocked` or `closed`, the road's status right after this report) and,
+  for a GPS report, `road_link` (`{"reason": "LINKED", "distance_m", "max_m"}`).
 
 ```http
 Before:  POST /api/v1/routing/evidence
@@ -109,12 +118,14 @@ Before:  POST /api/v1/routing/evidence
 After:   POST /api/v1/routing/evidence
          Authorization: Bearer Qy1n...        (optional)
          X-Device-Id: 7d3f0c1e-...            (optional, mobile)
-         {"road_segment_id": "osm:...", "condition": "IMPASSABLE", "notes": "knee-deep"}
+         {"latitude": 27.7001, "longitude": 85.303, "condition": "IMPASSABLE", "notes": "knee-deep"}
 
-201 {"id": "...", "source_type": "CITIZEN_REPORT", "verification_status": "PENDING",
-     "observed_at": "...", "expires_at": "...",
+201 {"id": "...", "source_type": "CITIZEN_REPORT", "road_segment_id": "st-c0e3...",
+     "verification_status": "PENDING", "observed_at": "...", "expires_at": "...",
      "provenance": {"submitted_via": "Civix API", "verification_control": "server",
-                    "signed_in": true, "counted": true}, ...}
+                    "signed_in": true, "counted": true},
+     "road_stretch_id": "st-c0e3...", "road_status": "caution",
+     "road_link": {"reason": "LINKED", "distance_m": 11.1, "max_m": 40.0}, ...}
 ```
 
 What reports do to routing: several independent, settled citizen accounts make a
@@ -130,6 +141,59 @@ Statuses: `CLOSED`, `LIKELY_BLOCKED`, `CAUTION`, `OPEN`, `UNKNOWN`. Reason codes
 the app may want to show include `OFFICIAL_CLOSURE`, `INDEPENDENT_CITIZENS`,
 `NEEDS_MORE_CITIZENS`, `ANONYMOUS_IGNORED`, `NEW_ACCOUNTS_DISCOUNTED`,
 `SAME_SOURCE_IGNORED`, `RISK_TABLE`, `RISK_NO_RAIN`, `RISK_NOT_ASSESSED`.
+
+`road_status` means: `closed` (an official closure), `likely_blocked` (several
+independent citizens), `caution` (one citizen, photos, or the risk table in rain),
+`ok` (nothing counted against the road).
+
+### Civic reports: `POST /observations` (changed answer, new optional field)
+
+The body is unchanged apart from one new optional field, `road_condition`
+(`PASSABLE`, `SHALLOW`, `DIFFICULT`, `DANGEROUS`, `IMPASSABLE`). The report's GPS
+is linked to the nearest road stretch within 40 m. When `road_condition`, or else
+the category, says something about the road, the report also goes to the road
+evidence service as this citizen's road report (fallen tree, obstruction and
+landslide mean impassable; flood and sinkhole dangerous; waterlogging, road
+damage, pothole and construction difficult; dumping, utilities and other say
+nothing). It gets the same per-account and per-address limits as road reports,
+but the civic report is always stored: only the road part is skipped. The
+optional `X-Device-Id` header counts here too.
+
+```json
+Before: 202 {"observation_id": "...", "duplicate": false}
+After:  202 {"observation_id": "...", "duplicate": false,
+             "road_stretch_id": "st-c0e3...", "road_status": "caution",
+             "road_link": {"reason": "LINKED", "distance_m": 11.1, "max_m": 40.0,
+                           "message": "Linked to the road 11 m from the report."},
+             "road_report": {"submitted": true, "condition": "IMPASSABLE", "reason": null}}
+Far from a road: "road_stretch_id": null, "road_status": null,
+             "road_link": {"reason": "NO_ROAD_WITHIN_RANGE", "distance_m": null, "max_m": 40.0,
+                           "message": "No mapped road within 40 m, so the report is stored but not linked to a road."},
+             "road_report": {"submitted": false, "condition": null, "reason": "NO_ROAD_WITHIN_RANGE"}
+```
+
+`road_report.reason` can also be `SAYS_NOTHING_ABOUT_THE_ROAD`, `NO_ROAD_MAP`,
+`RATE_LIMITED` or `REPORTS_UNAVAILABLE`. A duplicate (same `source_id`) answers
+with `road_stretch_id` and `road_status` too.
+
+### My reports: `GET /me/reports?limit=50` (new, signed in)
+
+Newest first, the caller's civic reports and road reports:
+
+```json
+[
+  {"kind": "observation", "id": "...", "submitted_at": "...", "observed_at": "...",
+   "category": "FALLEN_TREE", "description": null, "incident_id": null,
+   "road_stretch_id": "st-c0e3...", "road_status": "likely_blocked",
+   "road_condition": "IMPASSABLE"},
+  {"kind": "road_report", "id": "...", "submitted_at": "...", "observed_at": "...",
+   "road_stretch_id": "st-c0e3...", "road_status": "likely_blocked",
+   "road_condition": "IMPASSABLE", "notes": "knee-deep"}
+]
+```
+
+`road_status` is the road's status now; it is `null` for a report not linked to
+a road.
 
 ## 3. Route planning
 
@@ -150,6 +214,13 @@ no imported map the answer is an error, not a made-up route.
 
 New: `GET /routing/network` (which map is in use: source, import version, size,
 bounds).
+
+New: `GET /routing/rain` (public): whether live rain is in use.
+`{"source": "open-meteo", "attribution": "Weather data by Open-Meteo.com (CC BY 4.0)",
+"available": true, "last_success_at": "...", "cells": 24, "wet_cells": 3}`. When
+`available` is false (the last fetch failed or is over 90 minutes old) the risk
+table has no effect on routes, and assessments show the reason
+`RAIN_FEED_DOWN`. Show the attribution wherever rain-based risk is shown.
 
 ## 4. Live trips (new)
 
@@ -245,6 +316,12 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
 ```
 
 * `POST /incidents/{id}/start-work` (`{"notes"?}`).
+* New: `GET /incidents/{id}/after-photo` gives a short-lived signed link to the
+  after-photo: `{"media_asset_id", "url", "expires_at", "mime_type",
+  "resolved_at"}`. The link works for `AFTER_PHOTO_URL_SECONDS` (default 300);
+  ask again for a fresh one. Staff of the incident's municipality and the
+  citizens whose reports are part of the incident may see it; anyone else, or an
+  incident with no after-photo yet, gets 404.
 * `POST /incidents/{id}/reporter-response` (`{"answer": "CONFIRMED" | "NOT_FIXED", "note"?}`): the person
   who reported confirms the fix or reopens it within 7 days.
 * `GET` and `POST /incidents/{id}/responsible-office` (`{"office", "reason"}`).
@@ -265,5 +342,10 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
-`REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`.
+`REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
+`RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
+`RAIN_FEED_MAX_AGE_MINUTES`. The Celery worker now runs
+`celery -A app.rain.worker.celery_app worker --beat`, which adds the rain job to
+the existing outbox job.
 `IDENTITY_PROXY_SHARED_SECRET` is no longer read.

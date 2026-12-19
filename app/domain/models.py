@@ -97,6 +97,9 @@ class Observation(Base):
     )
     provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     freshness_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    #: The road stretch a citizen's GPS report was linked to (None: no road in range).
+    road_stretch_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    road_snap_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

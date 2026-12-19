@@ -31,7 +31,10 @@ What the numbers mean: `risk` is a relative percentile index (how a stretch rank
 * a row with `assessed=false` carries no signal;
 * its weight is multiplied by `scale = min(1, max(rain_3h / 30 mm, rain_24h / 75 mm))`, so with no rain it has no effect. The windows and full-effect totals are in `rules.Params`.
 
-Live routing has no rain feed yet (`NoRainSource`), so the risk table has no effect on live routes until one is wired in through `app/roadevidence/rain.py`.
+Live rain: the Celery job `civix.ingest_rain` (`app/rain/`, every 15 min) asks Open-Meteo, in one keyless request, for the last 24 hours of hourly precipitation at the centre of each 0.025-degree cell over the valley, and stores the 3 h and 24 h totals in `rain_cell_totals`. Open-Meteo is free for non-commercial use (under 10,000 calls a day) and its data is CC BY 4.0, so the attribution is shown by `GET /routing/rain`. Live routing reads the totals for the cell under each stretch (`SqlRainSource`). If the last fetch failed, or the last good one is over 90 minutes old, `rain_feed_status.ok` is false and the risk table has no effect (reason `RAIN_FEED_DOWN`). Stretches whose risk row could reach the caution line alone are re-assessed while it rains, even with no reports.
+
+## Reports linked to roads
+A citizen's GPS report (`POST /observations`, or `POST /routing/evidence` with `latitude` and `longitude`) is linked to the nearest stretch within `Params.report_snap_max_m` (40 m). Civic reports with no road in range are kept unlinked and say so. When the report's `road_condition`, or its category, says something about the road, it becomes that citizen's road report, with the same independence checks and limits. `GET /me/reports` shows each report's road and its status now.
 
 ## Replay
 `POST /api/v1/replay` takes timed events (`CLOSURE`, `REPORT`, `PHOTO`, `RAINFALL`), optional `sample_minutes` and an optional `trip`. It runs the same rules on a private in-memory board and stores nothing. At most 500 events, 200 frames, 7 days. A `RAINFALL` event's `mm_per_hour` holds until its `until` or the next `RAINFALL` for that stretch; rain is summed over the 3 h and 24 h windows and only scales the risk table (from `risk_rows` in the request, or the server's table). Each frame shows the rain totals per stretch, and the response's `rain_model` block explains the rules.
