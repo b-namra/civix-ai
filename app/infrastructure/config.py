@@ -164,6 +164,21 @@ class Settings(BaseSettings):
     #: Where open trips live. ``redis`` (default) keeps them out of process memory;
     #: ``memory`` is for tests and local tools only.
     trip_store: Literal["redis", "memory"] = "redis"
+
+    #: Limits on road reports (POST /routing/evidence), counted per signed-in account
+    #: and per network address over ``report_rate_window_seconds``.
+    reports_per_account: int = 20
+    reports_per_address: int = 40
+    report_rate_window_seconds: int = 3600
+    #: Where the report counters live. ``redis`` is shared by every API process;
+    #: ``memory`` is for tests and local tools only.
+    rate_limit_store: Literal["redis", "memory"] = "redis"
+    #: Secret for the keyed hashes of reporters' network addresses and device ids.
+    #: Set it in production; without it a fixed, public salt is used.
+    report_hash_secret: str | None = None
+    #: How many reverse proxies in front of the API append to X-Forwarded-For.
+    #: 0 means the header is ignored and the socket address is used.
+    trusted_proxy_hops: int = 0
     #: How often the road-update cache is reloaded from the database, so a
     #: second API process sees updates made in another one.
     road_updates_refresh_seconds: float = 15.0

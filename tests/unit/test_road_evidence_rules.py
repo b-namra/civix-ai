@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from app.domain.enums import RoadCondition as C
 from app.roadevidence.rules import (
     OfficialFact,
+    RainTotals,
     Report,
     RiskReading,
     Source,
@@ -149,15 +150,22 @@ def test_only_passable_reports_give_open() -> None:
 
 
 def test_the_risk_table_raises_suspicion_but_never_blocks() -> None:
-    risk = RiskReading(STRETCH, risk=1.0, confidence=1.0, assessed=NOW - timedelta(hours=1))
-    result = assess(STRETCH, NOW, risk=risk)
+    risk = RiskReading(STRETCH, 1.0, 1.0, True, NOW - timedelta(hours=1))
+    wet = RainTotals(40.0, 40.0)
+    result = assess(STRETCH, NOW, risk=risk, rain=wet)
     assert result.status is Status.CAUTION
     assert result.reasons[0].code == "RISK_TABLE"
     # With one citizen it still needs a second one to call the road blocked.
-    assert status(risk=risk, reports=[citizen("u1")]) is Status.CAUTION
+    assert assess(STRETCH, NOW, risk=risk, rain=wet, reports=[citizen("u1")]).status is (
+        Status.CAUTION
+    )
     # A stale reading fades out.
-    old = RiskReading(STRETCH, 1.0, 1.0, NOW - timedelta(days=5))
-    assert assess(STRETCH, NOW, risk=old).status is Status.UNKNOWN
+    old = RiskReading(STRETCH, 1.0, 1.0, True, NOW - timedelta(days=5))
+    assert assess(STRETCH, NOW, risk=old, rain=wet).status is Status.UNKNOWN
+    # No rain, no effect; not assessed, no signal.
+    assert assess(STRETCH, NOW, risk=risk).reasons[0].code == "RISK_NO_RAIN"
+    unassessed = RiskReading(STRETCH, 1.0, 1.0, False, NOW)
+    assert assess(STRETCH, NOW, risk=unassessed, rain=wet).status is Status.UNKNOWN
 
 
 def test_every_assessment_explains_itself() -> None:

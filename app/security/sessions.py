@@ -147,6 +147,7 @@ async def resolve_token(
             role=user.role,
             municipality_id=user.municipality_id,
             external_subject=user.external_subject,
+            account_created_at=user.created_at,
         ),
         session_id=session.id,
         username=credential.username,

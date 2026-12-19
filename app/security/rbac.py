@@ -7,6 +7,7 @@ this module is the authoritative application-side authorization layer.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -65,6 +66,8 @@ class Principal:
     role: UserRole
     municipality_id: UUID | None
     external_subject: str | None = None
+    #: When the account was created; used to give brand-new accounts less weight.
+    account_created_at: datetime | None = None
 
     def can(self, permission: Permission) -> bool:
         return permission in ROLE_PERMISSIONS[self.role]

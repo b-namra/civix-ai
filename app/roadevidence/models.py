@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +32,11 @@ class RoadEvidenceItem(Base):
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     media_reference: Mapped[str | None] = mapped_column(String(1024))
     notes: Mapped[str | None] = mapped_column(Text)
+    #: Keyed hashes (HMAC-SHA256) of the network address and device id. Never the raw values.
+    source_hash: Mapped[str | None] = mapped_column(String(64))
+    device_hash: Mapped[str | None] = mapped_column(String(64))
+    #: When the reporter's account was created, so new accounts can count for less.
+    reporter_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -63,7 +68,11 @@ class RoadStretchRisk(Base):
     __tablename__ = "road_stretch_risk"
 
     road_stretch_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    assessed: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    #: When the row was produced.
+    assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    #: False when the model did not assess the stretch; such a row carries no signal.
+    assessed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    #: A relative percentile index between 0 and 1. Not a probability.
     risk: Mapped[float] = mapped_column(Float, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     #: Where the numbers came from (file name, model run id). Informational.

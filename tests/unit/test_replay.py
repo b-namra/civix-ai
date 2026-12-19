@@ -31,6 +31,16 @@ FLOOD = [
     event("06:40", "REPORT", condition="IMPASSABLE", reporter="binod"),
     event("07:00", "CLOSURE", until="2026-07-10T09:00:00Z"),
 ]
+#: The risk table for the replay: MIDDLE ranks high, as a relative index.
+RISK_ROWS = [
+    {
+        "road_stretch_id": MIDDLE,
+        "risk": 0.9,
+        "confidence": 0.9,
+        "assessed": True,
+        "assessed_at": "2026-07-10T00:00:00Z",
+    }
+]
 
 
 async def _play(body: dict) -> dict:  # type: ignore[type-arg]
@@ -43,16 +53,19 @@ async def _play(body: dict) -> dict:  # type: ignore[type-arg]
 @pytest.mark.asyncio
 async def test_a_flood_plays_out_in_order_with_reasons(monkeypatch: pytest.MonkeyPatch) -> None:
     _live_service(monkeypatch, MAIN_NODES, MAIN_WAYS)
-    result = await _play({"events": list(reversed(FLOOD))})  # order in the request is irrelevant
+    # Order in the request is irrelevant.
+    result = await _play({"events": list(reversed(FLOOD)), "risk_rows": RISK_ROWS})
     assert result["simulated"] is True
     status = [f["stretches"][MIDDLE]["status"] for f in result["frames"]]
-    # Rain alone is not trouble; one citizen is a caution; two close it; the official closure rules.
-    assert status == ["OPEN", "CAUTION", "LIKELY_BLOCKED", "CLOSED"]
+    # When the rain starts nothing has accumulated, so the risk table says nothing; one
+    # citizen is a caution; two make it likely blocked; the official closure rules.
+    assert status == ["UNKNOWN", "CAUTION", "LIKELY_BLOCKED", "CLOSED"]
     # "events" are positions in the request, which was sent in reverse order.
     assert [f["events"] for f in result["frames"]] == [[3], [2], [1], [0]]
     assert result["frames"][2]["changed"] == [MIDDLE]
     assert "INDEPENDENT_CITIZENS" in result["frames"][2]["stretches"][MIDDLE]["reasons"]
-    assert result["frames"][0]["stretches"][MIDDLE]["reasons"] == ["RISK_TABLE"]
+    assert result["frames"][0]["stretches"][MIDDLE]["reasons"] == ["RISK_NO_RAIN"]
+    assert "RISK_TABLE" in result["frames"][1]["stretches"][MIDDLE]["reasons"]
 
 
 @pytest.mark.asyncio
@@ -60,11 +73,11 @@ async def test_sampling_shows_the_closure_ending_and_evidence_fading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _live_service(monkeypatch, MAIN_NODES, MAIN_WAYS)
-    result = await _play({"events": FLOOD, "sample_minutes": 60})
+    result = await _play({"events": FLOOD, "sample_minutes": 60, "risk_rows": RISK_ROWS})
     by_time = {f["at"][11:16]: f["stretches"][MIDDLE]["status"] for f in result["frames"]}
     assert by_time["08:00"] == "CLOSED"  # still inside the closure
     assert by_time["09:00"] != "CLOSED"  # the closure has ended
-    # Hours later the citizens' reports have faded; only the old rain reading is left.
+    # Hours later the citizens' reports have faded; only the rain-scaled risk is left.
     assert by_time["13:00"] == "OPEN"
     assert result["frames"][-1]["stretches"][MIDDLE]["reasons"] == ["RISK_TABLE"]
 
@@ -135,3 +148,42 @@ def test_limits_on_size_and_span() -> None:
     ]
     with pytest.raises(ReplayError, match="7 days"):
         parse_events(wide)
+
+
+@pytest.mark.asyncio
+async def test_rain_is_accumulated_over_windows_and_only_scales_the_risk_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _live_service(monkeypatch, MAIN_NODES, MAIN_WAYS)
+    rain = [
+        {
+            "at": "2026-07-10T06:00:00Z",
+            "type": "RAINFALL",
+            "stretch_ids": [MIDDLE],
+            "mm_per_hour": 20,
+            "until": "2026-07-10T07:30:00Z",
+        }
+    ]
+    result = await _play({"events": rain, "sample_minutes": 30, "risk_rows": RISK_ROWS})
+    doc = result["rain_model"]
+    assert doc["windows_hours"] == [3.0, 24.0]
+    assert doc["risk_confidence_cap"] == 0.65 and doc["calibrated"] is False
+    assert "not a probability" in doc["risk_meaning"]
+    frames = {f["at"][11:16]: f["stretches"][MIDDLE] for f in result["frames"]}
+    # 20 mm/h for 30 minutes is 10 mm; it stopped at 07:30 after 30 mm in total.
+    assert frames["06:30"]["rain"]["mm_last_3h"] == 10.0
+    assert frames["08:00"]["rain"]["mm_last_3h"] == 30.0
+    assert frames["11:00"]["rain"]["mm_last_3h"] == 0.0  # it all fell more than 3 h ago
+    assert frames["11:00"]["rain"]["mm_last_24h"] == 30.0
+    assert frames["06:00"]["rain"]["risk_scale"] == 0.0
+
+    # Rain with no risk rows changes nothing: rainfall is never turned into risk by itself.
+    alone = await _play({"events": rain, "sample_minutes": 30, "risk_rows": []})
+    assert {f["stretches"][MIDDLE]["status"] for f in alone["frames"]} == {"UNKNOWN"}
+
+    # A row the model did not assess carries no signal, however hard it rains.
+    unassessed = [{**RISK_ROWS[0], "assessed": False, "risk": "", "confidence": ""}]
+    quiet = await _play({"events": rain, "sample_minutes": 30, "risk_rows": unassessed})
+    after = {f["at"][11:16]: f["stretches"][MIDDLE] for f in quiet["frames"]}
+    assert after["08:00"]["status"] == "UNKNOWN"
+    assert after["08:00"]["reasons"] == ["RISK_NOT_ASSESSED"]

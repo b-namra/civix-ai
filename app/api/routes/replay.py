@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.roadevidence.replay import MAX_EVENTS, ReplayError, parse_events, replay
+from app.roadevidence.risk_table import RiskTableError, parse_rows
 from app.routing.network import RoutingError
 from app.routing.service import get_routing_service
 
@@ -26,6 +27,9 @@ class ReplayRequest(BaseModel):
     sample_minutes: int | None = Field(default=None, ge=1, le=180)
     #: Optional trip, planned at every frame: {"origin": {lat, lon}, "destination": {...}}.
     trip: dict[str, Any] | None = None
+    #: Optional road_stretch_risk rows to replay with (road_stretch_id, risk, confidence,
+    #: assessed, assessed_at). Without them the server's own risk table is used.
+    risk_rows: list[dict[str, Any]] | None = Field(default=None, max_length=5000)
 
 
 @router.post("/replay")
@@ -35,9 +39,16 @@ async def replay_events(payload: ReplayRequest) -> dict[str, Any]:
     except ReplayError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    risk_rows = None
+    if payload.risk_rows is not None:
+        try:
+            risk_rows = parse_rows(payload.risk_rows, loaded_at=events[0].at)
+        except RiskTableError as exc:
+            raise HTTPException(status_code=422, detail=f"Bad risk_rows: {exc}") from exc
+    service = get_routing_service()
     network = None
     try:
-        network = await get_routing_service().network()
+        network = await service.network()
     except RoutingError:
         if payload.trip is not None:
             raise HTTPException(
@@ -53,7 +64,13 @@ async def replay_events(payload: ReplayRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="trip needs origin and destination")
     try:
         return await replay(
-            events, network=network, sample_minutes=payload.sample_minutes, trip=payload.trip
+            events,
+            network=network,
+            sample_minutes=payload.sample_minutes,
+            trip=payload.trip,
+            risk=service.evidence_board.risk,
+            risk_rows=risk_rows,
+            params=service.evidence_board.params,
         )
     except ReplayError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -78,6 +78,7 @@ class RoutingError(ValueError):
 
 
 CAUSE_TEXT = {
+    "CITIZEN_REPORTS": "reports from people on the road",
     "CONSTRUCTION": "construction",
     "WATERLOGGING": "waterlogging",
     "FLOOD": "flooding",
