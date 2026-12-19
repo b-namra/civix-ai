@@ -17,6 +17,19 @@ RUNS = DATA / "runs" / "yolo"
 WEIGHTS = DATA / "models" / "yolo11n.pt"
 
 
+def keep_awake():
+    """Stop Windows sleeping while this process runs (it ends with the process).
+
+    The time limit counts wall-clock time, so a sleeping laptop silently uses it up:
+    the first attempt lost 10 hours that way and stopped after 2 epochs."""
+    import ctypes
+    import sys
+
+    if sys.platform == "win32":
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+
+
 def configure():
     from ultralytics import settings
 
@@ -41,6 +54,7 @@ def main():
     args = parser.parse_args()
 
     configure()
+    keep_awake()
     from ultralytics import YOLO
 
     RUNS.mkdir(parents=True, exist_ok=True)
