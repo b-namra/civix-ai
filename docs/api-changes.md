@@ -304,6 +304,14 @@ percentile index, not a probability; its confidence is capped at 0.65; rows with
 effect. Rainfall alone never becomes risk. `risk_rows` is optional; without it
 the server's risk table is used. Limits: 500 events, 200 frames, 7 days.
 
+### Replay scenarios (new, public)
+
+`GET /replay/scenarios` lists ready-made scenarios; `POST /replay/scenarios/{name}`
+(`{"sample_minutes"?, "without_trip"?}`) plays one on the server's map and returns the
+usual replay answer plus `scenario` (sources, synthetic notice, the places it snapped and
+those off the map, and the rain it used). Simulated: nothing is stored. See
+[`docs/demo-replay.md`](demo-replay.md) for the 27–28 September 2024 floods.
+
 ## 8. Report pipeline (new and changed, mostly staff)
 
 * `POST /incidents/{id}/resolution`: the body now **requires**
@@ -343,7 +351,7 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`. The Celery worker now runs
 `celery -A app.rain.worker.celery_app worker --beat`, which adds the rain job to
