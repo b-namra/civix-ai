@@ -104,7 +104,7 @@ function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSi
   const selection = useMemo(() => selectionToFeatures(picked), [picked]);
 
   return <section className="relative h-full min-h-[640px] overflow-hidden bg-[#071016]">
-    <RoutingMap ariaLabel="Road updates map" showGrid={false} showRoads={false} onPick={onPick} closures={closures} selection={selection} pins={pins} />
+    <RoutingMap vectorTiles ariaLabel="Road updates map" showGrid={false} showRoads={false} onPick={onPick} closures={closures} selection={selection} pins={pins} />
     <aside className="absolute left-3 top-3 z-10 max-h-[calc(100%-1.5rem)] w-[min(420px,calc(100%-1.5rem))] space-y-3 overflow-y-auto border border-slate-700 bg-[#0a1016]/95 p-4 text-slate-100">
       <header className="flex items-start justify-between gap-2">
         <div>

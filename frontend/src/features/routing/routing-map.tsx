@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
 import type { Coordinate, RiskGrid, RouteComparison, RoutingContext } from "@/types/routing";
+import { createCivixMap } from "@/features/map/engine";
 
 type Props = {
   context?: RoutingContext; grid?: RiskGrid; routes?: RouteComparison; showGrid: boolean; showRoads: boolean; navigationPoint?: number[]; onPick: (point: Coordinate) => void;
@@ -19,16 +20,21 @@ type Props = {
   /** Points an official clicked while selecting. */
   pins?: Coordinate[];
   ariaLabel?: string;
+  /** Draw on the self-hosted Kathmandu vector tiles (dark style) instead of the old raster tiles. */
+  vectorTiles?: boolean;
 };
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, ariaLabel = "Kathmandu routing map" }: Props) {
+export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, ariaLabel = "Kathmandu routing map", vectorTiles = false }: Props) {
   const host = useRef<HTMLDivElement>(null); const mapRef = useRef<MapLibreMap | null>(null); const pickRef = useRef(onPick);
   useEffect(() => { pickRef.current = onPick; }, [onPick]);
   useEffect(() => {
     if (!host.current || mapRef.current) return;
-    const map = new maplibregl.Map({ container: host.current, center: [85.305, 27.691], zoom: 13, attributionControl: false, style: { version: 8, sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" } }, layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.75, "raster-brightness-max": .45, "raster-contrast": .25 } }] } });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right"); map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
+    const map = vectorTiles
+      ? createCivixMap(host.current, { theme: "dark", center: [85.305, 27.691], zoom: 13 })
+      : new maplibregl.Map({ container: host.current, center: [85.305, 27.691], zoom: 13, attributionControl: false, style: { version: 8, sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" } }, layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.75, "raster-brightness-max": .45, "raster-contrast": .25 } }] } });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    if (!vectorTiles) map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.on("click", (event) => pickRef.current({ lat: event.lngLat.lat, lon: event.lngLat.lng }));
     map.on("load", () => {
       map.addSource("risk", { type: "geojson", data: empty() }); map.addLayer({ id: "risk-fill", type: "fill", source: "risk", paint: { "fill-color": ["interpolate", ["linear"], ["get", "risk_score"], 0, "#35c79a", .5, "#e6aa48", 1, "#ef5350"], "fill-opacity": .38, "fill-outline-color": "#d8e3ea" } });
@@ -44,6 +50,8 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       map.addSource("nav", { type: "geojson", data: empty() }); map.addLayer({ id: "nav-point", type: "circle", source: "nav", paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-color": "#39c8d7", "circle-stroke-width": 4 } });
     });
     mapRef.current = map; return () => { map.remove(); mapRef.current = null; };
+    // The map is made once; switching tile sources later would mean making a new map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     const map = mapRef.current; if (!map) return;
