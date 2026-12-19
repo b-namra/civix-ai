@@ -365,7 +365,7 @@ class RoadEvidenceBoard:
         effects: list[StretchEffect] = []
         for stretch_id in await self.repository.stretches_since(now - self.params.max_age):
             result = await self.assess(stretch_id)
-            effect = _effect_for(result, now)
+            effect = effect_for(result, now)
             if effect is not None:
                 effects.append(effect)
         signature = tuple(sorted((e.stretch_id, e.kind + str(e.time_factor)) for e in effects))
@@ -387,7 +387,7 @@ class RoadEvidenceBoard:
                 logger.exception("Road evidence listener failed")
 
 
-def _effect_for(result: Assessment, now: datetime) -> StretchEffect | None:
+def effect_for(result: Assessment, now: datetime) -> StretchEffect | None:
     """Routing effect of a reported (non-official) assessment. Official ones already exist."""
     if result.inputs.get("official"):
         return None
