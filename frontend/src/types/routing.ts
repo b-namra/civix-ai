@@ -65,6 +65,9 @@ export interface LiveRoute {
   calculation_ms: number;
   provenance: Record<string, unknown>;
   data_freshness: { state: string; message?: string };
+  depart_at?: string | null;
+  arrive_at?: string | null;
+  explanation?: Array<{ type: string; message: string; segment_id?: string; segment_name?: string; source?: string }>;
 }
 
 export interface RoadNetworkStatus {

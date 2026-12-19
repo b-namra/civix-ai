@@ -1,4 +1,5 @@
 import { demoComparison, demoRiskGrid, demoRoutingContext } from "@/data/demo/routing";
+import { apiRequest } from "./http";
 import type { Coordinate, LiveRoute, NowcastFrame, RiskGrid, RoadEvidence, RoadNetworkStatus, RouteComparison, RoutingContext, Vehicle } from "@/types/routing";
 
 const API_URL = process.env.NEXT_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
@@ -33,4 +34,6 @@ export const submitEvidence = async (payload: { road_segment_id: string; conditi
 
 // Live road network: these always call the API, there is no demo stand-in.
 export const getNetworkStatus = (): Promise<RoadNetworkStatus> => request("/routing/network");
-export const planLiveRoute = (origin: Coordinate, destination: Coordinate, vehicle: Vehicle): Promise<LiveRoute> => request("/routes/plan", { method: "POST", body: JSON.stringify({ origin, destination, vehicle, mode: "FASTEST" }) });
+/** Leave departAt out to leave now. The server judges each road at the time you would reach it. */
+export const planLiveRoute = (origin: Coordinate, destination: Coordinate, vehicle: Vehicle, departAt?: string): Promise<LiveRoute> =>
+  apiRequest("/routes/plan", { method: "POST", body: JSON.stringify({ origin, destination, vehicle, mode: "FASTEST", ...(departAt ? { depart_at: departAt } : {}) }) });

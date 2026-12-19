@@ -21,8 +21,10 @@ from app.api.routes import (
     map_products,
     media,
     observations,
+    official_auth,
     operations,
     public,
+    road_updates,
     routing,
     routing_actions,
 )
@@ -44,8 +46,11 @@ async def _warm_road_network() -> None:
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_warm_road_network())
+    # Re-check open trips regularly (closures that start or end on their own).
+    checks = asyncio.create_task(get_routing_service().run_live_checks())
     yield
     task.cancel()
+    checks.cancel()
 
 
 DESCRIPTION = (
@@ -95,6 +100,8 @@ def create_app() -> FastAPI:
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
+    app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
+    app.include_router(road_updates.router, prefix=settings.api_v1_prefix)
 
     return app
 

@@ -8,10 +8,21 @@ type Props = {
   context?: RoutingContext; grid?: RiskGrid; routes?: RouteComparison; showGrid: boolean; showRoads: boolean; navigationPoint?: number[]; onPick: (point: Coordinate) => void;
   /** Live mode: one planned route line and the clicked start and destination. */
   liveRoute?: number[][]; origin?: Coordinate; destination?: Coordinate;
+  /** The current route can't be driven any more: draw it red and dashed, never as usable. */
+  liveBlocked?: boolean;
+  /** A suggested new route, shown next to the current one until the traveller decides. */
+  proposedRoute?: number[][];
+  /** Official road updates as lines with `kind` and `status` properties. */
+  closures?: GeoJSON.FeatureCollection;
+  /** Stretches an official has selected but not saved yet. */
+  selection?: GeoJSON.FeatureCollection;
+  /** Points an official clicked while selecting. */
+  pins?: Coordinate[];
+  ariaLabel?: string;
 };
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination }: Props) {
+export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, ariaLabel = "Kathmandu routing map" }: Props) {
   const host = useRef<HTMLDivElement>(null); const mapRef = useRef<MapLibreMap | null>(null); const pickRef = useRef(onPick);
   useEffect(() => { pickRef.current = onPick; }, [onPick]);
   useEffect(() => {
@@ -24,8 +35,12 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       map.addSource("roads", { type: "geojson", data: empty() }); map.addLayer({ id: "roads-line", type: "line", source: "roads", paint: { "line-color": ["interpolate", ["linear"], ["get", "risk"], 0, "#4fd1c5", .5, "#f7b955", 1, "#ff5c68"], "line-width": 4, "line-opacity": .85 } });
       map.addSource("fastest", { type: "geojson", data: empty() }); map.addLayer({ id: "fastest-line", type: "line", source: "fastest", paint: { "line-color": "#e8edf1", "line-width": 7, "line-opacity": .7, "line-dasharray": [1.5, 1.5] } });
       map.addSource("safest", { type: "geojson", data: empty() }); map.addLayer({ id: "safest-line", type: "line", source: "safest", paint: { "line-color": "#39c8d7", "line-width": 6, "line-opacity": .95 } });
+      map.addSource("closures", { type: "geojson", data: empty() }); map.addLayer({ id: "closures-line", type: "line", source: "closures", layout: { "line-cap": "round" }, paint: { "line-color": ["match", ["get", "kind"], "CLOSED", "#ff3b4e", "SLOW", "#f7b955", "#ff8a3d"], "line-width": 7, "line-opacity": ["match", ["get", "status"], "ACTIVE", 0.95, 0.45] } });
+      map.addSource("selection", { type: "geojson", data: empty() }); map.addLayer({ id: "selection-line", type: "line", source: "selection", layout: { "line-cap": "round" }, paint: { "line-color": "#e879f9", "line-width": 9, "line-opacity": 0.9 } });
+      map.addSource("proposed", { type: "geojson", data: empty() }); map.addLayer({ id: "proposed-line", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#35c79a", "line-width": 6, "line-opacity": 0.95 } });
       map.addSource("live", { type: "geojson", data: empty() }); map.addLayer({ id: "live-line", type: "line", source: "live", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#39c8d7", "line-width": 6, "line-opacity": .95 } });
       map.addSource("ends", { type: "geojson", data: empty() }); map.addLayer({ id: "ends-point", type: "circle", source: "ends", paint: { "circle-radius": 7, "circle-color": ["match", ["get", "role"], "origin", "#35c79a", "#ff5c68"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+      map.addSource("pins", { type: "geojson", data: empty() }); map.addLayer({ id: "pins-point", type: "circle", source: "pins", paint: { "circle-radius": 6, "circle-color": "#e879f9", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
       map.addSource("nav", { type: "geojson", data: empty() }); map.addLayer({ id: "nav-point", type: "circle", source: "nav", paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-color": "#39c8d7", "circle-stroke-width": 4 } });
     });
     mapRef.current = map; return () => { map.remove(); mapRef.current = null; };
@@ -38,6 +53,12 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       const feature = (coordinates?: number[][]): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: coordinates ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } }] : [] });
       (map.getSource("fastest") as GeoJSONSource).setData(feature(routes?.fastest.geometry.coordinates)); (map.getSource("safest") as GeoJSONSource).setData(feature(routes?.safest.geometry.coordinates));
       (map.getSource("live") as GeoJSONSource).setData(feature(liveRoute));
+      map.setPaintProperty("live-line", "line-color", liveBlocked ? "#ff3b4e" : "#39c8d7");
+      map.setPaintProperty("live-line", "line-dasharray", liveBlocked ? [1, 1.5] : [1, 0]);
+      (map.getSource("proposed") as GeoJSONSource).setData(feature(proposedRoute));
+      (map.getSource("closures") as GeoJSONSource).setData(closures ?? empty());
+      (map.getSource("selection") as GeoJSONSource).setData(selection ?? empty());
+      (map.getSource("pins") as GeoJSONSource).setData({ type: "FeatureCollection", features: (pins ?? []).map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) });
       const point = (role: string, at?: Coordinate): GeoJSON.Feature[] => at ? [{ type: "Feature", properties: { role }, geometry: { type: "Point", coordinates: [at.lon, at.lat] } }] : [];
       (map.getSource("ends") as GeoJSONSource).setData({ type: "FeatureCollection", features: [...point("origin", origin), ...point("destination", destination)] });
       (map.getSource("nav") as GeoJSONSource).setData({ type: "FeatureCollection", features: navigationPoint ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: navigationPoint } }] : [] });
@@ -45,6 +66,6 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
     };
     if (map.isStyleLoaded()) update(); else map.once("load", update);
     return () => { map.off("load", update); };
-  }, [context, grid, routes, showGrid, showRoads, navigationPoint, liveRoute, origin, destination]);
-  return <div ref={host} aria-label="Kathmandu routing map" className="absolute inset-0" />;
+  }, [context, grid, routes, showGrid, showRoads, navigationPoint, liveRoute, origin, destination, liveBlocked, proposedRoute, closures, selection, pins]);
+  return <div ref={host} aria-label={ariaLabel} className="absolute inset-0" />;
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.enums import (
     EvidenceStatus,
@@ -27,6 +27,8 @@ class RoutePlanRequest(BaseModel):
     mode: RoutingMode = RoutingMode.SAFEST
     vehicle: Vehicle = Vehicle.CAR
     frame: str = "NOW"
+    #: Leave out to leave now. Roads are judged at the time you would reach them.
+    depart_at: AwareDatetime | None = None
 
     @field_validator("frame")
     @classmethod
@@ -84,6 +86,8 @@ class RouteResponse(BaseModel):
     provenance: dict[str, Any]
     data_freshness: dict[str, Any]
     calculation_ms: float = 0.0
+    depart_at: datetime | None = None
+    arrive_at: datetime | None = None
 
 
 class RouteComparisonResponse(BaseModel):

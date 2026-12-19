@@ -103,3 +103,10 @@ class CalculatedRoute:
     vehicle: Vehicle = Vehicle.CAR
     #: Time spent finding the route, for performance reporting.
     calculation_ms: float = 0.0
+    #: When the trip starts; every road was judged at the time it is reached.
+    depart_at: datetime | None = None
+    #: Per entry of ``edges``: the network edge index and the estimated seconds
+    #: after departure when the traveller enters and leaves it.
+    edge_index: list[int] = field(default_factory=list)
+    edge_start_s: list[float] = field(default_factory=list)
+    edge_end_s: list[float] = field(default_factory=list)
