@@ -176,24 +176,42 @@ Far from a road: "road_stretch_id": null, "road_status": null,
 `RATE_LIMITED` or `REPORTS_UNAVAILABLE`. A duplicate (same `source_id`) answers
 with `road_stretch_id` and `road_status` too.
 
-### My reports: `GET /me/reports?limit=50` (new, signed in)
+### My reports: `GET /observations/mine?limit=100` (new, signed in)
 
-Newest first, the caller's civic reports and road reports:
+The one "my reports" endpoint (the citizen app's version). Newest first, the
+caller's civic reports, each with its incident and its road:
 
 ```json
 [
-  {"kind": "observation", "id": "...", "submitted_at": "...", "observed_at": "...",
-   "category": "FALLEN_TREE", "description": null, "incident_id": null,
-   "road_stretch_id": "st-c0e3...", "road_status": "likely_blocked",
-   "road_condition": "IMPASSABLE"},
-  {"kind": "road_report", "id": "...", "submitted_at": "...", "observed_at": "...",
-   "road_stretch_id": "st-c0e3...", "road_status": "likely_blocked",
-   "road_condition": "IMPASSABLE", "notes": "knee-deep"}
+  {"observation_id": "...", "client_id": "phone-123", "category": "FALLEN_TREE",
+   "description": null, "latitude": 27.7001, "longitude": 85.303,
+   "observed_at": "...", "received_at": "...",
+   "incident": {"id": "...", "status": "RESOLVED", "resolved_at": "...",
+                "confirmed_by_reporter": false, "can_respond": true, "respond_until": "...",
+                "resolution": {"resolution_type": "REPAIRED", "note": "...",
+                               "after_photo_recorded": true,
+                               "after_photo_url": "https://...signed, works for 5 minutes"}},
+   "road_stretch_id": "st-c0e3...",
+   "road_status": {"status": "LIKELY_BLOCKED", "label": "likely_blocked",
+                   "confidence": 0.58, "reasons": ["CITIZEN_BLOCKED", "INDEPENDENT_CITIZENS"]},
+   "road_condition": "IMPASSABLE"}
 ]
 ```
 
-`road_status` is the road's status now; it is `null` for a report not linked to
-a road.
+Each row also has `photo_ai`: `null` with no photos;
+`{"status": "not_assessed", "reason": "CIVIX_DAMAGE_MODEL is not set", "photos": 1}`
+when photo AI is off; `{"status": "pending", "photos": 1}` before the worker
+has looked; and when it has:
+`{"status": "assessed", "model_version": "...", "detections": [{"class": "pothole",
+"confidence": 0.81, "box": [x1, y1, x2, y2]}], "road_condition": "DIFFICULT",
+"photos": 1, "photos_assessed": 1}` (boxes are fractions of the photo's width and
+height; `failed` means the photo was never uploaded or couldn't be read).
+`POST /observations` answers with the same `photo_ai` field (never `assessed` yet).
+
+`road_status` is the road's verdict now; `status` is the rules' word (`CLOSED`,
+`LIKELY_BLOCKED`, `CAUTION`, `OPEN`, `UNKNOWN`) and `label` the four-word form
+(`closed`, `likely_blocked`, `caution`, `ok`). It is `null` for a report not
+linked to a road. `incident` is `null` until the report is processed.
 
 ## 3. Route planning
 
@@ -217,6 +235,7 @@ bounds).
 
 New: `GET /routing/rain` (public): whether live rain is in use.
 `{"source": "open-meteo", "attribution": "Weather data by Open-Meteo.com (CC BY 4.0)",
+"risk_scale": "reporting-rate heuristic, not a flood probability: ...",
 "available": true, "last_success_at": "...", "cells": 24, "wet_cells": 3}`. When
 `available` is false (the last fetch failed or is over 90 minutes old) the risk
 table has no effect on routes, and assessments show the reason
@@ -240,7 +259,8 @@ Plan a route, then follow it with its `id` as the trip id:
 
 The event stream sends `event: status` (data is a `TripStatus`, `id` is the
 revision) now and on every change, `: keep-alive` comments every 15 s,
-`event: gone` when the trip expired (plan again), and `event: error` with
+`event: gone` when the trip expired (plan again), `event: alert` when an alert
+about this trip is sent to someone following it (see section 10), and `event: error` with
 `{"code": "TRIP_STORE_UNAVAILABLE"}`. Answers: `404` for an unknown trip,
 `409 PROPOSAL_GONE` for an old suggestion, `503 TRIP_STORE_UNAVAILABLE` when
 Redis is down. Trips live in Redis, so any API process can serve any trip.
@@ -296,11 +316,13 @@ at each moment. Nothing is stored and nothing live changes.
 The answer has `simulated: true`, `notice`, `rain_model`, `frames` and
 `summary`. Each frame has `at`, `events` (positions in the request), `changed`,
 `stretches` (`status`, `confidence`, `reasons`, and `rain` with
-`mm_last_3h`, `mm_last_24h` and `risk_scale`) and, with a trip, `route`.
+`mm_last_3h`, `mm_last_24h`, `risk_scale`, `risk_scale_kind` and `available`)
+and, with a trip, `route`. `rain_model` has `heuristic` and
+`reporting_rate_thresholds_mm` (it replaced `full_effect_mm`).
 `rain_model` explains the rules: the risk table's `risk` is a relative
 percentile index, not a probability; its confidence is capped at 0.65; rows with
 `assessed: false` carry no signal; and its weight is multiplied by
-`min(1, max(rain_3h / 30 mm, rain_24h / 75 mm))`, so with no rain it has no
+`min(1, max(rain_3h / 30 mm, rain_24h / 50 mm))` (a reporting-rate heuristic: flood reports rise past those totals; not a flood probability), so with no rain it has no
 effect. Rainfall alone never becomes risk. `risk_rows` is optional; without it
 the server's risk table is used. Limits: 500 events, 200 frames, 7 days.
 
@@ -338,6 +360,38 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
 No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `source_type` and `confidence` in `POST /routing/evidence`.
 
+## 10. Alerts (new)
+
+Signed-in people follow a saved area or a planned trip and get an alert when a road
+there **changes to** `LIKELY_BLOCKED` (citizen reports) or `CLOSED` (official), or when
+rain passes a reporting-rate threshold from `rules.Params` (30 mm in 3 h, 50 mm in
+24 h: a heuristic, not a flood forecast). Text comes in English and Nepali from fixed
+templates. The same news reaches a person at most once per quiet period (2 h), and
+at most 6 alerts an hour are sent live or to the phone; the rest are listed with
+`delivery: "RATE_LIMITED"`.
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS` |
+| `GET /alerts/subscriptions` | | the active ones |
+| `DELETE /alerts/subscriptions/{id}` | | `204` (past alerts stay listed) |
+| `GET /alerts?unread_only=&limit=&before=` | | `{"unread", "alerts": [Alert]}`, newest first |
+| `POST /alerts/{id}/read`, `POST /alerts/read-all` | | the alert / `{"marked"}` |
+| `GET /alerts/events` | `Authorization` header | Server-Sent Events: `event: ready`, then `event: alert` (data is an `Alert`, `id` its id), keep-alives every 15 s |
+| `GET /alerts/cap.xml` | public | Atom feed of CAP 1.2 messages, **official alerts only** |
+| `GET /alerts/cap/{identifier}.xml` | public | one CAP 1.2 message (`application/cap+xml`) |
+
+`Alert`: `id`, `kind` (`ROAD_STATUS`, `RAIN`), `status` (`CLOSED`, `LIKELY_BLOCKED`,
+null for rain), `source` (`OFFICIAL`, `CITIZEN_REPORTS`, `RAIN_HEURISTIC`),
+`stretch_id`, `subscription_id`, `title` and `body` (each `{"en", "ne"}`), `data`,
+`delivery`, `push_status`, `created_at`, `read_at`.
+
+A trip subscription stops after 24 hours unless `expires_at` says otherwise. The
+CAP feed holds published incident alerts and official road closures in effect, with
+public fields only (no staff names or notes); citizen verdicts, photo AI and rain
+never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
+(default) or `log`; no provider is connected yet.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
@@ -345,7 +399,10 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
 `DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
-`RAIN_FEED_MAX_AGE_MINUTES`. The Celery worker now runs
-`celery -A app.rain.worker.celery_app worker --beat`, which adds the rain job to
-the existing outbox job.
+`RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
+`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
+`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CAP_SENDER`,
+`CAP_SENDER_NAME`. The Celery worker now runs
+`celery -A app.celery_entry.celery_app worker --beat`, which adds the rain, photo AI
+and alert jobs to the existing outbox job.
 `IDENTITY_PROXY_SHARED_SECRET` is no longer read.

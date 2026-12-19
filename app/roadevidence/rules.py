@@ -118,14 +118,28 @@ class Params:
     risk_confidence_cap: float = 0.65
     rain_short_window: timedelta = timedelta(hours=3)
     rain_long_window: timedelta = timedelta(hours=24)
-    #: Rain over the short window at which the risk table has its full effect.
-    rain_full_short_mm: float = 30.0
-    #: Rain over the long window at which the risk table has its full effect.
-    rain_full_long_mm: float = 75.0
+    #: REPORTING-RATE HEURISTIC, NOT A FLOOD PROBABILITY. Citizens' flood reports rise
+    #: past about this much rain in the short window. The risk table's effect ramps
+    #: up with rain and is full at this total.
+    rain_report_rate_short_mm: float = 30.0
+    #: The same heuristic over the long window: reports rise past about 50 mm in 24 h.
+    rain_report_rate_long_mm: float = 50.0
 
     # --- linking a GPS report to a road ---
     #: A report is linked to the nearest road stretch only if it is at most this far away.
     report_snap_max_m: float = 40.0
+
+    # --- alerts to subscribers (app/alerts) ---
+    #: The same news (same road and status, or same rain window) to the same person is
+    #: not repeated within this time, so a road flapping between statuses doesn't spam.
+    alert_quiet_period: timedelta = timedelta(hours=2)
+    #: At most this many alerts per person per hour are sent live or to the phone.
+    #: The rest are still listed in the app, marked as held back.
+    alert_user_hourly_limit: int = 6
+    #: A saved area is a circle no larger than this.
+    alert_area_max_radius_m: float = 3000.0
+    #: At most this many active subscriptions per person.
+    alert_max_subscriptions: int = 20
 
 
 DEFAULT_PARAMS = Params()
@@ -185,6 +199,7 @@ class RainTotals:
             f"mm_last_{_hours(params.rain_short_window)}h": round(self.short_mm, 2),
             f"mm_last_{_hours(params.rain_long_window)}h": round(self.long_mm, 2),
             "risk_scale": round(rain_scale(self, params), 3),
+            "risk_scale_kind": "reporting-rate heuristic, not a flood probability",
             "available": self.available,
         }
 
@@ -193,12 +208,23 @@ def _hours(window: timedelta) -> str:
     return f"{window.total_seconds() / 3600:g}"
 
 
+#: Said wherever the rain scale is shown, so nobody reads it as a chance of flooding.
+RAIN_HEURISTIC = (
+    "reporting-rate heuristic, not a flood probability: citizens' flood reports rise "
+    "past about 30 mm of rain in 3 h or 50 mm in 24 h"
+)
+
+
 def rain_scale(rain: RainTotals | None, params: Params) -> float:
-    """0 with no rain, 1 at the full-effect totals; whichever window is wetter decides."""
+    """0 with no rain, 1 at the reporting-rate thresholds; the wetter window decides.
+
+    This is a reporting-rate heuristic (when people start reporting floods), not a
+    flood probability.
+    """
     if rain is None or not rain.available:
         return 0.0
-    short = max(0.0, rain.short_mm) / params.rain_full_short_mm
-    long = max(0.0, rain.long_mm) / params.rain_full_long_mm
+    short = max(0.0, rain.short_mm) / params.rain_report_rate_short_mm
+    long = max(0.0, rain.long_mm) / params.rain_report_rate_long_mm
     return min(1.0, max(short, long))
 
 
@@ -484,8 +510,9 @@ def assess(
                     Reason(
                         "RISK_TABLE",
                         f"The risk table ranks this stretch at the {rank} (a relative index, "
-                        f"not a probability; confidence {confidence:.2f}), scaled by recent "
-                        f"rain to {scale:.0%} of its full effect.",
+                        f"not a probability; confidence {confidence:.2f}), scaled to "
+                        f"{scale:.0%} of its full effect by a rain reporting-rate heuristic "
+                        "(not a flood probability).",
                         Source.RISK_TABLE,
                         weight,
                         None,
