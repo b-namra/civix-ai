@@ -47,3 +47,8 @@ Thumbs.db
 frontend/public/map/*.pmtiles
 map-data/
 frontend/screenshots/
+
+# Model weights never go in git (photo AI reads CIVIX_DAMAGE_MODEL from outside the repo)
+models/
+*.onnx
+*.pt
