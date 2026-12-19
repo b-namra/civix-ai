@@ -197,6 +197,16 @@ class Settings(BaseSettings):
     #: How often the worker looks for new report photos, and how many per run.
     photo_ai_poll_seconds: float = 30.0
     photo_ai_batch: int = 20
+    #: Alerts: how often the worker looks for road changes and rain to alert about.
+    alerts_poll_seconds: float = 30.0
+    #: Where live alerts travel between the worker and API processes. ``redis`` (default)
+    #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
+    alert_stream_store: Literal["redis", "memory"] = "redis"
+    #: Phone push. ``none``: off. ``log``: write each push to the log (no provider yet).
+    alerts_push_provider: Literal["none", "log"] = "none"
+    #: CAP feed: the sender id and name in every message (``/alerts/cap.xml``).
+    cap_sender: str = "civix-ai.local"
+    cap_sender_name: str = "Civix AI (official road and incident alerts)"
     #: How many reverse proxies in front of the API append to X-Forwarded-For.
     #: 0 means the header is ignored and the socket address is used.
     trusted_proxy_hops: int = 0

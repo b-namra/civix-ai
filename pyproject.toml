@@ -52,6 +52,7 @@ dev = [
     "mypy>=1.11",
     "httpx>=0.27",
     "respx>=0.21",
+    "lxml>=5.0",  # validates the CAP feed against the OASIS schema in tests
     "alembic>=1.13",
     "faker>=24.0",
 ]

@@ -259,7 +259,8 @@ Plan a route, then follow it with its `id` as the trip id:
 
 The event stream sends `event: status` (data is a `TripStatus`, `id` is the
 revision) now and on every change, `: keep-alive` comments every 15 s,
-`event: gone` when the trip expired (plan again), and `event: error` with
+`event: gone` when the trip expired (plan again), `event: alert` when an alert
+about this trip is sent to someone following it (see section 10), and `event: error` with
 `{"code": "TRIP_STORE_UNAVAILABLE"}`. Answers: `404` for an unknown trip,
 `409 PROPOSAL_GONE` for an old suggestion, `503 TRIP_STORE_UNAVAILABLE` when
 Redis is down. Trips live in Redis, so any API process can serve any trip.
@@ -359,6 +360,38 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
 No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `source_type` and `confidence` in `POST /routing/evidence`.
 
+## 10. Alerts (new)
+
+Signed-in people follow a saved area or a planned trip and get an alert when a road
+there **changes to** `LIKELY_BLOCKED` (citizen reports) or `CLOSED` (official), or when
+rain passes a reporting-rate threshold from `rules.Params` (30 mm in 3 h, 50 mm in
+24 h: a heuristic, not a flood forecast). Text comes in English and Nepali from fixed
+templates. The same news reaches a person at most once per quiet period (2 h), and
+at most 6 alerts an hour are sent live or to the phone; the rest are listed with
+`delivery: "RATE_LIMITED"`.
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS` |
+| `GET /alerts/subscriptions` | | the active ones |
+| `DELETE /alerts/subscriptions/{id}` | | `204` (past alerts stay listed) |
+| `GET /alerts?unread_only=&limit=&before=` | | `{"unread", "alerts": [Alert]}`, newest first |
+| `POST /alerts/{id}/read`, `POST /alerts/read-all` | | the alert / `{"marked"}` |
+| `GET /alerts/events` | `Authorization` header | Server-Sent Events: `event: ready`, then `event: alert` (data is an `Alert`, `id` its id), keep-alives every 15 s |
+| `GET /alerts/cap.xml` | public | Atom feed of CAP 1.2 messages, **official alerts only** |
+| `GET /alerts/cap/{identifier}.xml` | public | one CAP 1.2 message (`application/cap+xml`) |
+
+`Alert`: `id`, `kind` (`ROAD_STATUS`, `RAIN`), `status` (`CLOSED`, `LIKELY_BLOCKED`,
+null for rain), `source` (`OFFICIAL`, `CITIZEN_REPORTS`, `RAIN_HEURISTIC`),
+`stretch_id`, `subscription_id`, `title` and `body` (each `{"en", "ne"}`), `data`,
+`delivery`, `push_status`, `created_at`, `read_at`.
+
+A trip subscription stops after 24 hours unless `expires_at` says otherwise. The
+CAP feed holds published incident alerts and official road closures in effect, with
+public fields only (no staff names or notes); citizen verdicts, photo AI and rain
+never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
+(default) or `log`; no provider is connected yet.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
@@ -367,7 +400,9 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
-`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`. The Celery worker now runs
-`celery -A app.celery_entry.celery_app worker --beat`, which adds the rain and
-photo AI jobs to the existing outbox job.
+`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
+`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CAP_SENDER`,
+`CAP_SENDER_NAME`. The Celery worker now runs
+`celery -A app.celery_entry.celery_app worker --beat`, which adds the rain, photo AI
+and alert jobs to the existing outbox job.
 `IDENTITY_PROXY_SHARED_SECRET` is no longer read.
