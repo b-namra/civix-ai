@@ -149,10 +149,10 @@ async def test_anonymous_citizens_and_viewers_cannot_create_closures(world: Worl
     bad = {"Authorization": "Bearer not-a-real-token"}
     assert (await world.client.post(url, json=_closure(bc), headers=bad)).status_code == 401
 
-    citizen = await world.official(UserRole.CITIZEN)
-    response = await world.login(citizen)
-    assert response.status_code == 401
-    assert response.json()["detail"]["code"] == "LOGIN_FAILED"
+    # There is one login. A citizen can sign in, but their role grants no closure rights.
+    citizen = await world.token(UserRole.CITIZEN)
+    response = await world.client.post(url, json=_closure(bc), headers=citizen)
+    assert response.status_code == 403
 
     viewer = await world.token(UserRole.MUNICIPAL_VIEWER)
     response = await world.client.post(url, json=_closure(bc), headers=viewer)

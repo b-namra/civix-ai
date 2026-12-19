@@ -48,6 +48,7 @@ from app.domain.enums import (
     RoadEvidenceSource,
     RoutingMode,
 )
+from app.roadevidence import models as road_evidence_models  # noqa: F401
 
 SRID_WGS84 = 4326
 

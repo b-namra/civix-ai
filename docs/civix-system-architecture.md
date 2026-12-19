@@ -11,8 +11,7 @@ municipal client remain in place. This phase adds the canonical backend core.
 ```mermaid
 flowchart LR
   Citizen[Citizen clients] --> PublicAPI[Public API]
-  Municipal[Municipal client] --> Proxy[OIDC identity proxy]
-  Proxy --> MunicipalAPI[Municipal API + RBAC]
+  Municipal[Municipal client] --> MunicipalAPI[Municipal API + RBAC]
   PublicAPI --> Core[FastAPI application]
   MunicipalAPI --> Core
   Core --> PG[(PostgreSQL + PostGIS)]
@@ -27,8 +26,8 @@ flowchart LR
 ## Boundaries
 
 - API routes orchestrate only; domain/application services own decisions.
-- The identity provider authenticates; Civix enforces permissions and tenant
-  boundaries server-side. Direct role headers without the proxy secret fail.
+- Civix's one login authenticates; Civix enforces permissions and tenant
+  boundaries server-side. Role headers are ignored.
 - Original media stays private. Only a separate privacy-processed object key is
   eligible for a public response.
 - The transactional `domain_events` outbox is the reliability boundary between
@@ -40,7 +39,7 @@ flowchart LR
 ## Deployment
 
 Local Compose provides PostGIS, Redis, MinIO, the API, and a Celery worker.
-Production should pin container digests, terminate TLS at the identity proxy,
+Production should pin container digests, terminate TLS at the ingress,
 use managed secrets, create private/public buckets with separate policies, and
 run migrations as a release step rather than in every application replica.
 

@@ -202,7 +202,7 @@ async def test_active_trip_is_warned_when_road_ahead_closes_and_ignores_roads_be
 
     route = await service.plan(FROM, TO, RoutingMode.FASTEST, vehicle=Vehicle.CAR)
     assert _segments(route) == [ab, bc, cd]
-    trip = service.live.open(route)
+    trip = await service.live.open(route)
     await service.live.check(trip)
     assert trip.state == "OK" and trip.proposal is None
 
@@ -219,13 +219,13 @@ async def test_active_trip_is_warned_when_road_ahead_closes_and_ignores_roads_be
     assert proposal.old_remaining_s == pytest.approx(route.duration_seconds, abs=2)
 
     # Keeping the old route leaves it marked as blocked, never as usable.
-    service.live.keep(trip, proposal.id)
+    await service.live.keep(trip, proposal.id)
     await service.live.check(trip)
     assert trip.state == "BLOCKED_AHEAD" and trip.proposal is None
 
     # A second traveller has already passed the closed stretch: no warning.
     updates.set()
-    passed = service.live.open(await service.plan(FROM, TO, RoutingMode.FASTEST))
+    passed = await service.live.open(await service.plan(FROM, TO, RoutingMode.FASTEST))
     await service.live.report_position(passed, _pt(85.3050), datetime.now(tz=UTC))
     updates.set(_effect(bc, datetime.now(tz=UTC), None))
     await service.live.check(passed)
@@ -238,7 +238,7 @@ async def test_small_gains_are_ignored_and_large_ones_offered(
 ) -> None:
     _, ab, bc, cd = _main()
     service, updates = _service()
-    trip = service.live.open(await service.plan(FROM, TO, RoutingMode.FASTEST))
+    trip = await service.live.open(await service.plan(FROM, TO, RoutingMode.FASTEST))
     await service.live.check(trip)
     slow = _effect(bc, datetime.now(tz=UTC), None, blocked=frozenset(), kind="SLOW", factor=10.0)
     updates.set(slow)
@@ -251,7 +251,7 @@ async def test_small_gains_are_ignored_and_large_ones_offered(
     updates.set(slow)  # new version, as if the update was edited
     await service.live.check(trip)
     assert trip.proposal is not None and trip.proposal.kind == "FASTER_ROUTE"
-    accepted = service.live.accept(trip, trip.proposal.id)
+    accepted = await service.live.accept(trip, trip.proposal.id)
     assert bc not in _segments(accepted)
 
 

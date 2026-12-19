@@ -16,6 +16,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from app.domain.enums import (
     EvidenceStatus,
@@ -31,7 +32,11 @@ from app.routing.engine import InMemoryRoutingEngine, NetworkRoutingEngine, Rout
 from app.routing.live import LiveTrips
 from app.routing.network import NetworkInfo, RoadNetwork
 from app.routing.road_updates import RoadUpdateStore
+from app.routing.trip_store import InMemoryTripStore, RedisTripStore, TripStore
 from app.routing.types import CalculatedRoute, EvidenceRecord, RouteExplanation, RoutePoint
+
+if TYPE_CHECKING:
+    from app.roadevidence.store import RoadEvidenceBoard
 
 logger = logging.getLogger(__name__)
 
@@ -92,19 +97,30 @@ class RoutingService:
         *,
         provider: LiveNetworkProvider | None = None,
         updates: RoadUpdateStore | None = None,
+        evidence_board: RoadEvidenceBoard | None = None,
+        trip_store: TripStore | None = None,
     ) -> None:
         if engine is None and provider is None:
             raise ValueError("RoutingService needs an engine or a network provider")
         self._engine = engine
         self._provider = provider
         self.updates = updates
+        #: Citizen reports, photo results and the risk table, judged by the rules in
+        #: ``app/roadevidence/rules.py``. Official updates are read from ``updates``.
+        # Imported here: the evidence store itself imports routing's condition types.
+        from app.roadevidence.store import RoadEvidenceBoard
+
+        self.evidence_board = evidence_board or RoadEvidenceBoard(
+            officials=updates.effects if updates is not None else None
+        )
+        self.evidence_board.subscribe(self._on_updates_changed)
         self.routes: OrderedDict[str, CalculatedRoute] = OrderedDict()
         self.evidence: dict[str, EvidenceRecord] = {}
         self._board: RoadConditions | None = None
         self._board_key: tuple[object, ...] | None = None
         self._board_count = 0
         self._updates_loaded = False
-        self.live = LiveTrips(self._live_context, self._replan)
+        self.live = LiveTrips(self._live_context, self._replan, trip_store)
         self._tasks: set[asyncio.Task[None]] = set()
         if updates is not None:
             updates.subscribe(self._on_updates_changed)
@@ -165,14 +181,17 @@ class RoutingService:
                     ) from exc
                 logger.warning("Road update refresh failed; using the last copy: %s", exc)
         evidence = self.active_evidence()
+        await self.evidence_board.ensure_fresh()
         key = (
             id(network),
             self.updates.version if self.updates is not None else 0,
+            self.evidence_board.version,
             tuple(sorted((r.id, r.status.value, r.expires_at) for r in evidence)),
         )
         if self._board is None or key != self._board_key:
             effects = self.updates.effects() if self.updates is not None else []
             effects += effects_from_evidence(evidence)
+            effects += self.evidence_board.effects()
             self._board_count += 1
             self._board = RoadConditions(network, effects, version=str(self._board_count))
             self._board_key = key
@@ -320,7 +339,7 @@ class RoutingService:
 
     async def reroute(self, route_id: str) -> tuple[CalculatedRoute, bool, str]:
         """One-off check of a stored route; the live trip checker makes the decision."""
-        trip = self.live.open(self.routes[route_id])
+        trip = await self.live.open(self.routes[route_id])
         trip.kept.clear()  # an explicit check always reports the current state
         trip.proposal = None
         await self.live.check(trip, force=True)
@@ -346,13 +365,23 @@ class RoutingService:
                 logger.exception("Periodic live trip check failed")
 
 
+def default_trip_store() -> TripStore:
+    """Redis for the real app. ``TRIP_STORE=memory`` is for tests and local tools only."""
+    idle = settings.live_trip_idle_minutes * 60
+    if settings.trip_store == "memory":
+        return InMemoryTripStore(idle)
+    return RedisTripStore.from_url(settings.redis_url, idle)
+
+
 def build_demo_service() -> RoutingService:
     nodes, edges = build_demo_topology()
     info = NetworkInfo(
         source="SIMULATED_DEMO",
         attribution="Demo topology at real place coordinates; not an OSM extract.",
     )
-    return RoutingService(InMemoryRoutingEngine(nodes, edges, info))
+    return RoutingService(
+        InMemoryRoutingEngine(nodes, edges, info), trip_store=default_trip_store()
+    )
 
 
 def build_live_service() -> RoutingService:
@@ -368,8 +397,24 @@ def build_live_service() -> RoutingService:
         async with get_session_factory()() as session:
             return await load_network(session)
 
+    from app.roadevidence.risk_table import FileRiskSource, SqlRiskSource
+    from app.roadevidence.store import RoadEvidenceBoard, SqlRepository
+
+    def session() -> Any:
+        return get_session_factory()()
+
+    updates = RoadUpdateStore.for_database()
+    risk = (
+        FileRiskSource(settings.road_risk_table_file)
+        if settings.road_risk_table_file
+        else SqlRiskSource(session)
+    )
+    board = RoadEvidenceBoard(SqlRepository(session), risk=risk, officials=updates.effects)
     return RoutingService(
-        provider=LiveNetworkProvider(load, latest), updates=RoadUpdateStore.for_database()
+        provider=LiveNetworkProvider(load, latest),
+        updates=updates,
+        evidence_board=board,
+        trip_store=default_trip_store(),
     )
 
 

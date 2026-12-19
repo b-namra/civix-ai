@@ -1,4 +1,8 @@
-"""Official sign-in: password check, session tokens and the request dependency.
+"""The one sign-in for the whole API: password check, session tokens, request dependencies.
+
+Officials, citizens and the mobile app all sign in here and send the same
+``Authorization: Bearer <token>``. What a person may do comes from the role on
+their ``users`` row, never from anything in the request.
 
 How it works
 ------------
@@ -12,7 +16,9 @@ How it works
 3. Each protected request hashes the token, looks it up, and checks it isn't
    expired or revoked and that the user is still active and still an official.
    The role and municipality come from the ``users`` row, never the request.
-4. Logout revokes the session. Citizens never need to sign in to route.
+4. Logout revokes the session. Routing and the public map need no sign-in.
+5. Citizens create their own account with ``register_citizen``; that can only ever
+   make a CITIZEN. Official accounts are created by an administrator script.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.core_models import Municipality, User
@@ -33,7 +40,7 @@ from app.domain.enums import UserRole
 from app.domain.models import OfficialCredential, OfficialSession
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
-from app.security.passwords import DUMMY_HASH, verify_password
+from app.security.passwords import DUMMY_HASH, hash_password, verify_password
 from app.security.rbac import Permission, Principal
 
 LOGIN_FAILED = "Wrong username or password, or the account is locked. Try again later."
@@ -41,6 +48,10 @@ OFFICIAL_ROLES = frozenset(UserRole) - {UserRole.CITIZEN}
 
 
 class LoginError(Exception):
+    pass
+
+
+class UsernameTaken(Exception):
     pass
 
 
@@ -90,7 +101,7 @@ async def login(
             credential.failed_attempts = 0
         await db.commit()
         raise LoginError(LOGIN_FAILED)
-    if not user.is_active or user.role not in OFFICIAL_ROLES:
+    if not user.is_active:
         raise LoginError(LOGIN_FAILED)
     credential.failed_attempts = 0
     credential.locked_until = None
@@ -128,7 +139,7 @@ async def resolve_token(
     # A password change ends every session started before it.
     if session.created_at < credential.password_changed_at:
         return None
-    if not user.is_active or user.role not in OFFICIAL_ROLES:
+    if not user.is_active:
         return None
     return OfficialIdentity(
         principal=Principal(
@@ -136,6 +147,7 @@ async def resolve_token(
             role=user.role,
             municipality_id=user.municipality_id,
             external_subject=user.external_subject,
+            account_created_at=user.created_at,
         ),
         session_id=session.id,
         username=credential.username,
@@ -143,6 +155,58 @@ async def resolve_token(
         municipality_name=municipality.name if municipality else None,
         expires_at=session.expires_at,
     )
+
+
+async def register_citizen(
+    db: AsyncSession,
+    *,
+    username: str,
+    password: str,
+    municipality_code: str,
+    display_name: str | None = None,
+) -> None:
+    """Create a CITIZEN account. The role is fixed here; a request can never choose it.
+
+    Raises ``ValueError`` for a short password or unknown municipality, and
+    :class:`UsernameTaken` when the username exists.
+    """
+    name = normalize_username(username)
+    municipality = (
+        (await db.execute(select(Municipality).where(Municipality.code == municipality_code)))
+        .scalars()
+        .first()
+    )
+    if municipality is None:
+        raise ValueError("Unknown municipality")
+    password_hash = hash_password(password)  # raises ValueError if too short
+    if (
+        await db.execute(select(OfficialCredential).where(OfficialCredential.username == name))
+    ).first():
+        raise UsernameTaken(name)
+    user = User(
+        id=uuid.uuid4(),
+        external_subject=f"citizen:{name}",
+        municipality_id=municipality.id,
+        role=UserRole.CITIZEN,
+        display_name=display_name,
+        is_active=True,
+    )
+    db.add(user)
+    await db.flush()
+    db.add(
+        OfficialCredential(
+            user_id=user.id,
+            username=name,
+            password_hash=password_hash,
+            failed_attempts=0,
+            password_changed_at=datetime.now(tz=UTC) - timedelta(seconds=1),
+        )
+    )
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # two sign-ups with the same name at once
+        await db.rollback()
+        raise UsernameTaken(name) from exc
 
 
 async def revoke(db: AsyncSession, session_id: uuid.UUID) -> None:
@@ -156,16 +220,17 @@ def _bearer(authorization: str | None) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "NOT_SIGNED_IN", "message": "Sign in as an official first."},
+            detail={"code": "NOT_SIGNED_IN", "message": "Sign in first."},
             headers={"WWW-Authenticate": "Bearer"},
         )
     return authorization[7:].strip()
 
 
-async def get_official(
+async def get_identity(
     authorization: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> OfficialIdentity:
+    """The signed-in person, of any role. 401 if there is no valid session."""
     identity = await resolve_token(db, _bearer(authorization))
     if identity is None:
         raise HTTPException(
@@ -175,6 +240,18 @@ async def get_official(
                 "message": "Your session has ended. Sign in again.",
             },
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    return identity
+
+
+async def get_official(
+    identity: OfficialIdentity = Depends(get_identity),  # noqa: B008
+) -> OfficialIdentity:
+    """The signed-in person, who must be municipal staff (a citizen gets 403)."""
+    if identity.principal.role not in OFFICIAL_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "FORBIDDEN", "message": "This is for municipal staff only."},
         )
     return identity
 

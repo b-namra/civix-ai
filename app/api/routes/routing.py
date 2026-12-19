@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.application.road_update_schemas import (
@@ -33,13 +33,25 @@ from app.application.routing_schemas import (
     RouteResponse,
     RouteSegmentResponse,
 )
-from app.domain.enums import RoadEvidenceSource, RoutingMode
+from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
+from app.roadevidence.reporting import (
+    RateLimited,
+    RateLimiter,
+    RateLimiterUnavailable,
+    check_report_limits,
+    client_address,
+    get_report_limiter,
+    keyed_hash,
+)
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
 from app.routing.risk import FRAMES, build_demo_grid
 from app.routing.service import RoutingService, get_routing_service
+from app.routing.trip_store import TripStoreError
 from app.routing.types import CalculatedRoute, EvidenceRecord, RoutePoint
+from app.security.auth import optional_principal
+from app.security.rbac import Principal
 
 router = APIRouter(tags=["routing"])
 
@@ -225,15 +237,27 @@ def _trip_status(service: RoutingService, trip: Trip, *, with_route: bool = Fals
 
 async def _open_trip(trip_id: str) -> tuple[RoutingService, Trip]:
     service = get_routing_service()
-    trip = service.live.trips.get(trip_id)
-    if trip is None:
-        route = service.routes.get(trip_id)
-        if route is None:
-            raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
-        trip = service.live.open(route)
-        await _check(service, trip, force=True)
-    trip.touch()
+    try:
+        trip = await service.live.get(trip_id)
+        if trip is None:
+            route = service.routes.get(trip_id)
+            if route is None:
+                raise HTTPException(status_code=404, detail="Trip not found. Plan the route again.")
+            trip = await service.live.open(route)
+            await _check(service, trip, force=True)
+    except TripStoreError as exc:
+        raise _trip_store_error(exc) from exc
     return service, trip
+
+
+def _trip_store_error(exc: TripStoreError) -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "code": "TRIP_STORE_UNAVAILABLE",
+            "message": "Live trips are temporarily unavailable.",
+        },
+    )
 
 
 async def _check(service: RoutingService, trip: Trip, *, force: bool = False) -> None:
@@ -241,6 +265,8 @@ async def _check(service: RoutingService, trip: Trip, *, force: bool = False) ->
         await service.live.check(trip, force=force)
     except RoutingError as exc:
         raise _http_error(exc) from exc
+    except TripStoreError as exc:
+        raise _trip_store_error(exc) from exc
 
 
 @router.get("/routes/{trip_id}/live", response_model=TripStatus)
@@ -257,10 +283,10 @@ async def trip_status(trip_id: str) -> TripStatus:
 async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
     """Server-Sent Events: a ``status`` event now and whenever the trip changes."""
     service, trip = await _open_trip(trip_id)
-    queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
-    trip.queues.add(queue)
+    queue = service.live.subscribe(trip_id)
 
     async def stream() -> AsyncIterator[str]:
+        nonlocal trip
         try:
             yield "retry: 3000\n\n"
             while True:
@@ -271,12 +297,19 @@ async def trip_events(trip_id: str, request: Request) -> StreamingResponse:
                         await asyncio.wait_for(queue.get(), timeout=15)
                         break
                     except TimeoutError:
-                        trip.touch()
+                        await service.live.store.touch(trip_id)
                         yield ": keep-alive\n\n"
                     if await request.is_disconnected():
                         return
+                fresh = await service.live.get(trip_id, touch=False)
+                if fresh is None:  # it expired or was removed
+                    yield "event: gone\ndata: {}\n\n"
+                    return
+                trip = fresh
+        except TripStoreError:
+            yield 'event: error\ndata: {"code": "TRIP_STORE_UNAVAILABLE"}\n\n'
         finally:
-            trip.queues.discard(queue)
+            service.live.unsubscribe(trip_id, queue)
 
     return StreamingResponse(
         stream(),
@@ -303,7 +336,7 @@ async def trip_position(trip_id: str, payload: PositionRequest) -> TripStatus:
 async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.accept(trip, payload.proposal_id)
+        await service.live.accept(trip, payload.proposal_id)
     except KeyError as exc:
         raise HTTPException(
             409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
@@ -316,7 +349,7 @@ async def trip_accept(trip_id: str, payload: ProposalAnswer) -> TripStatus:
 async def trip_keep(trip_id: str, payload: ProposalAnswer) -> TripStatus:
     service, trip = await _open_trip(trip_id)
     try:
-        service.live.keep(trip, payload.proposal_id)
+        await service.live.keep(trip, payload.proposal_id)
     except KeyError as exc:
         raise HTTPException(
             409, detail={"code": "PROPOSAL_GONE", "message": "That suggestion is out of date."}
@@ -339,7 +372,48 @@ async def list_road_evidence() -> list[RoadEvidenceResponse]:
 
 
 @router.post("/routing/evidence", response_model=RoadEvidenceResponse, status_code=201)
-async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceResponse:
+async def submit_road_evidence(
+    payload: RoadEvidenceCreate,
+    request: Request,
+    principal: Principal | None = Depends(optional_principal),  # noqa: B008
+    limiter: RateLimiter = Depends(get_report_limiter),  # noqa: B008
+    x_device_id: str | None = Header(default=None, max_length=128),
+) -> RoadEvidenceResponse:
+    """Report the state of a road.
+
+    Anyone may report, but the server decides what a report is worth. A signed-in
+    citizen counts as one independent voice; an anonymous request is stored and
+    never counted. New accounts count for less, and one network address or device
+    counts once per stretch. Reports are limited per account and per address
+    (429 ``RATE_LIMITED``). No request can create official-level evidence: only
+    an official's road update (``/official/road-updates``) does that.
+    """
+    source_key = keyed_hash(client_address(request), "address")
+    device_key = keyed_hash(x_device_id, "device")
+    try:
+        await check_report_limits(
+            limiter,
+            account=str(principal.user_id) if principal else None,
+            source_key=source_key,
+        )
+    except RateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many reports. Try again later.",
+                "scope": exc.scope,
+            },
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except RateLimiterUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "REPORTS_UNAVAILABLE",
+                "message": "Road reports are temporarily unavailable.",
+            },
+        ) from exc
     service = get_routing_service()
     try:
         network = await service.network()
@@ -347,17 +421,68 @@ async def submit_road_evidence(payload: RoadEvidenceCreate) -> RoadEvidenceRespo
         raise _http_error(exc) from exc
     if not network.segment_exists(payload.road_segment_id):
         raise HTTPException(status_code=422, detail="Unknown road segment")
-    # No login exists on this endpoint, so every report is an anonymous citizen
-    # report and stays PENDING. It never closes a road.
-    record = service.submit_evidence(
-        segment_id=payload.road_segment_id,
-        condition=payload.condition,
-        source_type=RoadEvidenceSource.CITIZEN_REPORT,
-        confidence=None,
+    item = await service.evidence_board.submit_citizen(
+        payload.road_segment_id,
+        payload.condition,
+        reporter=str(principal.user_id) if principal else None,
         notes=payload.notes,
         media_reference=payload.media_reference,
+        source_key=source_key,
+        device_key=device_key,
+        reporter_since=principal.account_created_at if principal else None,
     )
-    return _evidence_response(record)
+    return RoadEvidenceResponse(
+        id=item.id,
+        source_type=RoadEvidenceSource.CITIZEN_REPORT,
+        road_segment_id=item.stretch_id,
+        condition=item.condition,
+        confidence=None,
+        verification_status=EvidenceStatus.PENDING,
+        observed_at=item.observed_at,
+        expires_at=item.observed_at + service.evidence_board.params.max_age,
+        provenance={
+            "submitted_via": "Civix API",
+            "verification_control": "server",
+            "signed_in": principal is not None,
+            "counted": principal is not None,
+        },
+        media_reference=item.media_reference,
+        notes=item.notes,
+    )
+
+
+@router.get("/routing/stretches/{stretch_id}/assessment")
+async def stretch_assessment(
+    stretch_id: str, history: int = Query(default=0, ge=0, le=50)
+) -> dict[str, Any]:
+    """The rules' current verdict on one road stretch, with the reasons behind it."""
+    service = get_routing_service()
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    if not network.segment_exists(stretch_id):
+        raise HTTPException(status_code=404, detail="Unknown road stretch")
+    await service.conditions()  # loads official updates so they are part of the verdict
+    result = await service.evidence_board.assess(stretch_id, store=False)
+    body: dict[str, Any] = {
+        "road_stretch_id": stretch_id,
+        "status": result.status.value,
+        "confidence": round(result.confidence, 4),
+        "reasons": result.reasons_as_dicts(),
+        "computed_at": result.computed_at,
+    }
+    if history:
+        body["history"] = [
+            {
+                "status": a.status.value,
+                "confidence": round(a.confidence, 4),
+                "reasons": a.reasons_as_dicts(),
+                "computed_at": a.computed_at,
+            }
+            for a in await service.evidence_board.history(stretch_id, history)
+        ]
+    return body
 
 
 @router.post("/routes/demo/scenario", response_model=RoadEvidenceResponse | None)

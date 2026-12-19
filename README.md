@@ -16,7 +16,7 @@ The repository now contains:
   provider-health, heatmap, outbox, snapshot, and audit records;
 * consequence-aware review, explainable fusion, rule-based scoring, staleness,
   and publication safety gates;
-* server-side RBAC behind a trusted OIDC identity-proxy boundary;
+* server-side RBAC behind one password login (officials, citizens and the mobile app share it);
 * private/public API separation and privacy-processed media rules;
 * Open-Meteo, published BIPAD alert, PostGIS/OSM context, and flood-routing
   adapters with provenance;

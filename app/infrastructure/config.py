@@ -12,6 +12,7 @@ explicitly provided.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -49,12 +50,8 @@ class Settings(BaseSettings):
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
 
-    #: Trusted OIDC identity-proxy boundary. Municipality APIs reject direct
-    #: role headers unless this secret matches the proxy configuration.
-    identity_proxy_shared_secret: str | None = None
-
-    #: Official (municipal staff) password login. There is no public sign-up;
-    #: accounts come from an administrator. Sessions expire after this long.
+    #: The one password login (officials, citizens, mobile). Official accounts
+    #: come from an administrator; citizens can sign up. Sessions expire after this long.
     official_session_hours: float = 8.0
     #: Wrong passwords in a row before the account is locked for a while.
     official_login_max_failures: int = 5
@@ -62,6 +59,10 @@ class Settings(BaseSettings):
     #: ``scripts/create_dev_official.py`` refuses to run unless this is true.
     #: Never set it on a real deployment.
     allow_dev_officials: bool = False
+
+    #: Optional CSV/JSON file with road_stretch_risk rows (road_stretch_id, risk,
+    #: confidence, assessed). When unset the road_stretch_risk table is read instead.
+    road_risk_table_file: str | None = None
 
     #: Upload/object storage and background processing.
     max_upload_bytes: int = 25 * 1024 * 1024
@@ -160,6 +161,24 @@ class Settings(BaseSettings):
     live_trip_check_seconds: float = 30.0
     #: Open trips are forgotten after this long without the page asking.
     live_trip_idle_minutes: float = 360.0
+    #: Where open trips live. ``redis`` (default) keeps them out of process memory;
+    #: ``memory`` is for tests and local tools only.
+    trip_store: Literal["redis", "memory"] = "redis"
+
+    #: Limits on road reports (POST /routing/evidence), counted per signed-in account
+    #: and per network address over ``report_rate_window_seconds``.
+    reports_per_account: int = 20
+    reports_per_address: int = 40
+    report_rate_window_seconds: int = 3600
+    #: Where the report counters live. ``redis`` is shared by every API process;
+    #: ``memory`` is for tests and local tools only.
+    rate_limit_store: Literal["redis", "memory"] = "redis"
+    #: Secret for the keyed hashes of reporters' network addresses and device ids.
+    #: Set it in production; without it a fixed, public salt is used.
+    report_hash_secret: str | None = None
+    #: How many reverse proxies in front of the API append to X-Forwarded-For.
+    #: 0 means the header is ignored and the socket address is used.
+    trusted_proxy_hops: int = 0
     #: How often the road-update cache is reloaded from the database, so a
     #: second API process sees updates made in another one.
     road_updates_refresh_seconds: float = 15.0

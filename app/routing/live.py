@@ -1,5 +1,8 @@
 """Open trips and the reroute decision.
 
+Open trips are kept in Redis (``trip_store.py``), not in this process: each call loads the
+trip, changes it and saves it, so a restart or a second API process sees the same trips.
+
 When the route page shows a route, it opens a live trip: an event stream
 (Server-Sent Events) or, if that fails, a status poll every few seconds. The
 server re-checks every open trip
@@ -34,7 +37,6 @@ import logging
 import math
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -43,11 +45,10 @@ from typing import Any
 from app.infrastructure.config import settings
 from app.routing.conditions import RoadConditions, StretchCondition
 from app.routing.network import RoadNetwork, RoutingError, _seg_len, describe_effect
+from app.routing.trip_store import InMemoryTripStore, TripStore
 from app.routing.types import CalculatedRoute, RoutePoint
 
 logger = logging.getLogger(__name__)
-
-MAX_TRIPS = 2_000
 
 Replanner = Callable[[RoutePoint, CalculatedRoute, datetime], Awaitable[CalculatedRoute]]
 Context = Callable[[], Awaitable[tuple[RoadNetwork, RoadConditions]]]
@@ -108,8 +109,8 @@ class Trip:
     checked_version: str | None = None
     check_ms: float = 0.0
     revision: int = 0
-    last_seen: float = field(default_factory=time.monotonic)
-    queues: set[asyncio.Queue[int]] = field(default_factory=set)
+    #: Set by :meth:`bump`; tells the store to wake listeners on the next save. Not stored.
+    bumped: bool = False
 
     # ------------------------------------------------------------------ progress
 
@@ -126,14 +127,9 @@ class Trip:
     def eta(self, now: datetime) -> datetime:
         return now + timedelta(seconds=self.route.duration_seconds - self.progress_s(now))
 
-    def touch(self) -> None:
-        self.last_seen = time.monotonic()
-
     def bump(self) -> None:
         self.revision += 1
-        for queue in list(self.queues):
-            if queue.empty():
-                queue.put_nowait(self.revision)
+        self.bumped = True
 
 
 def project(route: CalculatedRoute, point: RoutePoint) -> tuple[float, RoutePoint, float]:
@@ -244,32 +240,71 @@ def first_blocked_ahead(
 
 
 class LiveTrips:
-    """Holds open trips in this API process and decides when to warn them."""
+    """Decides when open trips need a warning. The trips themselves live in a TripStore."""
 
-    def __init__(self, context: Context, replan: Replanner) -> None:
+    def __init__(self, context: Context, replan: Replanner, store: TripStore | None = None) -> None:
         self._context = context
         self._replan = replan
-        self.trips: OrderedDict[str, Trip] = OrderedDict()
+        self.store: TripStore = store or InMemoryTripStore(settings.live_trip_idle_minutes * 60)
+        #: Event-stream listeners in THIS process only; they are woken by saves anywhere.
+        self._queues: dict[str, set[asyncio.Queue[int]]] = {}
         self._lock = asyncio.Lock()
         self._again = False
+        self._listener: asyncio.Task[None] | None = None
 
-    def open(self, route: CalculatedRoute) -> Trip:
-        trip = self.trips.get(route.id)
+    # ------------------------------------------------------------------ storage
+
+    async def open(self, route: CalculatedRoute) -> Trip:
+        trip = await self.store.get(route.id)
         if trip is None:
             trip = Trip(id=route.id, route=route)
-            self.trips[route.id] = trip
-            while len(self.trips) > MAX_TRIPS:
-                self.trips.popitem(last=False)
-        trip.touch()
+            await self.store.save(trip)
         return trip
 
-    def forget_idle(self) -> None:
-        limit = settings.live_trip_idle_minutes * 60
-        now = time.monotonic()
-        for trip_id in [
-            k for k, t in self.trips.items() if not t.queues and now - t.last_seen > limit
-        ]:
-            del self.trips[trip_id]
+    async def get(self, trip_id: str, *, touch: bool = True) -> Trip | None:
+        trip = await self.store.get(trip_id)
+        if trip is not None and touch:
+            await self.store.touch(trip_id)
+        return trip
+
+    async def save(self, trip: Trip) -> None:
+        wake = trip.bumped
+        trip.bumped = False
+        await self.store.save(trip)
+        if wake:
+            await self._wake(trip.id, trip.revision)
+            await self.store.publish(trip.id, trip.revision)
+
+    # ------------------------------------------------------------------ event streams
+
+    def subscribe(self, trip_id: str) -> asyncio.Queue[int]:
+        queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
+        self._queues.setdefault(trip_id, set()).add(queue)
+        return queue
+
+    def unsubscribe(self, trip_id: str, queue: asyncio.Queue[int]) -> None:
+        listeners = self._queues.get(trip_id)
+        if listeners is not None:
+            listeners.discard(queue)
+            if not listeners:
+                del self._queues[trip_id]
+
+    async def _wake(self, trip_id: str, revision: int) -> None:
+        for queue in list(self._queues.get(trip_id, ())):
+            if queue.empty():
+                queue.put_nowait(revision)
+
+    def start(self) -> None:
+        """Listen for changes made by other API processes."""
+        if self._listener is None:
+            self._listener = asyncio.create_task(self.store.listen(self._wake))
+
+    def stop(self) -> None:
+        if self._listener is not None:
+            self._listener.cancel()
+            self._listener = None
+
+    # ------------------------------------------------------------------ checking
 
     async def check_all(self) -> None:
         """Re-check every open trip. Calls that arrive mid-run cause one more run."""
@@ -279,19 +314,19 @@ class LiveTrips:
         async with self._lock:
             while True:
                 self._again = False
-                self.forget_idle()
-                for trip in list(self.trips.values()):
+                for trip_id in await self.store.ids():
                     try:
-                        await self.check(trip)
+                        trip = await self.store.get(trip_id)
+                        if trip is not None:
+                            await self.check(trip)
                     except Exception:
-                        logger.exception("Live trip check failed for %s", trip.id)
+                        logger.exception("Live trip check failed for %s", trip_id)
                 if not self._again:
                     break
 
     async def report_position(self, trip: Trip, point: RoutePoint, now: datetime) -> float:
         progress, _, off_route_m = project(trip.route, point)
         trip.position, trip.position_at, trip.position_progress_s = point, now, progress
-        trip.touch()
         await self.check(trip, force=True)
         return off_route_m
 
@@ -300,6 +335,7 @@ class LiveTrips:
         now = datetime.now(tz=UTC)
         network, board = await self._context()
         if trip.route.provenance.get("import_version") != network.info.import_version:
+            await self.save(trip)  # keep any new position
             return  # the map changed under this trip; it needs a fresh plan
         changed = force or board.version != trip.checked_version
         blockage, remaining = first_blocked_ahead(trip, network, board, now)
@@ -326,6 +362,7 @@ class LiveTrips:
         trip.check_ms = (time.perf_counter() - started) * 1000
         if (trip.state, trip.proposal.id if trip.proposal else None) != before:
             trip.bump()
+        await self.save(trip)
 
     async def _blocked_proposal(
         self, trip: Trip, blockage: Blockage, remaining: float, now: datetime, signature: str
@@ -394,7 +431,7 @@ class LiveTrips:
             new_remaining_s=new.duration_seconds,
         )
 
-    def accept(self, trip: Trip, proposal_id: str) -> CalculatedRoute:
+    async def accept(self, trip: Trip, proposal_id: str) -> CalculatedRoute:
         proposal = trip.proposal
         if proposal is None or proposal.id != proposal_id or proposal.route is None:
             raise KeyError("That suggestion is no longer current.")
@@ -403,12 +440,14 @@ class LiveTrips:
         trip.state, trip.blockage, trip.proposal = "OK", None, None
         trip.checked_version = None
         trip.bump()
+        await self.save(trip)
         return trip.route
 
-    def keep(self, trip: Trip, proposal_id: str) -> None:
+    async def keep(self, trip: Trip, proposal_id: str) -> None:
         proposal = trip.proposal
         if proposal is None or proposal.id != proposal_id:
             raise KeyError("That suggestion is no longer current.")
         trip.kept.add(proposal.signature)
         trip.proposal = None  # a blocked route stays marked as blocked
         trip.bump()
+        await self.save(trip)
