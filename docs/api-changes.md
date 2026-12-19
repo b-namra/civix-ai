@@ -1,0 +1,269 @@
+# API changes for the web and mobile apps
+
+This lists every change to sign-in, headers, endpoints and request bodies between
+`main` and `integration/trust-stack` (PR #1, #2, #3, the report pipeline and
+`feat/road-evidence`, merged in that order). The full machine-readable contract
+is [`docs/openapi.json`](openapi.json), exported from the merged app.
+
+All paths start with `/api/v1`. Times are ISO-8601 with a time zone.
+
+## 1. Sign-in: one login, one header
+
+**Before.** Staff routes trusted four headers set by an identity proxy:
+`X-Civix-User-Id`, `X-Civix-Role`, `X-Civix-Municipality-Id` and
+`X-Civix-Identity-Secret` (checked against `IDENTITY_PROXY_SHARED_SECRET`).
+
+**After.** Those headers and the secret are gone; sending them does nothing
+(a staff route answers 401). Officials, citizens and the mobile app all sign in
+the same way and send one header:
+
+```
+Authorization: Bearer <token>
+```
+
+The role and municipality come from the database, never from the request.
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `POST /auth/login` | `{"username", "password"}` | `200 LoginResponse` |
+| `POST /auth/register` | `{"username", "password", "municipality_code", "display_name"?}` | `201 LoginResponse`, always a CITIZEN |
+| `GET /auth/me` | header only | `200 OfficialResponse` |
+| `POST /auth/logout` | header only | `204` |
+| `/auth/official/login`, `/me`, `/logout` | same | old names for the same handlers; there is no `/auth/official/register` |
+
+```http
+POST /api/v1/auth/login
+{"username": "asha_k", "password": "a long enough password"}
+
+200
+{
+  "token": "Qy1n...43 characters...",
+  "token_type": "bearer",
+  "expires_at": "2026-12-19T13:00:00Z",
+  "official": {
+    "username": "asha_k", "display_name": null, "role": "CITIZEN",
+    "municipality_id": "6f0c...", "municipality_name": "Kathmandu",
+    "session_expires_at": "2026-12-19T13:00:00Z"
+  }
+}
+```
+
+* `register` refuses unknown fields with 422, so a `"role"` field is an error,
+  not ignored. Passwords need at least 10 characters. Usernames are 3 to 64 of
+  `A-Z a-z 0-9 _ . -`, compared without case.
+* Errors: `401 {"detail": {"code": "LOGIN_FAILED"}}` (the same message whether
+  the user exists or not), `429 TOO_MANY_ATTEMPTS`, `409 USERNAME_TAKEN`,
+  `422 INVALID_SIGNUP`.
+* A token that is sent but expired or revoked gets `401` with
+  `{"detail": {"code": "SESSION_EXPIRED"}}` and `WWW-Authenticate: Bearer`,
+  even on routes where signing in is optional. Sign in again; don't retry
+  anonymously.
+* A citizen token on a staff route gets `403 {"detail": {"code": "FORBIDDEN"}}`
+  (or `"Missing permission: ..."` on the older incident routes).
+* Official accounts are made only by a server command
+  (`python -m app.security.admin`); no HTTP route creates one.
+
+### Routes whose header changed (body unchanged)
+
+These took the `X-Civix-*` headers and now take `Authorization: Bearer`:
+
+`GET /incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/actions`,
+`POST /incidents/{id}/actions/alerts`, `/assignment`, `/reopen`, `/resolution`,
+`/review`, `/visibility`, `POST /alerts/{id}/approval`, `GET /map/heatmaps`,
+`GET /map/incidents`, `GET /map/roads`, `POST /media/uploads`,
+`GET /observations`, `POST /observations`, `GET /observations/{id}`,
+`POST /routes`, `POST /routes/{action_id}/approval`.
+
+```http
+Before:  GET /api/v1/incidents
+         X-Civix-User-Id: 2b1e...   X-Civix-Role: MUNICIPAL_OPERATOR
+         X-Civix-Municipality-Id: 6f0c...   X-Civix-Identity-Secret: ...
+After:   GET /api/v1/incidents
+         Authorization: Bearer Qy1n...
+```
+
+## 2. Road reports: `POST /routing/evidence`
+
+**Before.** No sign-in. The body could carry `source_type` and `confidence`;
+every report was stored as an anonymous, pending citizen report.
+
+**After.**
+
+* Body: only `road_segment_id`, `condition`, `notes`?, `media_reference`?.
+  `source_type` and `confidence` are refused with 422: the server decides what a
+  report is worth.
+* Optional `Authorization: Bearer`. A signed-in citizen counts as one voice; an
+  anonymous report is stored and never counted.
+* New optional header `X-Device-Id`: a stable, random install id from the
+  mobile app (up to 128 characters). It is stored only as a keyed hash and lets
+  the server count one device once.
+* Rate limits per account (default 20) and per network address (default 40) per
+  hour: `429 {"detail": {"code": "RATE_LIMITED", "scope": "account" | "address"}}`
+  with `Retry-After` in seconds. `503 REPORTS_UNAVAILABLE` if the limiter is down.
+* `provenance` in the answer now says `"signed_in"` and `"counted"`.
+
+```http
+Before:  POST /api/v1/routing/evidence
+         {"road_segment_id": "osm:...", "condition": "IMPASSABLE",
+          "source_type": "CITIZEN_REPORT", "confidence": 0.9}
+After:   POST /api/v1/routing/evidence
+         Authorization: Bearer Qy1n...        (optional)
+         X-Device-Id: 7d3f0c1e-...            (optional, mobile)
+         {"road_segment_id": "osm:...", "condition": "IMPASSABLE", "notes": "knee-deep"}
+
+201 {"id": "...", "source_type": "CITIZEN_REPORT", "verification_status": "PENDING",
+     "observed_at": "...", "expires_at": "...",
+     "provenance": {"submitted_via": "Civix API", "verification_control": "server",
+                    "signed_in": true, "counted": true}, ...}
+```
+
+What reports do to routing: several independent, settled citizen accounts make a
+road `LIKELY_BLOCKED`, which slows it 4x on routes (never more). It never closes
+the road. Only an official closure removes a road, and only then does a live
+trip show `BLOCKED_AHEAD`. Accounts younger than 3 days count for little, and one
+address or device counts once per stretch in 6 hours.
+
+New: `GET /routing/stretches/{stretch_id}/assessment?history=N` returns
+`{"road_stretch_id", "status", "confidence", "reasons": [{"code", "text",
+"source", "weight", "ref", "age_minutes"}], "computed_at", "history"?}`.
+Statuses: `CLOSED`, `LIKELY_BLOCKED`, `CAUTION`, `OPEN`, `UNKNOWN`. Reason codes
+the app may want to show include `OFFICIAL_CLOSURE`, `INDEPENDENT_CITIZENS`,
+`NEEDS_MORE_CITIZENS`, `ANONYMOUS_IGNORED`, `NEW_ACCOUNTS_DISCOUNTED`,
+`SAME_SOURCE_IGNORED`, `RISK_TABLE`, `RISK_NO_RAIN`, `RISK_NOT_ASSESSED`.
+
+## 3. Route planning
+
+`POST /routes/plan` and `POST /routes/compare` take two new optional fields:
+
+```json
+Before: {"origin": {"lat": 27.70, "lon": 85.30}, "destination": {"lat": 27.69, "lon": 85.32},
+         "mode": "FASTEST"}
+After:  {"origin": {"lat": 27.70, "lon": 85.30}, "destination": {"lat": 27.69, "lon": 85.32},
+         "mode": "FASTEST", "vehicle": "MOTORCYCLE", "depart_at": "2026-12-19T09:30:00+05:45"}
+```
+
+`vehicle` is `CAR` (default), `MOTORCYCLE` or `FOOT`. `depart_at` defaults to now.
+The answer (`RouteResponse`, also from `GET /routes/{id}`) gains `vehicle`,
+`depart_at`, `arrive_at` and `calculation_ms`; each road segment gains
+`osm_way_ids`, `access` and `partial`. In live mode there is no demo data: with
+no imported map the answer is an error, not a made-up route.
+
+New: `GET /routing/network` (which map is in use: source, import version, size,
+bounds).
+
+## 4. Live trips (new)
+
+Plan a route, then follow it with its `id` as the trip id:
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /routes/{trip_id}/live` | | `TripStatus` |
+| `GET /routes/{trip_id}/events` | | Server-Sent Events |
+| `POST /routes/{trip_id}/position` | `{"lat", "lon"}` | `TripStatus` with `off_route_m` |
+| `POST /routes/{trip_id}/accept` | `{"proposal_id"}` | `TripStatus` (switches route) |
+| `POST /routes/{trip_id}/keep` | `{"proposal_id"}` | `TripStatus` (stays on route) |
+
+`TripStatus`: `trip_id`, `route_id`, `state` (`OK`, `BLOCKED_AHEAD`, `NO_ROUTE`),
+`blockage`, `proposal`, `eta`, `remaining_s`, `progress_s`, `revision`,
+`checked_at`, `check_ms`, `off_route_m`?, `route`?.
+
+The event stream sends `event: status` (data is a `TripStatus`, `id` is the
+revision) now and on every change, `: keep-alive` comments every 15 s,
+`event: gone` when the trip expired (plan again), and `event: error` with
+`{"code": "TRIP_STORE_UNAVAILABLE"}`. Answers: `404` for an unknown trip,
+`409 PROPOSAL_GONE` for an old suggestion, `503 TRIP_STORE_UNAVAILABLE` when
+Redis is down. Trips live in Redis, so any API process can serve any trip.
+
+## 5. Official road updates (new, staff only)
+
+All need a staff token with the road-update permission.
+
+* `GET /official/road-updates`, `POST /official/road-updates`
+  (`RoadUpdateCreate`: `kind`, `cause`, `segments`, `starts_at`?,
+  `expected_end_at`?, `allowed_vehicles`?, `slowdown_factor`?, `note`?,
+  `municipality_id`?).
+* `PATCH /official/road-updates/{id}` (`RoadUpdateEdit`, with the current
+  `version`; a stale version gets `409 CHANGED_SINCE_LOADED`).
+* `POST /official/road-updates/{id}/end` (`{"version", "reason"?}`) and
+  `/extend` (`{"version", "expected_end_at", "reason"?}`).
+* `GET /official/road-updates/{id}/history`.
+* `POST /official/road-updates/select` (`{"point"}` or `{"start", "end"}`): finds
+  the stretches to close from a tap or two taps on the map.
+
+Public, no sign-in: `GET /road-updates/public?planned_within_hours=N` (what is
+closed or slowed now, and what is planned).
+
+## 6. Places (new, public)
+
+`GET /places/search?q=&lat=&lon=&limit=`, `GET /places/nearest?lat=&lon=`,
+`GET /places/status`.
+
+## 7. Replay (new, public)
+
+`POST /replay` plays timed events and returns what the system would have said
+at each moment. Nothing is stored and nothing live changes.
+
+```json
+{
+  "events": [
+    {"at": "2026-07-10T06:00:00Z", "type": "RAINFALL", "stretch_ids": ["osm:..."],
+     "mm_per_hour": 20, "until": "2026-07-10T07:30:00Z"},
+    {"at": "2026-07-10T06:30:00Z", "type": "REPORT", "stretch_id": "osm:...",
+     "condition": "IMPASSABLE", "reporter": "asha"},
+    {"at": "2026-07-10T07:00:00Z", "type": "CLOSURE", "stretch_id": "osm:...",
+     "until": "2026-07-10T09:00:00Z"},
+    {"at": "2026-07-10T07:05:00Z", "type": "PHOTO", "stretch_id": "osm:...",
+     "condition": "DANGEROUS", "confidence": 0.8}
+  ],
+  "sample_minutes": 30,
+  "trip": {"origin": {"lat": 27.7, "lon": 85.30}, "destination": {"lat": 27.7, "lon": 85.31}},
+  "risk_rows": [{"road_stretch_id": "osm:...", "risk": 0.9, "confidence": 0.9,
+                 "assessed": true, "assessed_at": "2026-07-10T00:00:00Z"}]
+}
+```
+
+The answer has `simulated: true`, `notice`, `rain_model`, `frames` and
+`summary`. Each frame has `at`, `events` (positions in the request), `changed`,
+`stretches` (`status`, `confidence`, `reasons`, and `rain` with
+`mm_last_3h`, `mm_last_24h` and `risk_scale`) and, with a trip, `route`.
+`rain_model` explains the rules: the risk table's `risk` is a relative
+percentile index, not a probability; its confidence is capped at 0.65; rows with
+`assessed: false` carry no signal; and its weight is multiplied by
+`min(1, max(rain_3h / 30 mm, rain_24h / 75 mm))`, so with no rain it has no
+effect. Rainfall alone never becomes risk. `risk_rows` is optional; without it
+the server's risk table is used. Limits: 500 events, 200 frames, 7 days.
+
+## 8. Report pipeline (new and changed, mostly staff)
+
+* `POST /incidents/{id}/resolution`: the body now **requires**
+  `after_photo_media_asset_id` (an uploaded photo of the fixed problem).
+
+```json
+Before: {"resolution_type": "CLEARED", "notes": "Drain cleared"}
+After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
+         "after_photo_media_asset_id": "8a1c..."}
+```
+
+* `POST /incidents/{id}/start-work` (`{"notes"?}`).
+* `POST /incidents/{id}/reporter-response` (`{"answer": "CONFIRMED" | "NOT_FIXED", "note"?}`): the person
+  who reported confirms the fix or reopens it within 7 days.
+* `GET` and `POST /incidents/{id}/responsible-office` (`{"office", "reason"}`).
+* `GET /incidents/{id}/complaint?office=`: complaint text in Nepali and English.
+* `GET /duplicates`, `POST /duplicates/{id}/merge` (`{"target_incident_id",
+  "reason"}`), `POST /duplicates/{id}/keep-separate` (`{"reason"}`),
+  `POST /duplicates/merges/{merge_id}/undo` (`{"reason"}`).
+* Public, no sign-in: `GET /public/wards/scoreboard?municipality=`, and Open311
+  GeoReport v2 at `GET /open311/v2/services.json`, `GET /open311/v2/requests.json`
+  and `GET /open311/v2/requests/{id}.json`.
+
+## 9. Removed
+
+No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
+`source_type` and `confidence` in `POST /routing/evidence`.
+
+## Server settings the apps may notice
+
+`REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
+`TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
+`REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`.
+`IDENTITY_PROXY_SHARED_SECRET` is no longer read.
