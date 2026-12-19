@@ -1,8 +1,15 @@
 import { demoDataset } from "@/data/demo";
 import type { CivixDataset, Facility, Incident, Observation, Severity } from "@/types";
+import { officialToken } from "./road-updates";
 
 const API_URL = process.env.NEXT_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
 const DATA_MODE = process.env.NEXT_PUBLIC_CIVIX_DATA_MODE ?? "demo";
+
+/** In demo mode nothing is sent to a server, so no real photo is needed. */
+export const isDemoData = DATA_MODE === "demo";
+/** Photo types the server accepts for uploads, and its default size limit. */
+export const UPLOAD_TYPES = ["image/jpeg", "image/png"];
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 interface ApiIncident {
   id: string;
@@ -115,10 +122,32 @@ function facilityFromApi(item: ApiFacility): Facility {
   };
 }
 
+/** The one login: the signed-in official's bearer token, if there is one. Never logged. */
+function bearer(): Record<string, string> {
+  const token = officialToken.get();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: "include", ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers } });
+  const response = await fetch(`${API_URL}${path}`, { credentials: "include", ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...init?.headers } });
   if (!response.ok) throw new Error(`Civix API ${response.status}: ${response.statusText}`);
   return response.json() as Promise<T>;
+}
+
+/**
+ * Upload a photo for later use (for example as a resolution after-photo) and return its
+ * media asset id. The bytes go to the signed storage URL; the API only sees their hash.
+ */
+export async function uploadMediaAsset(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const started = await request<{ media_asset_id: string; upload_url: string; required_content_type: string }>("/media/uploads", {
+    method: "POST",
+    body: JSON.stringify({ mime_type: file.type, size_bytes: bytes.byteLength, integrity_sha256: digest }),
+  });
+  const sent = await fetch(started.upload_url, { method: "PUT", headers: { "Content-Type": started.required_content_type }, body: bytes });
+  if (!sent.ok) throw new Error(`Photo upload failed (${sent.status})`);
+  return started.media_asset_id;
 }
 
 async function command<T>(path: string, payload: object): Promise<T | { demo: true }> {
@@ -138,8 +167,15 @@ export function assignIncident(id: string, team: string, notes: string) {
   return command(`/incidents/${id}/assignment`, { team, notes, due_at: new Date(Date.now() + 30 * 60_000).toISOString() });
 }
 
-export function resolveIncident(id: string, resolutionType: string, notes: string) {
-  return command(`/incidents/${id}/resolution`, { resolution_type: resolutionType, notes, evidence_media_asset_ids: [] });
+/**
+ * Mark an incident fixed. The server requires an after-photo (a media asset uploaded with
+ * `uploadMediaAsset`) and a note, so a call without a photo is refused here, before sending.
+ */
+export function resolveIncident(id: string, resolutionType: string, notes: string, afterPhotoMediaAssetId?: string) {
+  if (DATA_MODE !== "demo" && !afterPhotoMediaAssetId) {
+    return Promise.reject(new Error("Resolving an incident needs an after-photo."));
+  }
+  return command(`/incidents/${id}/resolution`, { resolution_type: resolutionType, notes, after_photo_media_asset_id: afterPhotoMediaAssetId });
 }
 
 export async function draftApproveAndPublishAlert(id: string, draftText: string, severity: number) {

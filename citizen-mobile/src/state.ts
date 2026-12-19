@@ -1,10 +1,9 @@
-import { demoActivity, demoSavedAreas } from "./data/demo";
+import { demoSavedAreas } from "./data/demo";
 import type {
   AppTab,
   CitizenIncident,
   HeatZone,
   PublicAlert,
-  ReportActivity,
   SavedArea,
 } from "./types";
 
@@ -15,7 +14,6 @@ export interface CitizenState {
   saferRoute: boolean;
   locationPermission: "checking" | "granted" | "denied";
   offline: boolean;
-  activities: ReportActivity[];
   savedAreas: SavedArea[];
   deepLinkedAlert?: PublicAlert;
 }
@@ -32,14 +30,12 @@ export type CitizenAction =
       incident?: CitizenIncident;
       zone?: HeatZone;
     }
-  | { type: "REPORT_SUBMITTED"; activity: ReportActivity }
   | { type: "SAVE_AREA"; area: SavedArea };
 export const initialCitizenState: CitizenState = {
   tab: "map",
   saferRoute: false,
   locationPermission: "checking",
   offline: false,
-  activities: demoActivity,
   savedAreas: demoSavedAreas,
 };
 export function citizenReducer(
@@ -84,12 +80,6 @@ export function citizenReducer(
         deepLinkedAlert: action.alert,
         selectedIncident: action.incident,
         selectedZone: action.incident ? undefined : action.zone,
-      };
-    case "REPORT_SUBMITTED":
-      return {
-        ...state,
-        tab: "activity",
-        activities: [action.activity, ...state.activities],
       };
     case "SAVE_AREA":
       return {

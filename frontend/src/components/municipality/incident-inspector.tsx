@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, Brain, Check, ChevronDown, Clock, Eye, FileImage, MapPin, Navigation, ShieldCheck, Users, X } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
-import { assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, resolveIncident, reviewIncident } from "@/lib/api/client";
+import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, isDemoData, resolveIncident, reviewIncident, uploadMediaAsset } from "@/lib/api/client";
 import type { Incident } from "@/types";
 
 const writeRoles = new Set(["SYSTEM_ADMIN", "MUNICIPAL_ADMIN", "REVIEWER", "OPERATOR"]);
@@ -21,13 +21,31 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
   const [explanation, setExplanation] = useState("");
   const [resolvedOpen, setResolvedOpen] = useState(false);
   const [resolutionType, setResolutionType] = useState("");
+  const [afterPhoto, setAfterPhoto] = useState<File | null>(null);
+  const [photoProblem, setPhotoProblem] = useState("");
+  const [resolving, setResolving] = useState(false);
   const canWrite = writeRoles.has(role);
   const canPublish = publishRoles.has(role);
   const act = (message: string) => { setNotice(message); window.setTimeout(() => setNotice(""), 4000); };
-  const execute = async (operation: Promise<unknown>, message: string) => { try { await operation; act(message); } catch (error) { act(error instanceof Error ? error.message : "The operation could not be completed."); } };
+  const execute = async (operation: Promise<unknown>, message: string): Promise<boolean> => { try { await operation; act(message); return true; } catch (error) { act(error instanceof Error ? error.message : "The operation could not be completed."); return false; } };
   const verify = async () => { await execute(reviewIncident(incident.id, "CONFIRMED", "Confirmed from displayed evidence"), "Verification recorded with an immutable review event."); setReviewState("VERIFIED"); };
   const suppress = async () => { if (!reason || explanation.trim().length < 8) return; await execute(changeIncidentVisibility(incident.id, "SUPPRESSED", reason, explanation), "Suppression recorded with reason, explanation and reviewer identity."); setPublicState("SUPPRESSED"); setSuppressOpen(false); };
-  const resolve = async () => { if (!resolutionType || note.trim().length < 4) return; await execute(resolveIncident(incident.id, resolutionType, note), "Resolved — pending community confirmation."); setResolvedOpen(false); setPublicState("RESOLVED"); };
+  const needsPhoto = !isDemoData;
+  const choosePhoto = (file: File | null) => {
+    setPhotoProblem("");
+    if (file && !UPLOAD_TYPES.includes(file.type)) { setAfterPhoto(null); setPhotoProblem("Choose a JPEG or PNG photo."); return; }
+    if (file && file.size > MAX_UPLOAD_BYTES) { setAfterPhoto(null); setPhotoProblem("That photo is too large (25 MB at most)."); return; }
+    setAfterPhoto(file);
+  };
+  const canResolve = Boolean(resolutionType) && note.trim().length >= 4 && (!needsPhoto || afterPhoto !== null) && !resolving;
+  // The photo is uploaded first; the incident is only marked resolved if both steps work.
+  const resolve = async () => {
+    if (!canResolve) return;
+    setResolving(true);
+    const done = await execute((async () => { const photoId = afterPhoto ? await uploadMediaAsset(afterPhoto) : undefined; await resolveIncident(incident.id, resolutionType, note, photoId); })(), "Resolved — pending community confirmation.");
+    setResolving(false);
+    if (done) { setResolvedOpen(false); setPublicState("RESOLVED"); setAfterPhoto(null); }
+  };
 
   return <aside className="inspector" aria-label="Incident inspector">
     <header><div><div className="flex flex-wrap gap-2"><StatePill label={incident.severity} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={reviewState} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} />{incident.locationName} · {incident.ward}</p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector"><X /></button></header>
@@ -68,7 +86,7 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
       </InspectorSection>
       <InspectorSection title="Resolution" icon={Clock}>
         <button disabled={!canWrite} onClick={() => setResolvedOpen(!resolvedOpen)} className="resolve-button">Mark resolved <ChevronDown size={15} /></button>
-        {resolvedOpen && <div className="form-panel"><label>Resolution type<select value={resolutionType} onChange={(event) => setResolutionType(event.target.value)}><option value="">Select resolution</option><option>CLEARED</option><option>REPAIRED</option><option>FALSE_REPORT</option><option>NATURALLY_SUBSIDED</option></select></label><label>Resolution notes<textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="What changed and how was it confirmed?" /></label><button disabled={!resolutionType || note.trim().length < 4} onClick={resolve}>Resolve & request community confirmation</button></div>}
+        {resolvedOpen && <div className="form-panel"><label>Resolution type<select value={resolutionType} onChange={(event) => setResolutionType(event.target.value)}><option value="">Select resolution</option><option>CLEARED</option><option>REPAIRED</option><option>FALSE_REPORT</option><option>NATURALLY_SUBSIDED</option></select></label><label>Resolution notes<textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="What changed and how was it confirmed?" /></label><label>After-photo {needsPhoto ? "(required)" : "(optional in demo mode)"}<input type="file" accept={UPLOAD_TYPES.join(",")} onChange={(event) => choosePhoto(event.target.files?.[0] ?? null)} /></label>{afterPhoto && <p role="status">{afterPhoto.name} will be uploaded.</p>}{photoProblem && <p role="alert">{photoProblem}</p>}<button disabled={!canResolve} onClick={resolve}>Resolve & request community confirmation</button></div>}
       </InspectorSection>
     </div>
   </aside>;

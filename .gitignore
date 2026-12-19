@@ -43,6 +43,11 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Citizen mobile app
+citizen-mobile/node_modules/
+citizen-mobile/.expo/
+citizen-mobile/dist/
+citizen-mobile/web-build/
 # Vector map tiles: kept on the data/osm-map branch, never in feature branches
 frontend/public/map/*.pmtiles
 map-data/

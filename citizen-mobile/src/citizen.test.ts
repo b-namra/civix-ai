@@ -8,7 +8,6 @@ import {
 import {
   aroundSummary,
   canOfferSaferRoute,
-  demoReportLink,
   heatZoneExplanation,
   retryDelay,
   verificationCopy,
@@ -48,25 +47,6 @@ describe("Citizen Civix product behavior", () => {
     });
     expect(state.locationPermission).toBe("denied");
     expect(state.tab).toBe("map");
-  });
-  it("reports duplicate contributions as useful incident strengthening", () => {
-    const result = demoReportLink("ROAD_OBSTRUCTION");
-    expect(result.linkedIncidentId).toBe("CIV-KTM-2402");
-    expect(result.corroborations).toBe(5);
-  });
-  it("tracks a submitted report in activity", () => {
-    const state = citizenReducer(initialCitizenState, {
-      type: "REPORT_SUBMITTED",
-      activity: {
-        id: "new",
-        title: "Blocked drain",
-        locationName: "Kalimati",
-        submittedAt: new Date().toISOString(),
-        status: "SUBMITTED",
-      },
-    });
-    expect(state.tab).toBe("activity");
-    expect(state.activities[0]?.id).toBe("new");
   });
   it("deep-links an alert to its exact map incident", () => {
     const state = citizenReducer(initialCitizenState, {
