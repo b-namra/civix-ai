@@ -18,6 +18,8 @@ NEXT_PUBLIC_CIVIX_DATA_MODE=live
 NEXT_PUBLIC_CIVIX_API_URL=http://localhost:8000/api/v1
 ```
 
+The `/route` page always uses the live road network from the API unless `NEXT_PUBLIC_CIVIX_DATA_MODE=demo` is set, in which case it shows the simulated flood-routing demo.
+
 The browser never calls weather, hazard, hydrology, map-context, or traffic providers directly. Live data flows through Civix FastAPI and its normalized persistence layer.
 
 ## Current backend coverage

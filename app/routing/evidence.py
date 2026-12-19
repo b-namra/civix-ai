@@ -4,15 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from app.domain.enums import EvidenceStatus, RoadCondition, RoadEvidenceSource
+from app.domain.enums import EvidenceStatus, RoadCondition
 from app.infrastructure.config import settings
 from app.routing.types import EvidenceRecord
-
-TRUSTED_CLOSURE_SOURCES = {
-    RoadEvidenceSource.MUNICIPALITY_REPORT,
-    RoadEvidenceSource.EMERGENCY_SERVICE_REPORT,
-    RoadEvidenceSource.SENSOR_OBSERVATION,
-}
 
 
 def effective_status(record: EvidenceRecord, now: datetime | None = None) -> EvidenceStatus:
@@ -35,16 +29,14 @@ def influences_routing(record: EvidenceRecord, now: datetime | None = None) -> b
 
 
 def is_hard_closure(record: EvidenceRecord, now: datetime | None = None) -> bool:
-    if (
-        record.condition != RoadCondition.IMPASSABLE
-        or effective_status(record, now) == EvidenceStatus.EXPIRED
-    ):
-        return False
-    if record.status == EvidenceStatus.VERIFIED:
-        return True
+    """Only verified, unexpired IMPASSABLE evidence closes a road.
+
+    The claimed source and confidence never matter here: both can come from an
+    untrusted client, so a PENDING record can't close a road whatever it says.
+    """
     return (
-        record.source_type in TRUSTED_CLOSURE_SOURCES
-        and (record.confidence or 0.0) >= settings.routing_trusted_closure_confidence
+        record.condition == RoadCondition.IMPASSABLE
+        and effective_status(record, now) == EvidenceStatus.VERIFIED
     )
 
 
