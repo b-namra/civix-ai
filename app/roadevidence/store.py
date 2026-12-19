@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from app.domain.enums import RoadCondition, RoadUpdateDirection, Vehicle
 from app.roadevidence.models import RoadAssessmentRow, RoadEvidenceItem
+from app.roadevidence.rain import NoRainSource, RainSource
 from app.roadevidence.risk_table import NoRiskSource, RiskSource
 from app.roadevidence.rules import (
     DEFAULT_PARAMS,
@@ -31,15 +32,15 @@ from app.roadevidence.rules import (
     Status,
     assess,
 )
-from app.routing.conditions import ALL_VEHICLES, ConditionSource, StretchEffect
+from app.routing.conditions import ConditionSource, StretchEffect
 
 logger = logging.getLogger(__name__)
 
 CITIZEN_REPORT = "CITIZEN_REPORT"
 PHOTO_MODEL = "PHOTO_MODEL"
 
-#: A reported (not official) slow-down multiplies travel time by this. Uncalibrated.
-CAUTION_TIME_FACTOR = 1.3
+#: Shown with a reported slowdown. ``CAUSE_TEXT`` in ``routing/network.py`` words it.
+REPORTED_CAUSE = "CITIZEN_REPORTS"
 
 Listener = Callable[[], Awaitable[None]]
 OfficialEffects = Callable[[], list[StretchEffect]]
@@ -57,6 +58,11 @@ class StoredItem:
     media_reference: str | None = None
     notes: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    #: Keyed hashes of the network address and device id; never the raw values.
+    source_key: str | None = None
+    device_key: str | None = None
+    #: When the reporter's account was created, to tell new accounts from old ones.
+    reporter_since: datetime | None = None
 
     def as_report(self) -> Report:
         if self.kind == PHOTO_MODEL:
@@ -68,7 +74,18 @@ class StoredItem:
                 confidence=self.confidence,
             )
         source = Source.CITIZEN if self.reporter else Source.ANONYMOUS
-        return Report(self.id, source, self.condition, self.observed_at, reporter=self.reporter)
+        return Report(
+            self.id,
+            source,
+            self.condition,
+            self.observed_at,
+            reporter=self.reporter,
+            source_key=self.source_key,
+            device_key=self.device_key,
+            account_age=None
+            if self.reporter_since is None
+            else self.observed_at - self.reporter_since,
+        )
 
 
 class EvidenceRepository(Protocol):
@@ -145,6 +162,9 @@ class SqlRepository:
                     observed_at=item.observed_at,
                     media_reference=item.media_reference,
                     notes=item.notes,
+                    source_hash=item.source_key,
+                    device_hash=item.device_key,
+                    reporter_since=item.reporter_since,
                 )
             )
             await db.commit()
@@ -175,6 +195,9 @@ class SqlRepository:
                 media_reference=r.media_reference,
                 notes=r.notes,
                 created_at=r.created_at,
+                source_key=r.source_hash,
+                device_key=r.device_hash,
+                reporter_since=r.reporter_since,
             )
             for r in rows
         ]
@@ -242,6 +265,7 @@ class RoadEvidenceBoard:
         repository: EvidenceRepository | None = None,
         *,
         risk: RiskSource | None = None,
+        rain: RainSource | None = None,
         officials: OfficialEffects | None = None,
         params: Params = DEFAULT_PARAMS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -249,6 +273,8 @@ class RoadEvidenceBoard:
     ) -> None:
         self.repository: EvidenceRepository = repository or InMemoryRepository()
         self.risk: RiskSource = risk or NoRiskSource()
+        #: Accumulated rain per stretch. With none, the risk table has no effect.
+        self.rain: RainSource = rain or NoRainSource()
         self.officials = officials
         self.params = params
         self.clock = clock
@@ -273,10 +299,15 @@ class RoadEvidenceBoard:
         reporter: str | None,
         notes: str | None = None,
         media_reference: str | None = None,
+        source_key: str | None = None,
+        device_key: str | None = None,
+        reporter_since: datetime | None = None,
     ) -> StoredItem:
         """Store a citizen report. ``reporter`` is the signed-in user id, or None if anonymous.
 
         The caller never chooses weight, source or confidence: the server does.
+        ``source_key`` and ``device_key`` are keyed hashes (see ``reporting.py``) used
+        to count one address or device once; ``reporter_since`` is the account's age.
         """
         item = StoredItem(
             id=str(uuid.uuid4()),
@@ -287,6 +318,9 @@ class RoadEvidenceBoard:
             reporter=reporter,
             notes=notes,
             media_reference=media_reference,
+            source_key=source_key,
+            device_key=device_key,
+            reporter_since=reporter_since if reporter else None,
         )
         await self.repository.add_item(item)
         await self.assess(stretch_id)
@@ -340,6 +374,7 @@ class RoadEvidenceBoard:
             official=self._official_facts(stretch_id, now),
             reports=[item.as_report() for item in items],
             risk=await self.risk.latest(stretch_id),
+            rain=await self.rain.totals(stretch_id, now, self.params),
             params=self.params,
         )
         if store and not _same(await self.repository.latest_assessment(stretch_id), result):
@@ -363,9 +398,12 @@ class RoadEvidenceBoard:
         """Re-assess every stretch with recent evidence; routing sees the result."""
         now = self.clock()
         effects: list[StretchEffect] = []
-        for stretch_id in await self.repository.stretches_since(now - self.params.max_age):
+        stretches = set(await self.repository.stretches_since(now - self.params.max_age))
+        # Where it has rained, the risk table may matter even with no reports.
+        stretches.update(await self.rain.wet_stretches(now, self.params))
+        for stretch_id in sorted(stretches):
             result = await self.assess(stretch_id)
-            effect = effect_for(result, now)
+            effect = effect_for(result, now, self.params)
             if effect is not None:
                 effects.append(effect)
         signature = tuple(sorted((e.stretch_id, e.kind + str(e.time_factor)) for e in effects))
@@ -387,31 +425,33 @@ class RoadEvidenceBoard:
                 logger.exception("Road evidence listener failed")
 
 
-def effect_for(result: Assessment, now: datetime) -> StretchEffect | None:
-    """Routing effect of a reported (non-official) assessment. Official ones already exist."""
+def effect_for(
+    result: Assessment, now: datetime, params: Params = DEFAULT_PARAMS
+) -> StretchEffect | None:
+    """Routing effect of a reported (non-official) assessment. Official ones already exist.
+
+    A reported verdict only ever slows a stretch, by at most
+    ``params.max_reported_time_factor``. It never blocks it: removing a road from
+    the routing graph is for an official closure alone.
+    """
     if result.inputs.get("official"):
         return None
     if result.status is Status.LIKELY_BLOCKED:
-        return StretchEffect(
-            stretch_id=result.stretch_id,
-            direction=RoadUpdateDirection.BOTH,
-            starts_at=now - timedelta(seconds=1),
-            ends_at=None,
-            blocked=ALL_VEHICLES,
-            source=ConditionSource.CITIZEN_REPORT,
-            kind="CLOSED",
-            updated_at=result.computed_at,
-        )
-    if result.status is Status.CAUTION:
-        return StretchEffect(
-            stretch_id=result.stretch_id,
-            direction=RoadUpdateDirection.BOTH,
-            starts_at=now - timedelta(seconds=1),
-            ends_at=None,
-            blocked=frozenset[Vehicle](),
-            source=ConditionSource.CITIZEN_REPORT,
-            time_factor=CAUTION_TIME_FACTOR,
-            kind="SLOW",
-            updated_at=result.computed_at,
-        )
-    return None
+        factor = params.likely_blocked_time_factor
+    elif result.status is Status.CAUTION:
+        factor = params.caution_time_factor
+    else:
+        return None
+    factor = max(1.0, min(factor, params.max_reported_time_factor))
+    return StretchEffect(
+        stretch_id=result.stretch_id,
+        direction=RoadUpdateDirection.BOTH,
+        starts_at=now - timedelta(seconds=1),
+        ends_at=None,
+        blocked=frozenset[Vehicle](),
+        source=ConditionSource.CITIZEN_REPORT,
+        time_factor=factor,
+        kind="SLOW",
+        cause=REPORTED_CAUSE,
+        updated_at=result.computed_at,
+    )

@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.application.road_update_schemas import (
@@ -34,6 +34,15 @@ from app.application.routing_schemas import (
     RouteSegmentResponse,
 )
 from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
+from app.roadevidence.reporting import (
+    RateLimited,
+    RateLimiter,
+    RateLimiterUnavailable,
+    check_report_limits,
+    client_address,
+    get_report_limiter,
+    keyed_hash,
+)
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
 from app.routing.live import Trip
@@ -365,15 +374,46 @@ async def list_road_evidence() -> list[RoadEvidenceResponse]:
 @router.post("/routing/evidence", response_model=RoadEvidenceResponse, status_code=201)
 async def submit_road_evidence(
     payload: RoadEvidenceCreate,
+    request: Request,
     principal: Principal | None = Depends(optional_principal),  # noqa: B008
+    limiter: RateLimiter = Depends(get_report_limiter),  # noqa: B008
+    x_device_id: str | None = Header(default=None, max_length=128),
 ) -> RoadEvidenceResponse:
     """Report the state of a road.
 
     Anyone may report, but the server decides what a report is worth. A signed-in
     citizen counts as one independent voice; an anonymous request is stored and
-    never counted. No request can create official-level evidence: only an
-    official's road update (``/official/road-updates``) does that.
+    never counted. New accounts count for less, and one network address or device
+    counts once per stretch. Reports are limited per account and per address
+    (429 ``RATE_LIMITED``). No request can create official-level evidence: only
+    an official's road update (``/official/road-updates``) does that.
     """
+    source_key = keyed_hash(client_address(request), "address")
+    device_key = keyed_hash(x_device_id, "device")
+    try:
+        await check_report_limits(
+            limiter,
+            account=str(principal.user_id) if principal else None,
+            source_key=source_key,
+        )
+    except RateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many reports. Try again later.",
+                "scope": exc.scope,
+            },
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except RateLimiterUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "REPORTS_UNAVAILABLE",
+                "message": "Road reports are temporarily unavailable.",
+            },
+        ) from exc
     service = get_routing_service()
     try:
         network = await service.network()
@@ -387,6 +427,9 @@ async def submit_road_evidence(
         reporter=str(principal.user_id) if principal else None,
         notes=payload.notes,
         media_reference=payload.media_reference,
+        source_key=source_key,
+        device_key=device_key,
+        reporter_since=principal.account_created_at if principal else None,
     )
     return RoadEvidenceResponse(
         id=item.id,

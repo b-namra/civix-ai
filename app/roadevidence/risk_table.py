@@ -1,13 +1,19 @@
 """Load ``road_stretch_risk`` from a file or a table. The app holds no model code.
 
 Whatever produces the numbers (a flood model, a study, a spreadsheet) writes
-rows with four columns::
+rows with these columns::
 
-    road_stretch_id, risk, confidence, assessed
+    road_stretch_id, risk, confidence, assessed[, assessed_at]
 
-``risk`` and ``confidence`` are between 0 and 1; ``assessed`` is when the number
-was produced, as an ISO-8601 time with a time zone. The app only reads them,
-and the rules (``rules.py``) decide how much they may matter.
+* ``risk`` is a **relative percentile index** between 0 and 1 (how this stretch
+  ranks against the others), not a probability of flooding. The model behind it
+  ignores rain, so the rules scale it by accumulated rain and cap its confidence
+  at ``Params.risk_confidence_cap`` (0.65) whatever the file says.
+* ``assessed`` is true or false. A row with ``assessed=false`` carries no
+  signal; its ``risk`` and ``confidence`` may be empty.
+* ``assessed_at`` is when the row was produced, as an ISO-8601 time with a time
+  zone. If it is missing, the time the file is loaded is used. For older files,
+  an ``assessed`` column holding a time is read as ``assessed=true`` at that time.
 
 Load a file into the table::
 
@@ -20,7 +26,7 @@ import csv
 import json
 import math
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -32,6 +38,8 @@ from app.roadevidence.models import RoadStretchRisk
 from app.roadevidence.rules import RiskReading
 
 COLUMNS = ("road_stretch_id", "risk", "confidence", "assessed")
+TRUE = {"true", "t", "yes", "y", "1"}
+FALSE = {"false", "f", "no", "n", "0"}
 
 
 class RiskTableError(ValueError):
@@ -42,30 +50,65 @@ class RiskTableError(ValueError):
         self.problems = problems
 
 
-def parse_rows(rows: Iterable[Mapping[str, Any]]) -> list[RiskReading]:
+def _flag(value: Any) -> bool | datetime | None:
+    """True/False for a flag, a time for an old-style ``assessed`` column, else None."""
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in TRUE:
+        return True
+    if text in FALSE:
+        return False
+    try:
+        return datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def parse_rows(
+    rows: Iterable[Mapping[str, Any]], *, loaded_at: datetime | None = None
+) -> list[RiskReading]:
     """Validate rows. Raises :class:`RiskTableError` naming every bad row."""
+    loaded_at = loaded_at or datetime.now(UTC)
     readings: list[RiskReading] = []
     problems: list[str] = []
     for number, row in enumerate(rows, start=1):
-        missing = [column for column in COLUMNS if row.get(column) in (None, "")]
-        if missing:
-            problems.append(f"row {number}: missing {', '.join(missing)}")
+        stretch = str(row.get("road_stretch_id") or "").strip()
+        flag = _flag(row.get("assessed")) if row.get("assessed") not in (None, "") else None
+        if not stretch or flag is None:
+            missing = [c for c, ok in (("road_stretch_id", stretch), ("assessed", flag)) if not ok]
+            problems.append(
+                f"row {number}: missing or unreadable {', '.join(missing) or 'assessed'}"
+            )
             continue
-        try:
-            stretch = str(row["road_stretch_id"]).strip()
-            risk, confidence = float(row["risk"]), float(row["confidence"])
-            assessed = datetime.fromisoformat(str(row["assessed"]).strip().replace("Z", "+00:00"))
-        except (TypeError, ValueError):
-            problems.append(f"row {number}: risk, confidence or assessed is not readable")
+        assessed = flag if isinstance(flag, bool) else True
+        when: datetime | None = flag if isinstance(flag, datetime) else None
+        if row.get("assessed_at") not in (None, ""):
+            try:
+                when = datetime.fromisoformat(
+                    str(row["assessed_at"]).strip().replace("Z", "+00:00")
+                )
+            except ValueError:
+                problems.append(f"row {number}: assessed_at is not a time")
+                continue
+        when = when or loaded_at
+        if when.tzinfo is None:
+            problems.append(f"row {number}: assessed_at needs a time zone (e.g. ...Z or +05:45)")
             continue
-        if not stretch or len(stretch) > 128:
+        if not assessed and all(row.get(c) in (None, "") for c in ("risk", "confidence")):
+            risk = confidence = 0.0
+        else:
+            try:
+                risk, confidence = float(row["risk"]), float(row["confidence"])
+            except (KeyError, TypeError, ValueError):
+                problems.append(f"row {number}: risk or confidence is not readable")
+                continue
+        if len(stretch) > 128:
             problems.append(f"row {number}: road_stretch_id must be 1-128 characters")
         elif not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in (risk, confidence)):
             problems.append(f"row {number}: risk and confidence must be between 0 and 1")
-        elif assessed.tzinfo is None:
-            problems.append(f"row {number}: assessed needs a time zone (e.g. ...Z or +05:45)")
         else:
-            readings.append(RiskReading(stretch, risk, confidence, assessed))
+            readings.append(RiskReading(stretch, risk, confidence, assessed, when))
     if problems:
         raise RiskTableError(problems)
     return readings
@@ -111,7 +154,7 @@ class FileRiskSource:
             newest: dict[str, RiskReading] = {}
             for reading in read_file(self.path):
                 known = newest.get(reading.road_stretch_id)
-                if known is None or reading.assessed > known.assessed:
+                if known is None or reading.assessed_at > known.assessed_at:
                     newest[reading.road_stretch_id] = reading
             self._by_stretch, self._mtime = newest, mtime
 
@@ -133,7 +176,7 @@ class SqlRiskSource:
                     await db.execute(
                         select(RoadStretchRisk)
                         .where(RoadStretchRisk.road_stretch_id == stretch_id)
-                        .order_by(RoadStretchRisk.assessed.desc())
+                        .order_by(RoadStretchRisk.assessed_at.desc())
                         .limit(1)
                     )
                 )
@@ -143,7 +186,9 @@ class SqlRiskSource:
         return (
             None
             if row is None
-            else RiskReading(row.road_stretch_id, row.risk, row.confidence, row.assessed)
+            else RiskReading(
+                row.road_stretch_id, row.risk, row.confidence, row.assessed, row.assessed_at
+            )
         )
 
 
@@ -157,6 +202,7 @@ async def store_readings(
             insert(RoadStretchRisk)
             .values(
                 road_stretch_id=reading.road_stretch_id,
+                assessed_at=reading.assessed_at,
                 assessed=reading.assessed,
                 risk=reading.risk,
                 confidence=reading.confidence,
@@ -164,7 +210,7 @@ async def store_readings(
             )
             .on_conflict_do_nothing()
         )
-        stored += result.rowcount or 0
+        stored += getattr(result, "rowcount", 0) or 0
     await db.commit()
     return stored
 

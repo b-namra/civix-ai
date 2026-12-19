@@ -10,10 +10,14 @@ Events (each has ``at``, an ISO-8601 time with a zone):
 * ``CLOSURE``  - an official closure from ``at`` until ``until`` (or for good).
 * ``REPORT``   - a citizen report; ``reporter`` names who (any label), ``null`` = anonymous.
 * ``PHOTO``    - a photo-model result with its own ``confidence``.
-* ``RAINFALL`` - ``mm_per_hour`` over the listed ``stretch_ids``. This is the one
-  place rainfall is read, as a deliberately crude proxy (risk = mm/h divided by
-  60, confidence 0.5). It is not a flood model and is not calibrated; real risk
-  numbers belong in the risk table.
+* ``RAINFALL`` - rain at ``mm_per_hour`` over the listed ``stretch_ids`` from
+  ``at`` until ``until``, or until the next RAINFALL event for that stretch.
+  Rainfall is never turned into risk on its own. It is summed over the rain
+  windows in ``rules.Params`` (3 h and 24 h) and only scales the risk table's
+  rows for those stretches: with no rain, the risk table has no effect.
+
+The risk rows come from the request (``risk_rows``) or, if it has none, from the
+server's own risk table.
 """
 
 from __future__ import annotations
@@ -24,7 +28,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.domain.enums import RoadCondition, RoadUpdateDirection, RoutingMode, Vehicle
-from app.roadevidence.rules import RiskReading
+from app.roadevidence.rain import RainLedger
+from app.roadevidence.risk_table import NoRiskSource, RiskSource
+from app.roadevidence.rules import DEFAULT_PARAMS, Params, RiskReading
 from app.roadevidence.store import RoadEvidenceBoard, effect_for
 from app.routing.conditions import ALL_VEHICLES, ConditionSource, RoadConditions, StretchEffect
 from app.routing.network import RoadNetwork, RoutingError
@@ -33,14 +39,40 @@ from app.routing.types import RoutePoint
 MAX_EVENTS = 500
 MAX_FRAMES = 200
 MAX_SPAN = timedelta(days=7)
-#: Rainfall (mm per hour) at which the crude proxy reaches risk 1.0.
-RAIN_FULL_RISK_MM = 60.0
-RAIN_CONFIDENCE = 0.5
 
 NOTICE = (
     "Simulated replay. Nothing here is live evidence, and nothing was stored. "
-    "Rainfall is read with a crude uncalibrated proxy."
+    "Rainfall only scales the risk table, as described in rain_model."
 )
+
+
+def rain_model(params: Params = DEFAULT_PARAMS) -> dict[str, Any]:
+    """How this replay used rainfall and the risk table, returned with every replay."""
+    short = params.rain_short_window.total_seconds() / 3600
+    long = params.rain_long_window.total_seconds() / 3600
+    return {
+        "risk_meaning": (
+            "risk is a relative percentile index (how a stretch ranks against others), "
+            "not a probability, and the model behind it ignores rain"
+        ),
+        "risk_confidence_cap": params.risk_confidence_cap,
+        "unassessed_rows": "a row with assessed=false carries no signal",
+        "windows_hours": [short, long],
+        "full_effect_mm": {
+            f"{short:g}h": params.rain_full_short_mm,
+            f"{long:g}h": params.rain_full_long_mm,
+        },
+        "scale": (
+            f"scale = min(1, max(rain_{short:g}h / {params.rain_full_short_mm:g} mm, "
+            f"rain_{long:g}h / {params.rain_full_long_mm:g} mm)); the risk table's weight is "
+            "multiplied by this, so with no rain it has no effect"
+        ),
+        "rainfall_events": (
+            "mm_per_hour holds from at until until, or until the next RAINFALL event for the "
+            "same stretch; accumulation is rate times time inside each window"
+        ),
+        "calibrated": False,
+    }
 
 
 class ReplayError(ValueError):
@@ -135,12 +167,30 @@ def _time(value: Any, label: str) -> datetime:
     return parsed
 
 
-class _ReplayRisk:
-    def __init__(self) -> None:
-        self.readings: dict[str, RiskReading] = {}
+class _RowsAsOf:
+    """Risk rows given with the replay request; the newest row produced by the clock counts."""
+
+    def __init__(self, rows: list[RiskReading], clock: list[datetime]) -> None:
+        self.rows, self.clock = rows, clock
 
     async def latest(self, stretch_id: str) -> RiskReading | None:
-        return self.readings.get(stretch_id)
+        found = [
+            r
+            for r in self.rows
+            if r.road_stretch_id == stretch_id and r.assessed_at <= self.clock[0]
+        ]
+        return max(found, key=lambda r: r.assessed_at) if found else None
+
+
+class _RiskAsOf:
+    """The risk source, as it stood at the replay's clock: rows produced later are hidden."""
+
+    def __init__(self, source: RiskSource, clock: list[datetime]) -> None:
+        self.source, self.clock = source, clock
+
+    async def latest(self, stretch_id: str) -> RiskReading | None:
+        reading = await self.source.latest(stretch_id)
+        return None if reading is None or reading.assessed_at > self.clock[0] else reading
 
 
 async def replay(
@@ -149,16 +199,27 @@ async def replay(
     network: RoadNetwork | None = None,
     sample_minutes: int | None = None,
     trip: dict[str, Any] | None = None,
+    risk: RiskSource | None = None,
+    risk_rows: list[RiskReading] | None = None,
+    params: Params = DEFAULT_PARAMS,
 ) -> dict[str, Any]:
     """Play the events in order and report the state after each (and at sample times)."""
     clock = [events[0].at]
-    risk = _ReplayRisk()
+    rain = RainLedger()
     closures = [e for e in events if e.type == "CLOSURE"]
 
     def official() -> list[StretchEffect]:
         return [_closure_effect(e) for e in closures if e.at <= clock[0]]
 
-    board = RoadEvidenceBoard(risk=risk, officials=official, clock=lambda: clock[0])
+    board = RoadEvidenceBoard(
+        risk=_RowsAsOf(risk_rows, clock)
+        if risk_rows is not None
+        else _RiskAsOf(risk or NoRiskSource(), clock),
+        rain=rain,
+        officials=official,
+        clock=lambda: clock[0],
+        params=params,
+    )
 
     moments = sorted({e.at for e in events})
     if sample_minutes:
@@ -185,7 +246,7 @@ async def replay(
         while pending and pending[0].at <= moment:
             event = pending.pop(0)
             clock[0] = event.at
-            await _apply(board, risk, event)
+            await _apply(board, rain, event)
             applied.append(event.index)
         clock[0] = moment
         states: dict[str, dict[str, Any]] = {}
@@ -197,7 +258,10 @@ async def replay(
                 "confidence": round(result.confidence, 3),
                 "reasons": [r.code for r in result.reasons],
             }
-            effect = effect_for(result, moment)
+            totals = await rain.totals(stretch, moment, params)
+            if totals is not None:
+                states[stretch]["rain"] = totals.as_dict(params)
+            effect = effect_for(result, moment, params)
             if effect is not None:
                 effects.append(effect)
         frame: dict[str, Any] = {
@@ -213,6 +277,7 @@ async def replay(
     return {
         "simulated": True,
         "notice": NOTICE,
+        "rain_model": rain_model(params),
         "frames": frames,
         "summary": {
             "events": len(events),
@@ -224,7 +289,7 @@ async def replay(
     }
 
 
-async def _apply(board: RoadEvidenceBoard, risk: _ReplayRisk, event: Event) -> None:
+async def _apply(board: RoadEvidenceBoard, rain: RainLedger, event: Event) -> None:
     stretch = event.stretch_ids[0]
     if event.type == "REPORT":
         assert event.condition is not None
@@ -238,9 +303,8 @@ async def _apply(board: RoadEvidenceBoard, risk: _ReplayRisk, event: Event) -> N
             observed_at=event.at,
         )
     elif event.type == "RAINFALL":
-        value = min(1.0, (event.mm_per_hour or 0.0) / RAIN_FULL_RISK_MM)
         for stretch in event.stretch_ids:
-            risk.readings[stretch] = RiskReading(stretch, value, RAIN_CONFIDENCE, event.at)
+            rain.set_rate(stretch, event.at, event.mm_per_hour or 0.0, event.until)
     # CLOSURE is read from the list of closures: it needs no stored evidence.
 
 

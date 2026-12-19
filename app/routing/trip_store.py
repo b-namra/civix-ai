@@ -69,7 +69,7 @@ def _edge(raw: dict[str, Any]) -> TopologyEdge:
     return TopologyEdge(
         **{
             **raw,
-            "geometry": tuple(_point(p) for p in raw["geometry"]),  # type: ignore[misc]
+            "geometry": tuple(_point(p) for p in raw["geometry"]),
             "osm_way_ids": tuple(raw.get("osm_way_ids", ())),
         }
     )
@@ -194,7 +194,7 @@ class RedisTripStore:
     def from_url(cls, url: str, idle_seconds: float) -> RedisTripStore:
         import redis.asyncio as redis
 
-        return cls(redis.from_url(url, decode_responses=True), idle_seconds)
+        return cls(redis.from_url(url, decode_responses=True), idle_seconds)  # type: ignore[no-untyped-call]
 
     async def _do(self, call: Awaitable[Any]) -> Any:
         try:

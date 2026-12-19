@@ -15,13 +15,26 @@ The rules, in order
 3. **Several independent citizens beat one.** A road is LIKELY_BLOCKED only
    when at least two different signed-in citizens report it blocked and their
    combined weight is high enough. One citizen alone gives a CAUTION.
+   "Independent" is checked three ways: one account counts once, an account
+   younger than ``new_account_age`` counts only ``new_account_factor`` of a
+   normal one, and at most one report counts per network address (and per
+   device) per stretch within ``source_window``. Five fresh accounts behind one
+   address are one weak voice.
+   LIKELY_BLOCKED never removes a road from the routing graph: it only slows it
+   by a capped factor (see ``store.effect_for``). Only an official closure
+   removes a road.
 4. **One photo alone never closes a road.** Photo-model results are capped
    at ``photo_cap`` in total, below the caution threshold for blocking, and
    they cannot make a road LIKELY_BLOCKED without two independent citizens.
 5. **Evidence decays.** Every item's weight halves every ``half_life`` minutes
    and is dropped after ``max_age``. An old report fades; it never stays forever.
-6. **The risk table only raises suspicion.** A modelled flood risk for the
-   stretch can add to CAUTION but can never block a road or beat a report.
+6. **The risk table only raises suspicion, and only while it rains.** Its
+   ``risk`` is a relative percentile index (how this stretch ranks against
+   others), not a probability, and the model behind it ignores rain. So its
+   confidence is capped at ``risk_confidence_cap``, a row with
+   ``assessed=false`` carries no signal at all, and its weight is scaled by the
+   rain accumulated over ``rain_short_window`` and ``rain_long_window``: with no
+   rain it has no effect. It can add to CAUTION but never blocks a road.
 7. **Reports that say "passable" count against blocked ones.**
 
 All numbers in :class:`Params` are first guesses and are not calibrated against
@@ -63,8 +76,10 @@ class Params:
     photo_weight: float = 0.25
     #: The most photo results can add up to, however many there are.
     photo_cap: float = 0.30
-    #: The most a risk-table reading can add. Above the caution threshold, below blocking.
-    risk_cap: float = 0.30
+    #: The most a risk-table reading can add, before its confidence (capped at
+    #: ``risk_confidence_cap``) and the rain scale. 0.40 x 0.65 = 0.26: only a top-ranked
+    #: stretch in heavy rain reaches the caution threshold alone; nothing reaches blocking.
+    risk_cap: float = 0.40
     #: "Difficult" or "shallow" is a weaker claim than "blocked".
     partial_factor: float = 0.6
     #: Each "passable" weight cuts the blocked score by up to this fraction.
@@ -80,6 +95,33 @@ class Params:
     risk_max_age: timedelta = timedelta(days=3)
     #: Weights below this are treated as faded away.
     min_weight: float = 0.03
+
+    # --- independence (Sybil resistance) ---
+    #: Accounts younger than this (at the time of the report) count for less.
+    new_account_age: timedelta = timedelta(days=3)
+    #: A young account's weight is multiplied by this.
+    new_account_factor: float = 0.15
+    #: At most one report counts per network address, and per device, per stretch
+    #: within this window.
+    source_window: timedelta = timedelta(hours=6)
+
+    # --- what routing does with a reported (not official) verdict ---
+    #: LIKELY_BLOCKED slows a stretch by this factor. It never removes it.
+    likely_blocked_time_factor: float = 4.0
+    #: CAUTION slows a stretch by this factor.
+    caution_time_factor: float = 1.3
+    #: No reported verdict can slow a stretch more than this.
+    max_reported_time_factor: float = 4.0
+
+    # --- the risk table ---
+    #: The risk index is relative and ignores rain, so its confidence never exceeds this.
+    risk_confidence_cap: float = 0.65
+    rain_short_window: timedelta = timedelta(hours=3)
+    rain_long_window: timedelta = timedelta(hours=24)
+    #: Rain over the short window at which the risk table has its full effect.
+    rain_full_short_mm: float = 30.0
+    #: Rain over the long window at which the risk table has its full effect.
+    rain_full_long_mm: float = 75.0
 
 
 DEFAULT_PARAMS = Params()
@@ -100,16 +142,57 @@ class Report:
     reporter: str | None = None
     #: The photo model's own confidence (0-1). None for citizens.
     confidence: float | None = None
+    #: A keyed hash of the network address the report came from, or None.
+    source_key: str | None = None
+    #: A keyed hash of the device id the app sent, or None.
+    device_key: str | None = None
+    #: How old the reporter's account was when they reported. None if unknown.
+    account_age: timedelta | None = None
 
 
 @dataclass(frozen=True)
 class RiskReading:
-    """One row of ``road_stretch_risk``."""
+    """One row of ``road_stretch_risk``.
+
+    ``risk`` is a relative percentile index between 0 and 1, not a probability.
+    ``assessed`` says whether the model actually assessed the stretch; a row with
+    ``assessed=False`` carries no signal. ``assessed_at`` is when it was produced.
+    """
 
     road_stretch_id: str
     risk: float
     confidence: float
-    assessed: datetime
+    assessed: bool
+    assessed_at: datetime
+
+
+@dataclass(frozen=True)
+class RainTotals:
+    """Rain that fell on a stretch, summed over the two windows in :class:`Params`."""
+
+    short_mm: float
+    long_mm: float
+
+    def as_dict(self, params: Params | None = None) -> dict[str, Any]:
+        params = params or DEFAULT_PARAMS
+        return {
+            f"mm_last_{_hours(params.rain_short_window)}h": round(self.short_mm, 2),
+            f"mm_last_{_hours(params.rain_long_window)}h": round(self.long_mm, 2),
+            "risk_scale": round(rain_scale(self, params), 3),
+        }
+
+
+def _hours(window: timedelta) -> str:
+    return f"{window.total_seconds() / 3600:g}"
+
+
+def rain_scale(rain: RainTotals | None, params: Params) -> float:
+    """0 with no rain, 1 at the full-effect totals; whichever window is wetter decides."""
+    if rain is None:
+        return 0.0
+    short = max(0.0, rain.short_mm) / params.rain_full_short_mm
+    long = max(0.0, rain.long_mm) / params.rain_full_long_mm
+    return min(1.0, max(short, long))
 
 
 @dataclass(frozen=True)
@@ -158,7 +241,7 @@ class Assessment:
 
 def decay(age: timedelta, half_life: timedelta) -> float:
     """1.0 now, 0.5 after one half-life, and so on. Never negative."""
-    return 0.5 ** (max(0.0, age.total_seconds()) / half_life.total_seconds())
+    return float(0.5 ** (max(0.0, age.total_seconds()) / half_life.total_seconds()))
 
 
 def noisy_or(weights: list[float]) -> float:
@@ -173,6 +256,7 @@ def assess(
     official: list[OfficialFact] | None = None,
     reports: list[Report] | None = None,
     risk: RiskReading | None = None,
+    rain: RainTotals | None = None,
     params: Params = DEFAULT_PARAMS,
 ) -> Assessment:
     reports = reports or []
@@ -185,7 +269,7 @@ def assess(
         closing = [fact for fact in official if fact.blocked]
         chosen = closing[0] if closing else official[0]
         status = Status.CLOSED if closing else Status.CAUTION
-        reasons = [
+        decided = [
             Reason(
                 "OFFICIAL_CLOSURE" if closing else "OFFICIAL_RESTRICTION",
                 f"An official {chosen.kind.lower().replace('_', ' ')} applies"
@@ -197,7 +281,7 @@ def assess(
         ]
         others = len(reports)
         if others:
-            reasons.append(
+            decided.append(
                 Reason(
                     "OFFICIAL_OVERRIDES",
                     f"{others} report(s) and photo result(s) were not counted because an "
@@ -206,7 +290,7 @@ def assess(
                 )
             )
         return Assessment(
-            stretch_id, status, 1.0, reasons, now, {"official": len(official), "ignored": others}
+            stretch_id, status, 1.0, decided, now, {"official": len(official), "ignored": others}
         )
 
     reasons: list[Reason] = []
@@ -235,11 +319,59 @@ def assess(
             or report.observed_at > latest[report.reporter].observed_at
         ):
             latest[report.reporter] = report
+
+    # 3a. Independence: weigh each account, then keep one report per address and
+    # per device. The heaviest report from an address is the one that counts.
+    weighed: list[tuple[float, str, Report]] = []
+    young = 0
     for reporter, report in latest.items():
         age = now - report.observed_at
         if age > params.max_age:
             continue
         weight = params.citizen_weight * decay(age, params.citizen_half_life)
+        if report.account_age is not None and report.account_age < params.new_account_age:
+            weight *= params.new_account_factor
+            young += 1
+        weighed.append((weight, reporter, report))
+    weighed.sort(key=lambda item: (-item[0], item[2].observed_at, item[1]))
+    seen_sources: set[str] = set()
+    seen_devices: set[str] = set()
+    same_source = 0
+    counted: list[tuple[float, str, Report]] = []
+    for weight, reporter, report in weighed:
+        recent = now - report.observed_at <= params.source_window
+        if recent and (
+            (report.source_key is not None and report.source_key in seen_sources)
+            or (report.device_key is not None and report.device_key in seen_devices)
+        ):
+            same_source += 1
+            continue
+        if recent and report.source_key is not None:
+            seen_sources.add(report.source_key)
+        if recent and report.device_key is not None:
+            seen_devices.add(report.device_key)
+        counted.append((weight, reporter, report))
+    if young:
+        reasons.append(
+            Reason(
+                "NEW_ACCOUNTS_DISCOUNTED",
+                f"{young} report(s) came from accounts younger than "
+                f"{_hours(params.new_account_age)} hours and count for less.",
+                Source.CITIZEN,
+            )
+        )
+    if same_source:
+        reasons.append(
+            Reason(
+                "SAME_SOURCE_IGNORED",
+                f"{same_source} report(s) came from a network address or device that "
+                "already reported this stretch and were not counted again.",
+                Source.CITIZEN,
+            )
+        )
+
+    for weight, reporter, report in counted:
+        age = now - report.observed_at
         if weight < params.min_weight:
             continue
         kind = _classify(report.condition)
@@ -297,23 +429,48 @@ def assess(
     block.append(min(params.photo_cap, noisy_or(photo_block)))
     caution.append(min(params.photo_cap, noisy_or(photo_caution)))
 
-    # 6. The risk table can only add suspicion.
+    # 6. The risk table can only add suspicion, and only while it rains.
     if risk is not None:
-        age = now - risk.assessed
-        if age <= params.risk_max_age:
+        age = now - risk.assessed_at
+        scale = rain_scale(rain, params)
+        if not risk.assessed:
+            reasons.append(
+                Reason(
+                    "RISK_NOT_ASSESSED",
+                    "The risk model did not assess this stretch, so the risk table says nothing.",
+                    Source.RISK_TABLE,
+                )
+            )
+        elif age <= params.risk_max_age:
+            confidence = min(params.risk_confidence_cap, max(0.0, risk.confidence))
             weight = (
                 params.risk_cap
                 * min(1.0, max(0.0, risk.risk))
-                * min(1.0, max(0.0, risk.confidence))
+                * confidence
+                * scale
                 * decay(age, params.risk_half_life)
             )
-            if weight >= params.min_weight:
+            rank = f"{round(100 * min(1.0, max(0.0, risk.risk)))}th percentile"
+            if scale <= 0.0:
+                reasons.append(
+                    Reason(
+                        "RISK_NO_RAIN",
+                        f"The risk table ranks this stretch at the {rank} (a relative index, "
+                        "not a probability), but no rain has fallen, so it has no effect.",
+                        Source.RISK_TABLE,
+                        0.0,
+                        None,
+                        age.total_seconds() / 60,
+                    )
+                )
+            elif weight >= params.min_weight:
                 caution.append(weight)
                 reasons.append(
                     Reason(
                         "RISK_TABLE",
-                        f"The risk table rates this stretch {risk.risk:.2f} "
-                        f"(confidence {risk.confidence:.2f}).",
+                        f"The risk table ranks this stretch at the {rank} (a relative index, "
+                        f"not a probability; confidence {confidence:.2f}), scaled by recent "
+                        f"rain to {scale:.0%} of its full effect.",
                         Source.RISK_TABLE,
                         weight,
                         None,
@@ -327,7 +484,10 @@ def assess(
     inputs = {
         "independent_blockers": len(blockers),
         "anonymous_ignored": len(anonymous),
-        "citizens_counted": len(latest),
+        "citizens_counted": len(counted),
+        "new_accounts": young,
+        "same_source_ignored": same_source,
+        "rain_scale": round(rain_scale(rain, params), 3),
         "block_score": round(s_block, 4),
         "caution_score": round(s_caution, 4),
     }
