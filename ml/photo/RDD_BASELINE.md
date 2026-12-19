@@ -57,6 +57,6 @@ To finish the schedule: `python ml/photo/train_rdd.py --name rdd_base --resume`
 
 ## Why this matters for the next steps
 
-Road-damage models on RDD typically do far better than this once fully trained, so do
-not judge the approach by this number. But India's own labels are also thin:
-42 of 100 India photos have no damage box, and nobody checked that they are clean.
+This number should rise with a full schedule, but I have not measured by how much, so do not
+quote a target. Also, India's labels are thin: 4,483 of 7,706 India photos (58%) have no
+kept damage box, and nobody checked that they are clean, so some misses may be missing labels.
