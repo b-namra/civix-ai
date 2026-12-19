@@ -1,62 +1,65 @@
-# RDD2022 road-damage baseline (YOLO11n, 2026-12-19)
+# RDD2022 road-damage baseline (YOLO11n, finished 2026-12-19)
 
-**This is an under-trained baseline, not a finished model.** Use the numbers to
-see the pipeline works and where it is weak, not as the accuracy we will end with.
+A **baseline** for model 2: the first honest number, trained on public data only.
+It has not seen a single Kathmandu street.
 
 ## What was trained
 
 | Item | Value |
 |---|---|
 | Data | RDD2022 India + Japan + Czech train blocks: 17,705 photos ([DATASETS.md](DATASETS.md)) |
-| Model | YOLO11n pretrained on COCO, 640 px, mixed precision, batch 16, 2 data workers |
-| Judged on | **RDD India validation split**: 1,394 photos, 1,221 boxes (blocks of consecutive photos, never in training) |
-| Epochs finished | **10** of a planned 19 (best checkpoint = epoch 10, chosen by Ultralytics' own fitness on this same split) |
-| Checkpoints | every epoch, on D: (`runs/yolo/rdd_base/weights`), not in git |
-| Raw numbers | [results/rdd_base_metrics.json](results/rdd_base_metrics.json) |
+| Model | YOLO11n pretrained on COCO, 640 px, mixed precision, batch 16 |
+| Schedule | **All 19 epochs**, stopped by epoch count (not by time) |
+| Judged on | **RDD India validation split**: 1,394 photos, 1,221 boxes, cut in blocks of consecutive photos so no neighbouring frame was trained on |
+| Checkpoint | best by Ultralytics' own fitness, which was the last epoch (19) |
+| Raw numbers | [results/rdd_base_metrics.json](results/rdd_base_metrics.json) (final), [results/rdd_base_epoch10_metrics.json](results/rdd_base_epoch10_metrics.json) (earlier, under-trained) |
+| Weights | on D: only, not in git |
 
-## Scores on India validation
+## Scores on India validation (final)
 
-A detection counts as right when its box overlaps a real box by IoU >= 0.5 and the class
-matches. "Overall" is the plain average of the four class values.
+A detection is right when its box overlaps a real box by IoU >= 0.5 and has the right class.
+"Overall" is the plain average of the four classes.
 
-| Class | Boxes in val | P @0.25 | R @0.25 | **F1 @0.25** | F1 at best cut-off (0.09) | mAP50 |
+| Class | Boxes in val | P @0.25 | R @0.25 | **F1 @0.25** | F1 at best cut-off (0.16) | mAP50 |
 |---|---|---|---|---|---|---|
-| longitudinal crack | 274 | 0.85 | 0.01 | 0.03 | 0.20 | 0.15 |
-| transverse crack | **20** | n/a | 0.00 | 0.00 | 0.00 | 0.06 |
-| alligator crack | 344 | 0.72 | 0.38 | **0.50** | 0.47 | 0.50 |
-| pothole | 583 | 0.57 | 0.20 | **0.30** | 0.34 | 0.30 |
-| **overall (macro)** | 1,221 | 0.79 | 0.15 | **0.21** | **0.25** | mAP50 0.25, mAP50-95 0.11 |
+| longitudinal crack | 274 | 0.60 | 0.11 | 0.18 | 0.28 | 0.24 |
+| transverse crack | **20** | n/a | 0.00 | 0.00 | 0.09 | 0.06 |
+| alligator crack | 344 | 0.64 | 0.49 | **0.55** | 0.55 | 0.56 |
+| pothole | 583 | 0.63 | 0.35 | **0.45** | 0.44 | 0.42 |
+| **overall (average)** | 1,221 | 0.72 | 0.24 | **0.30** | **0.34** | mAP50 0.32, mAP50-95 0.14 |
 
-- "@0.25" = only boxes the model is at least 25% sure of. It is a fixed, untuned
-  cut-off. "Best cut-off" was picked by looking at this same split, so it is optimistic.
-- Transverse crack has only 20 validation boxes and 48 training boxes in India
-  (Japan adds 3,390): its number is noise. Precision shows 1.0 because the model
-  made no confident predictions at all; read it as "no result".
-- The model is cautious: precision is decent, recall is low. Cracks, the thin
-  long shapes, are the weakest; alligator cracks and potholes (large areas) are better.
-- Only the India validation split was used to choose the checkpoint and to report. There is no
-  separate held-out test (RDD's own test labels are not published), so the true
-  score is probably a little lower.
+Compared with the earlier stopped-at-epoch-10 run: overall F1 at 0.25 went 0.21 -> 0.30 and mAP50 0.25 -> 0.32.
 
-## What went wrong (so the numbers are read fairly)
+How to read it:
+- "@0.25" keeps only boxes the model is at least 25% sure of: a fixed cut-off chosen
+  before looking. "Best cut-off" was picked on this same split, so it is optimistic.
+- The model is cautious: when it draws a box it is usually right (precision 0.72), but
+  it finds only about a quarter of the damage (recall 0.24).
+- Large shapes work best (alligator cracks, potholes). Thin long cracks are weak.
+- Transverse crack has 20 validation boxes and 48 India training boxes: its number is
+  noise (precision "1.0" at 0.25 just means it made no confident predictions).
+- The checkpoint and the table use the same split, and RDD's own test labels are not
+  published, so the real score is probably a little lower. It was still rising when the
+  schedule ended (mAP50 0.305, 0.313, 0.317 over the last three epochs), so more epochs would
+  probably help; I have not measured how much.
+- India's labels are thin: 4,483 of 7,706 India photos (58%) have no kept damage box and
+  nobody checked they are clean, so some "misses" may be unlabelled damage.
 
-1. **Sleep ate the first run.** The time limit counts real time; the laptop slept
-   ~10 hours and the run stopped after 2 epochs. Fix: `train_rdd.py` now keeps Windows awake
-   while it runs (only while it runs; no system setting was changed). That run was discarded.
-2. **Out of memory, 4 crashes.** Free RAM was 0.6-2.4 GB of 15.7 GB (other programs
-   hold most of it) and a data worker failed to allocate memory. Each crash was
-   resumed from the last epoch checkpoint. Side effect: every resume restarts the
-   time budget, so the 2.5 h cap did not hold overall.
-3. **Swapping slowed epochs from ~6 min to ~20 min,** so I stopped at epoch 10 instead
-   of the planned 19. The learning rate had not decayed to its end and the final
-   "no mosaic" epochs never ran. The cause is the machine's RAM, not the model: with
-   closed browsers and WSL shut down, the remaining 9 epochs would take roughly an hour.
+## What went wrong on the way (so the numbers are read fairly)
 
-To finish the schedule: `python ml/photo/train_rdd.py --name rdd_base --resume`
-(then `python ml/photo/evaluate_rdd.py --run rdd_base`).
+1. **Sleep ate the first run.** The time limit counts real time; the laptop slept ~10 hours
+   and that run stopped after 2 epochs. Discarded. `train_rdd.py` now keeps Windows awake while
+   it runs (nothing is changed on the system).
+2. **RAM.** This laptop has 15.7 GB, and other programs use about 10 GB. Training on Windows
+   used 9.7 GB with 2 data workers (main process 5.9 GB + 1.9 GB per worker, each worker loads
+   its own PyTorch and CUDA). That caused 4 crashes, then 20-minute epochs from swapping.
+3. **Fixes:** the script prints free RAM each epoch and stops cleanly if it falls under 1 GB,
+   and the last 3 epochs ran with 1 data worker (free RAM stayed about 2 GB, 3 minutes per
+   epoch). The run was resumed from per-epoch checkpoints several times (epochs 1-10, 11-12,
+   13-14, 15-16, 17-19). Each resume restores the optimizer state, so this should match one
+   continuous run closely, but it is not bit-identical.
+4. After a clean stop Ultralytics marks the run finished and strips `last.pt`; the script
+   now restores the newest full per-epoch checkpoint on resume.
 
-## Why this matters for the next steps
-
-This number should rise with a full schedule, but I have not measured by how much, so do not
-quote a target. Also, India's labels are thin: 4,483 of 7,706 India photos (58%) have no
-kept damage box, and nobody checked that they are clean, so some misses may be missing labels.
+Resume or re-run: `python ml/photo/train_rdd.py --name rdd_base --resume --epochs-cap 19 --workers 1`,
+score with `python ml/photo/evaluate_rdd.py --run rdd_base`.

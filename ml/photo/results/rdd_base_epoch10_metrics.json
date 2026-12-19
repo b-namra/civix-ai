@@ -1,0 +1,82 @@
+{
+  "run": "rdd_base",
+  "weights": "best.pt",
+  "map50": 0.25217095163980763,
+  "map50_95": 0.10625139436807629,
+  "classes": {
+    "conf_0.25": {
+      "confidence": 0.2502502502502503,
+      "per_class": {
+        "longitudinal_crack": {
+          "precision": 0.8487654900871977,
+          "recall": 0.014598540145985401,
+          "f1": 0.028703389642532027
+        },
+        "transverse_crack": {
+          "precision": 1.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "alligator_crack": {
+          "precision": 0.7229980405962367,
+          "recall": 0.37790697674418605,
+          "f1": 0.4963661703963456
+        },
+        "pothole": {
+          "precision": 0.5684796312450963,
+          "recall": 0.20411663807890223,
+          "f1": 0.30037978632128703
+        }
+      },
+      "overall_macro_f1": 0.20636233659004116,
+      "overall_macro_precision": 0.7850607904821326,
+      "overall_macro_recall": 0.14915553874226842
+    },
+    "best_conf": {
+      "confidence": 0.0890890890890891,
+      "per_class": {
+        "longitudinal_crack": {
+          "precision": 0.3660206920542001,
+          "recall": 0.13485452724380823,
+          "f1": 0.19709319002684758
+        },
+        "transverse_crack": {
+          "precision": 1.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "alligator_crack": {
+          "precision": 0.38673353374655195,
+          "recall": 0.5847839265383816,
+          "f1": 0.4655717753586103
+        },
+        "pothole": {
+          "precision": 0.2787169200773529,
+          "recall": 0.44596912521440824,
+          "f1": 0.34304273371045224
+        }
+      },
+      "overall_macro_f1": 0.25142692477397754,
+      "overall_macro_precision": 0.5078677864695262,
+      "overall_macro_recall": 0.2914018947491495
+    }
+  },
+  "per_class_map50": {
+    "longitudinal_crack": 0.14973468062445033,
+    "transverse_crack": 0.05590023800641505,
+    "alligator_crack": 0.5002632912652502,
+    "pothole": 0.3027855966631149
+  },
+  "per_class_map50_95": {
+    "longitudinal_crack": 0.06590067968377152,
+    "transverse_crack": 0.02057930601265936,
+    "alligator_crack": 0.22544199402062598,
+    "pothole": 0.11308359775524826
+  },
+  "val_instances_per_class": {
+    "longitudinal_crack": 274,
+    "transverse_crack": 20,
+    "alligator_crack": 344,
+    "pothole": 583
+  }
+}

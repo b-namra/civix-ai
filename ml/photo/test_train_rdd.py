@@ -51,5 +51,17 @@ class CapTest(unittest.TestCase):
             self.assertTrue((Path(d) / "last_before_epoch_cap.pt").exists())
 
 
+class RestoreTest(unittest.TestCase):
+    def test_stripped_last_is_replaced_by_newest_full_epoch_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d)
+            torch.save({"epoch": -1, "optimizer": None}, w / "last.pt")
+            torch.save({"epoch": 9, "optimizer": {"x": 1}}, w / "epoch9.pt")
+            torch.save({"epoch": 11, "optimizer": {"x": 1}}, w / "epoch11.pt")  # 11 > 9 numerically
+            t.restore_full_checkpoint(w)
+            self.assertEqual(torch.load(w / "last.pt", weights_only=False)["epoch"], 11)
+            self.assertTrue((w / "last_stripped.pt").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

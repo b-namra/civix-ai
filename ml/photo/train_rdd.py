@@ -73,7 +73,27 @@ def configure():
                      "datasets_dir": str(DATA / "rdd_yolo"), "sync": False})
 
 
-def cap_epochs(last, epochs):
+def restore_full_checkpoint(weights_dir):
+    """After a clean RAM-guard stop Ultralytics calls the run finished and strips last.pt
+    (no optimizer, epoch -1), which cannot be resumed. The per-epoch files keep the full state:
+    copy the newest one back to last.pt (the stripped file is kept as last_stripped.pt)."""
+    import shutil
+
+    import torch
+
+    last = weights_dir / "last.pt"
+    if torch.load(last, map_location="cpu", weights_only=False).get("optimizer") is not None:
+        return last
+    for file in sorted(weights_dir.glob("epoch*.pt"), key=lambda f: int(f.stem[5:]), reverse=True):
+        if torch.load(file, map_location="cpu", weights_only=False).get("optimizer") is not None:
+            shutil.copy2(last, weights_dir / "last_stripped.pt")
+            shutil.copy2(file, last)
+            print(f"[resume] last.pt was stripped; restored full state from {file.name}", flush=True)
+            return last
+    raise SystemExit("No resumable checkpoint found.")
+
+
+def cap_epochs(last, epochs, workers=None):
     """Make the run stop by epoch count, not by wall-clock time (a backup is kept)."""
     import shutil
 
@@ -83,10 +103,13 @@ def cap_epochs(last, epochs):
     if not backup.exists():
         shutil.copy2(last, backup)
     ckpt = torch.load(last, map_location="cpu", weights_only=False)
-    ckpt["train_args"]["time"] = None
-    ckpt["train_args"]["epochs"] = epochs
+    ckpt["train_args"]["time"] = None  # also clears the RAM guard's stop flag if it leaked in
+    if epochs:
+        ckpt["train_args"]["epochs"] = epochs
+    if workers is not None:  # each Windows data worker costs ~1.9 GB of RAM (its own PyTorch + CUDA)
+        ckpt["train_args"]["workers"] = workers
     torch.save(ckpt, last)
-    print(f"[resume] from epoch {ckpt['epoch'] + 1}; capped at {epochs} epochs, no time limit", flush=True)
+    print(f"[resume] from epoch {ckpt['epoch'] + 1}; epochs {ckpt['train_args']['epochs']}, no time limit", flush=True)
 
 
 def main():
@@ -111,13 +134,12 @@ def main():
 
     RUNS.mkdir(parents=True, exist_ok=True)
     if args.resume:
-        last = RUNS / args.name / "weights" / "last.pt"
+        last = restore_full_checkpoint(RUNS / args.name / "weights")
         first = free_gb()
         print(f"[ram] free RAM at start: {first:.2f} GB", flush=True)
         if first < MIN_FREE_GB:
             raise SystemExit(f"Only {first:.2f} GB RAM free (need {MIN_FREE_GB}). Close programs and rerun.")
-        if args.epochs_cap:
-            cap_epochs(last, args.epochs_cap)
+        cap_epochs(last, args.epochs_cap or None, args.workers)
         model = YOLO(str(last))
         add_ram_guard(model)
         model.train(resume=True)
