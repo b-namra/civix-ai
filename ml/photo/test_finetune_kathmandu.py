@@ -1,0 +1,197 @@
+"""Focused tests for finetune_kathmandu.py (no GPU, no real data). Run: timeout 120 python -m unittest test_finetune_kathmandu"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image
+
+import finetune_kathmandu as ft
+
+
+def task(stem, boxes=None, cancelled=False, claude_skip=False, yolo=0, annotated=True):
+    result = [{"type": "rectanglelabels", "value": {"x": x, "y": y, "width": w, "height": h, "rectanglelabels": [lab]}}
+              for lab, x, y, w, h in (boxes or [])]
+    t = {"data": {"image": f"/data/local-files/?d=images/{stem}.jpg", "claude_tag": "skip" if claude_skip else "ok"}}
+    if annotated:
+        t["annotations"] = [{"result": result, "was_cancelled": cancelled}]
+    if yolo:
+        t["predictions"] = [{"model_version": "yolo-rdd-base-conf0.15", "result": [{}] * yolo},
+                            {"model_version": "claude-pass-1", "result": [{}] * 5}]
+    return t
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def export(self, tasks):
+        p = self.tmp / f"export{len(list(self.tmp.glob('export*.json')))}.json"
+        p.write_text(json.dumps(tasks))
+        return p
+
+
+class ExportTests(Base):
+    def test_percent_box_becomes_normalised_yolo_and_is_clipped(self):
+        cx, cy, w, h = ft.percent_to_yolo(10, 20, 20, 40)
+        self.assertEqual((round(cx, 3), round(cy, 3), round(w, 3), round(h, 3)), (0.2, 0.4, 0.2, 0.4))
+        cx, cy, w, h = ft.percent_to_yolo(90, 90, 30, 30)  # runs off the image
+        self.assertEqual((round(w, 3), round(h, 3)), (0.1, 0.1))
+        self.assertTrue(cx <= 1 and cy <= 1)
+
+    def test_only_people_count_skips_and_unreviewed_are_excluded(self):
+        items = ft.parse_ls_export(self.export([
+            task("a", [("pothole", 10, 10, 10, 10)]),
+            task("b"),                      # submitted empty = a real "no damage"
+            task("c", cancelled=True),      # skipped by the reviewer
+            task("d", annotated=False),     # not reviewed yet
+        ]))
+        self.assertEqual(items["a"]["status"], "ok")
+        self.assertEqual(items["a"]["boxes"][0][0], ft.CLASSES.index("pothole"))
+        self.assertEqual((items["b"]["status"], items["b"]["boxes"]), ("ok", []))
+        self.assertEqual((items["c"]["status"], items["d"]["status"]), ("skipped", "unreviewed"))
+        self.assertFalse(ft.usable(items["c"]) or ft.usable(items["d"]))
+
+    def test_unknown_label_is_an_error(self):
+        with self.assertRaises(ValueError):
+            ft.parse_ls_export(self.export([task("a", [("garbage", 1, 1, 5, 5)])]))
+
+    def test_hard_negative_needs_a_yolo_box_and_an_empty_review(self):
+        items = ft.parse_ls_export(self.export([
+            task("hard", yolo=2), task("plain"), task("real", [("crack", 5, 5, 20, 20)], yolo=1),
+            task("sky", claude_skip=True, yolo=1)]))
+        self.assertTrue(ft.is_hard_negative(items["hard"]))
+        self.assertFalse(ft.is_hard_negative(items["plain"]) or ft.is_hard_negative(items["real"]))
+        self.assertFalse(ft.usable(items["sky"]))  # claude-tagged skip left empty: dropped, not a free negative
+
+
+class SplitTests(Base):
+    def test_phone_split_rules(self):
+        train, val = {"1_1"}, {"2_2"}
+        self.assertEqual(ft.phone_split("1_1", train, val), "train")  # area already trains the model
+        self.assertEqual(ft.phone_split("2_2", train, val), "test")   # area already held out
+        new = {b: ft.phone_split(b, train, val) for b in (f"9_{i}" for i in range(200))}
+        self.assertEqual(ft.phone_split("9_5", train, val), new["9_5"])  # stable: more photos never move a block
+        share = sum(v == "test" for v in new.values()) / 200
+        self.assertTrue(0.2 < share < 0.4)
+        self.assertEqual(set(new.values()), {"train", "val", "test"})
+
+    def world(self):
+        """Mapillary: two train photos, one validation photo. Phone: three photos in different blocks."""
+        mly, phone = self.tmp / "mapillary", self.tmp / "phone"
+        for d in (mly / "images", phone / "images_nogps"):
+            d.mkdir(parents=True)
+        for stem in ("m1", "m2", "m3", "p1", "p2", "p3"):
+            Image.new("RGB", (32, 24), "gray").save((mly / "images" if stem[0] == "m" else phone / "images_nogps") / f"{stem}.jpg")
+        for patch in (mock.patch.object(ft, "MLY", mly), mock.patch.object(ft, "PHONE", phone)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        meta = {"m1": {"split": "train", "block": "1_1", "sequence": "s1"}, "m2": {"split": "train", "block": "1_2", "sequence": "s2"},
+                "m3": {"split": "val", "block": "5_5", "sequence": "s9"}}
+        rows = [{"file": "p1.jpg", "block": "1_1", "date": "2026-01-01", "split": "train"},
+                {"file": "p2.jpg", "block": "7_7", "date": "2026-01-02", "split": "val"},
+                {"file": "p3.jpg", "block": "5_5", "date": "2026-01-03", "split": "test"}]
+        return meta, rows
+
+    def items(self, names):
+        return ft.parse_ls_export(self.export([
+            task(n, [] if n == "m2" else [("pothole", 10, 10, 20, 20)], yolo=2 if n == "m2" else 0) for n in names]))
+
+    def test_plan_assigns_roles_repeats_hard_negatives_and_materialises(self):
+        meta, rows = self.world()
+        entries = ft.plan(self.items(["m1", "m2", "m3"]), meta, self.items(["p1", "p2", "p3"]), rows, hardneg_repeat=3)
+        role = {e["name"]: e["split"] for e in entries}
+        self.assertEqual(role, {"m_m1": "train", "m_m2": "train", "m_m3": "fa", "p_p1": "train", "p_p2": "val", "p_p3": "test"})
+        self.assertEqual(next(e for e in entries if e["name"] == "m_m2")["repeat"], 3)  # hard negative repeated
+        out = self.tmp / "ds"
+        summary = ft.materialise(entries, out)
+        self.assertEqual((summary["train"]["hard_negatives"], summary["test"]["photos"], summary["fa"]["photos"]), (1, 1, 1))
+        self.assertEqual((out / "labels" / "train" / "m_m2.txt").read_text(), "")             # empty label file
+        self.assertTrue((out / "labels" / "test" / "p_p3.txt").read_text().startswith("0 ")) # pothole = class 0
+        lines = (out / "train.txt").read_text().split()
+        self.assertEqual(sum(l.endswith("m_m2.jpg") for l in lines), 3)
+        self.assertFalse(any("/test/" in l or "/fa/" in l or "/val/" in l for l in lines))   # held-out never trains
+        self.assertIn("names:\n  0: pothole\n  1: crack", (out / "data.yaml").read_text())
+        self.assertTrue(ft.warnings_for(summary))  # a tiny test set is flagged, not hidden
+
+    def test_leaks_are_refused(self):
+        meta, rows = self.world()
+        mly, phone = self.items(["m1", "m2", "m3"]), self.items(["p1", "p2", "p3"])
+        in_train_block = dict(meta, m3={"split": "val", "block": "1_1", "sequence": "s9"})
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, in_train_block, phone, rows)
+        in_train_sequence = dict(meta, m3={"split": "val", "block": "5_5", "sequence": "s1"})
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, in_train_sequence, phone, rows)
+        Image.new("RGB", (8, 8)).save(self.tmp / "phone" / "images_nogps" / "p4.jpg")
+        two_roles = rows + [{"file": "p4.jpg", "block": "7_7", "date": "x", "split": "train"}]  # 7_7 is val and train
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, meta, dict(phone, **self.items(["p4"])), two_roles)
+        test_in_trained_area = [dict(r, block="1_2") if r["file"] == "p3.jpg" else r for r in rows]
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, meta, phone, test_in_trained_area)
+
+
+class ScoringTests(Base):
+    def test_iou_and_matching_rules(self):
+        a = (0.0, 0.0, 0.5, 0.5)
+        self.assertEqual(ft.iou(a, a), 1)
+        self.assertEqual(ft.iou(a, (0.5, 0.5, 1, 1)), 0)
+        gt = [("pothole", 0.1, 0.1, 0.3, 0.3)]
+        right = ("pothole", 0.9, 0.1, 0.1, 0.3, 0.3)
+        wrong_class = ("crack", 0.9, 0.1, 0.1, 0.3, 0.3)
+        elsewhere = ("pothole", 0.8, 0.6, 0.6, 0.9, 0.9)
+        low = ("pothole", 0.1, 0.1, 0.1, 0.3, 0.3)
+        got = ft.match_photo(gt, [right, wrong_class, elsewhere, low], conf=0.25)
+        self.assertEqual(got["pothole"], [1, 1, 0])  # one hit, one false box; the 0.1 box is under the cut-off
+        self.assertEqual(got["crack"], [0, 1, 0])    # right place, wrong class = false alarm, not a hit
+        self.assertEqual(ft.match_photo(gt, [], 0.25)["pothole"], [0, 0, 1])
+        twice = ft.match_photo(gt, [right, ("pothole", 0.8, 0.1, 0.1, 0.3, 0.3)], 0.25)
+        self.assertEqual(twice["pothole"], [1, 1, 0])  # one real box cannot be found twice
+
+    def test_score_choose_conf_false_alarms_and_bootstrap(self):
+        box = ("pothole", 0.1, 0.1, 0.3, 0.3)
+        photos = {"a": {"gt": [box], "preds": [("pothole", 0.9, *box[1:]), ("pothole", 0.2, 0.6, 0.6, 0.9, 0.9)]},
+                  "b": {"gt": [], "preds": [("crack", 0.3, 0.1, 0.1, 0.4, 0.4)]}}
+        low, high = ft.score(photos, 0.1)["overall"], ft.score(photos, 0.5)["overall"]
+        self.assertEqual((low["tp"], low["fp"], low["fn"]), (1, 2, 0))
+        self.assertEqual((high["tp"], high["fp"]), (1, 0))
+        self.assertGreaterEqual(ft.choose_conf(photos), 0.35)                    # a cut-off that drops the false boxes
+        self.assertIsNone(ft.choose_conf({"x": {"gt": [], "preds": []}}))        # nothing to choose with
+        self.assertEqual(ft.false_alarms(photos, 0.1), {"photos": 2, "false_boxes": 2, "per_100_photos": 100.0})
+        self.assertIsNone(ft.score({"x": {"gt": [], "preds": []}}, 0.5)["overall"]["f1"])  # undefined, not a fake 0
+        ci = ft.bootstrap_f1(photos, {"a": "g1", "b": "g2"}, 0.5)
+        self.assertTrue(0 <= ci["low"] <= ci["high"] <= 1 and ci["groups"] == 2)
+
+
+class PhoneTests(Base):
+    def test_strip_copy_removes_gps_and_shrinks(self):
+        src = self.tmp / "orig.jpg"
+        exif = Image.Exif()
+        exif[0x8825] = {1: "N", 2: (27.0, 42.0, 0.0), 3: "E", 4: (85.0, 19.0, 12.0)}
+        Image.new("RGB", (3000, 2000), "gray").save(src, exif=exif)
+        with Image.open(src) as im:
+            where, _ = ft.exif_gps_and_date(im)
+        self.assertIsNotNone(where)
+        self.assertAlmostEqual(where[0], 27.7, places=6)
+        self.assertAlmostEqual(where[1], 85.32, places=6)
+        dst = self.tmp / "copy.jpg"
+        ft.strip_copy(src, dst)
+        with Image.open(dst) as out:
+            self.assertEqual(max(out.size), ft.LONG_EDGE)
+            self.assertFalse(out.getexif().get_ifd(0x8825))
+            self.assertIsNone(ft.exif_gps_and_date(out)[0])
+
+    def test_refuses_to_write_off_the_data_drive(self):
+        ft.require_data_drive(ft.DATA / "x")
+        other = "C:\\somewhere" if str(ft.DATA)[:2].upper() != "C:" else "D:\\somewhere"
+        with self.assertRaises(SystemExit):
+            ft.require_data_drive(other)
+
+
+if __name__ == "__main__":
+    unittest.main()

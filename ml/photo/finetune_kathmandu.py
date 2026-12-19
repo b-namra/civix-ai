@@ -1,0 +1,513 @@
+"""Fine-tune the RDD detector on Kathmandu photos (two labels: pothole, crack).
+
+    python ml/photo/finetune_kathmandu.py strip     phone originals -> 1024 px copies without GPS + manifest
+    python ml/photo/finetune_kathmandu.py prepare --name ft1 --mapillary-export M.json --phone-export P.json
+    python ml/photo/finetune_kathmandu.py train    --name ft1            (only after you say go)
+    python ml/photo/finetune_kathmandu.py evaluate --name ft1
+
+Roles of the data (decided with the project owner):
+  train  = reviewed Mapillary TRAIN-area photos (damage + hard negatives: paving, shutters, brick,
+           shadows) + phone photos from TRAIN blocks. Hard negatives are repeated --hardneg-repeat times.
+  val    = phone photos from VAL blocks. Used only to pick the confidence cut-off and the checkpoint.
+  test   = phone photos from TEST blocks. The MAIN accuracy test: scored once, never used to choose anything.
+  fa     = the Mapillary validation photos (held-out areas). A FALSE-ALARM test: false boxes per 100 photos.
+Everything is split by AREA (blocks of 2 x 2 cells, as in mapillary_sample.py), never by photo.
+No image, label or weight is ever committed: data lives under D:\\civix-photo-data.
+"""
+
+import argparse
+import csv
+import hashlib
+import json
+import random
+import shutil
+from collections import Counter, defaultdict
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from common import DATA
+
+CLASSES = ["pothole", "crack"]
+LONG_EDGE = 1024
+IOU_MATCH = 0.5
+PHONE_SEED, TEST_SHARE, VAL_SHARE = "civix-phone-1", 0.30, 0.15
+MIN_TEST_BLOCKS, MIN_TEST_BOXES = 3, 30
+RDD_MAP = {0: "crack", 1: "crack", 2: "crack", 3: "pothole"}  # D00, D10, D20 -> crack, D40 -> pothole
+WORK = DATA / "finetune"
+MLY, PHONE = DATA / "mapillary", DATA / "phone"
+
+
+# ---------------------------------------------------------------- safety
+def require_data_drive(path):
+    if not str(Path(path).resolve()).upper().startswith(str(DATA.resolve())[:2].upper()):
+        raise SystemExit(f"Refusing to write outside the data drive: {path}")
+
+
+# ---------------------------------------------------------------- Label Studio export
+def image_stem(url):
+    """'/data/local-files/?d=images/123.jpg' -> '123'; a plain file name works too."""
+    query = parse_qs(urlparse(url).query)
+    name = query["d"][0] if "d" in query else url
+    return Path(unquote(name)).stem
+
+
+def percent_to_yolo(x, y, w, h):
+    """Label Studio percent box (top-left + size) -> normalised YOLO centre box, clipped to the image."""
+    x1, y1 = max(0.0, x) / 100, max(0.0, y) / 100
+    x2, y2 = min(100.0, x + w) / 100, min(100.0, y + h) / 100
+    return ((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1)
+
+
+def parse_ls_export(path):
+    """Reviewed Label Studio JSON export -> {stem: item}.
+
+    status 'ok'         a person submitted it (an empty submit means: no damage here)
+           'skipped'    the reviewer skipped/cancelled it (unusable photo): never used
+           'unreviewed' no annotation yet: never used
+    Only people's annotations count; predictions (YOLO, claude-pass-1) are never labels."""
+    items = {}
+    for task in json.loads(Path(path).read_text(encoding="utf-8")):
+        data = task.get("data", {})
+        stem = image_stem(data.get("image", ""))
+        done = [a for a in task.get("annotations", []) if not a.get("was_cancelled")]
+        status = "ok" if done else ("skipped" if task.get("annotations") else "unreviewed")
+        boxes = []
+        for result in (done[-1]["result"] if done else []):
+            if result.get("type") != "rectanglelabels":
+                continue
+            value = result["value"]
+            label = value["rectanglelabels"][0]
+            if label not in CLASSES:
+                raise ValueError(f"{stem}: unknown label {label!r} (allowed: {CLASSES})")
+            cx, cy, w, h = percent_to_yolo(value["x"], value["y"], value["width"], value["height"])
+            if w >= 0.002 and h >= 0.002:
+                boxes.append((CLASSES.index(label), cx, cy, w, h))
+        yolo_n = sum(len(p.get("result", [])) for p in task.get("predictions", [])
+                     if str(p.get("model_version", "")).startswith("yolo"))
+        items[stem] = {"stem": stem, "status": status, "boxes": boxes, "yolo_n": yolo_n,
+                       "claude_skip": data.get("claude_tag") == "skip", "data": data}
+    return items
+
+
+def usable(item):
+    """Reviewed, and not a photo Claude tagged 'skip' that the reviewer left empty
+    (sky, magenta, blurred: a useless 'no damage' example that would flatter the false-alarm test)."""
+    return item["status"] == "ok" and not (item["claude_skip"] and not item["boxes"])
+
+
+def is_hard_negative(item):
+    """The old YOLO fired here but a person says there is no damage: exactly what fine-tuning must unlearn."""
+    return usable(item) and not item["boxes"] and item["yolo_n"] > 0
+
+
+# ---------------------------------------------------------------- areas
+def block_name(lat, lon):
+    from mapillary_sample import block_of, cell_of
+
+    return "{}_{}".format(*block_of(cell_of({"lat": float(lat), "lon": float(lon)})))
+
+
+def load_mapillary_meta(sample_csv):
+    with Path(sample_csv).open(newline="", encoding="utf-8") as f:
+        return {r["id"]: {"split": r["split"], "block": r["block"], "sequence": r["sequence_id"]}
+                for r in csv.DictReader(f)}
+
+
+def phone_split(block, mly_train_blocks, mly_val_blocks, seed=PHONE_SEED):
+    """Area rule for phone photos. A block where Mapillary photos already train the model can only be
+    train (otherwise the 'unseen area' test would not be unseen). A Mapillary-validation block is
+    already held out, so it is test. New blocks are assigned by a seeded hash of the block name, so
+    adding more photos later never moves an existing block."""
+    if block in mly_train_blocks:
+        return "train"
+    if block in mly_val_blocks:
+        return "test"
+    h = int(hashlib.sha1(f"{seed}:{block}".encode()).hexdigest(), 16) % 1000 / 1000
+    return "test" if h < TEST_SHARE else "val" if h < TEST_SHARE + VAL_SHARE else "train"
+
+
+# ---------------------------------------------------------------- phone photos
+def exif_gps_and_date(img):
+    """(lat, lon) or None, and 'YYYY-MM-DD' or ''. Reads the original's EXIF once."""
+    exif = img.getexif()
+    gps = exif.get_ifd(0x8825)
+
+    def deg(value, ref):
+        d, m, s = (float(v) for v in value)
+        out = d + m / 60 + s / 3600
+        return -out if str(ref).upper() in ("S", "W") else out
+
+    where = None
+    if gps and 2 in gps and 4 in gps:
+        where = (deg(gps[2], gps.get(1, "N")), deg(gps[4], gps.get(3, "E")))
+    raw = exif.get_ifd(0x8769).get(0x9003) or exif.get(306) or ""
+    return where, (raw[:10].replace(":", "-") if raw else "")
+
+
+def strip_copy(src, dst):
+    """Upright, at most 1024 px on the long side, no EXIF (so no GPS) at all."""
+    from PIL import Image, ImageOps
+
+    with Image.open(src) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((LONG_EDGE, LONG_EDGE))
+        im.save(dst, "JPEG", quality=92)  # no exif= argument: nothing is carried over
+
+
+def cmd_strip(args):
+    require_data_drive(args.originals)
+    require_data_drive(args.out)
+    from PIL import Image
+
+    meta = load_mapillary_meta(MLY / "sample.csv")
+    train_b = {m["block"] for m in meta.values() if m["split"] == "train"}
+    val_b = {m["block"] for m in meta.values() if m["split"] == "val"}
+    manual = {}
+    notes = Path(args.originals) / "manual_blocks.csv"  # optional: file,block for photos without GPS
+    if notes.exists():
+        with notes.open(newline="", encoding="utf-8") as f:
+            manual = {r["file"]: r["block"] for r in csv.DictReader(f)}
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows, skipped = [], []
+    for src in sorted(p for p in Path(args.originals).iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")):
+        with Image.open(src) as im:
+            where, date = exif_gps_and_date(im)
+        block = block_name(*where) if where else manual.get(src.name, "")
+        if not block:
+            skipped.append(src.name)
+            continue
+        dst = out / f"{src.stem}.jpg"
+        strip_copy(src, dst)
+        rows.append({"file": dst.name, "original": src.name, "lat": where[0] if where else "", "lon": where[1] if where else "",
+                     "block": block, "date": date, "split": phone_split(block, train_b, val_b)})
+    manifest = Path(args.manifest)
+    with manifest.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["file", "original", "lat", "lon", "block", "date", "split"])
+        w.writeheader()
+        w.writerows(rows)
+    print(json.dumps({"photos": len(rows), "blocks": len({r["block"] for r in rows}),
+                      "per_split": dict(Counter(r["split"] for r in rows)),
+                      "no_gps_no_manual_block_skipped": skipped}, indent=2))
+
+
+# ---------------------------------------------------------------- prepare
+def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
+    """Decide where every usable photo goes. Pure function: no files are touched.
+
+    Returns a list of entries {src, name, split, group, boxes, hard}. Raises SystemExit on any leak."""
+    entries = []
+    for stem, item in mly_items.items():
+        if not usable(item):
+            continue
+        meta = mly_meta.get(stem)
+        if meta is None:
+            continue
+        entries.append({"src": MLY / "images" / f"{stem}.jpg", "name": f"m_{stem}", "split": "train" if meta["split"] == "train" else "fa",
+                        "group": meta["block"], "sequence": meta["sequence"], "boxes": item["boxes"], "hard": is_hard_negative(item)})
+    by_file = {r["file"]: r for r in phone_rows}
+    for stem, item in phone_items.items():
+        row = by_file.get(f"{stem}.jpg")
+        if row is None or not usable(item):
+            continue
+        entries.append({"src": PHONE / "images_nogps" / row["file"], "name": f"p_{stem}", "split": row["split"],
+                        "group": f"{row['block']}|{row['date']}", "block": row["block"], "sequence": "",
+                        "boxes": item["boxes"], "hard": False})
+    check_no_leak(entries, mly_meta)
+    for e in entries:
+        e["repeat"] = hardneg_repeat if (e["hard"] and e["split"] == "train") else 1
+    return entries
+
+
+def check_no_leak(entries, mly_meta):
+    """Fail loudly if an area (block) or a Mapillary sequence feeds two different roles."""
+    names = [e["name"] for e in entries]
+    if len(names) != len(set(names)):
+        raise SystemExit("LEAK: the same photo appears twice.")
+    mly = [e for e in entries if e["name"].startswith("m_")]
+    train_seq = {e["sequence"] for e in mly if e["split"] == "train"}
+    train_blk = {e["group"] for e in mly if e["split"] == "train"}
+    for e in mly:
+        if e["split"] == "fa" and (e["sequence"] in train_seq or e["group"] in train_blk):
+            raise SystemExit(f"LEAK: Mapillary validation photo {e['name']} shares a block or sequence with training photos.")
+    phone = [e for e in entries if e["name"].startswith("p_")]
+    roles = defaultdict(set)
+    for e in phone:
+        roles[e["block"]].add(e["split"])
+    bad = {b: r for b, r in roles.items() if len(r) > 1}
+    if bad:
+        raise SystemExit(f"LEAK: phone blocks used for more than one role: {bad}")
+    mly_train_blocks = {m["block"] for m in mly_meta.values() if m["split"] == "train"}
+    held = {b for b, r in roles.items() if r & {"val", "test"}}
+    if held & mly_train_blocks:
+        raise SystemExit(f"LEAK: phone val/test blocks also hold Mapillary training photos: {sorted(held & mly_train_blocks)}")
+
+
+def summarise(entries):
+    out = {}
+    for split in ("train", "val", "test", "fa"):
+        es = [e for e in entries if e["split"] == split]
+        boxes = Counter(CLASSES[b[0]] for e in es for b in e["boxes"])
+        out[split] = {"photos": len(es), "photos_with_damage": sum(1 for e in es if e["boxes"]), "boxes": dict(boxes),
+                      "negatives": sum(1 for e in es if not e["boxes"]), "hard_negatives": sum(1 for e in es if e["hard"]),
+                      "groups": len({e["group"] for e in es}), "blocks": len({e.get("block", e["group"]) for e in es})}
+    return out
+
+
+def warnings_for(summary):
+    notes = []
+    if summary["val"]["photos"] == 0:
+        notes.append("no phone VAL photos: nothing to choose the confidence cut-off or checkpoint with")
+    test = summary["test"]
+    if test["blocks"] < MIN_TEST_BLOCKS or sum(test["boxes"].values()) < MIN_TEST_BOXES:
+        notes.append(f"phone TEST is small ({test['blocks']} blocks, {sum(test['boxes'].values())} boxes; want >= "
+                     f"{MIN_TEST_BLOCKS} blocks and >= {MIN_TEST_BOXES} boxes): scores will be very noisy")
+    if summary["fa"]["photos"] == 0:
+        notes.append("no reviewed Mapillary validation photos: no false-alarm test")
+    return notes
+
+
+def write_label(path, boxes):
+    path.write_text("".join(f"{c} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}\n" for c, cx, cy, w, h in boxes), encoding="utf-8")
+
+
+def materialise(entries, out):
+    """Copy images and write labels + train.txt + data.yaml + manifest.json under <out>."""
+    out = Path(out)
+    for e in entries:
+        folder_i, folder_l = out / "images" / e["split"], out / "labels" / e["split"]
+        folder_i.mkdir(parents=True, exist_ok=True)
+        folder_l.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(e["src"], folder_i / f"{e['name']}.jpg")
+        write_label(folder_l / f"{e['name']}.txt", e["boxes"])
+    lines = []
+    for e in entries:
+        if e["split"] == "train":
+            lines += [str((out / "images" / "train" / f"{e['name']}.jpg").as_posix())] * e["repeat"]
+    (out / "train.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "data.yaml").write_text(
+        f"path: {out.as_posix()}\ntrain: train.txt\nval: images/val\nnames:\n" + "".join(f"  {i}: {n}\n" for i, n in enumerate(CLASSES)),
+        encoding="utf-8")
+    summary = summarise(entries)
+    (out / "manifest.json").write_text(json.dumps(
+        {"summary": summary, "warnings": warnings_for(summary),
+         "entries": [{"name": e["name"], "split": e["split"], "group": e["group"], "hard": e["hard"]} for e in entries]},
+        indent=2), encoding="utf-8")
+    return summary
+
+
+def cmd_prepare(args):
+    out = WORK / args.name
+    require_data_drive(out)
+    mly_items = parse_ls_export(args.mapillary_export)
+    mly_meta = load_mapillary_meta(MLY / "sample.csv")
+    phone_items, phone_rows = {}, []
+    if args.phone_export:
+        phone_items = parse_ls_export(args.phone_export)
+        with Path(args.phone_manifest).open(newline="", encoding="utf-8") as f:
+            phone_rows = list(csv.DictReader(f))
+    entries = plan(mly_items, mly_meta, phone_items, phone_rows, args.hardneg_repeat)
+    summary = summarise(entries)
+    print(json.dumps({"summary": summary, "warnings": warnings_for(summary),
+                      "reviewed_mapillary": Counter(i["status"] for i in mly_items.values())}, indent=2))
+    if summary["val"]["photos"] == 0:
+        raise SystemExit("Not preparing: no phone VAL photos yet. Waiting for the phone photos.")
+    if args.dry:
+        return
+    if out.exists():
+        raise SystemExit(f"{out} already exists; choose a new --name (nothing is overwritten).")
+    materialise(entries, out)
+    print(f"dataset written to {out}")
+
+
+# ---------------------------------------------------------------- train
+def cmd_train(args):
+    from train_rdd import MIN_FREE_GB, RUNS, add_ram_guard, configure, free_gb, keep_awake
+
+    data = WORK / args.name / "data.yaml"
+    if not data.exists():
+        raise SystemExit(f"{data} not found: run 'prepare' first.")
+    configure()
+    keep_awake()
+    if free_gb() < MIN_FREE_GB:
+        raise SystemExit(f"Only {free_gb():.2f} GB RAM free (need {MIN_FREE_GB}).")
+    from ultralytics import YOLO
+
+    model = YOLO(args.weights)  # 4-class RDD weights; the head is rebuilt for 2 classes, the rest is reused
+    add_ram_guard(model)
+    model.train(data=str(data), imgsz=640, epochs=args.epochs, batch=args.batch, workers=args.workers, amp=True, device=0,
+                project=str(RUNS), name=f"ft_{args.name}", exist_ok=False, save_period=1, lr0=args.lr0,
+                freeze=args.freeze or None, seed=42, deterministic=False, patience=args.patience, plots=True, cache=False)
+
+
+# ---------------------------------------------------------------- scoring (pure functions)
+def iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def match_photo(gt, preds, conf):
+    """gt [(cls,x1,y1,x2,y2)], preds [(cls,score,x1,y1,x2,y2)] -> {cls: [tp, fp, fn]} at this cut-off.
+    Greedy by score; a prediction is right only if it overlaps a still-unmatched box of the same class by IoU >= 0.5."""
+    out = {c: [0, 0, 0] for c in CLASSES}
+    for cls in CLASSES:
+        truth = [g[1:] for g in gt if g[0] == cls]
+        used = [False] * len(truth)
+        for p in sorted((p for p in preds if p[0] == cls and p[1] >= conf), key=lambda p: -p[1]):
+            best, best_i = IOU_MATCH, -1
+            for i, g in enumerate(truth):
+                if not used[i] and iou(p[2:], g) >= best:
+                    best, best_i = iou(p[2:], g), i
+            if best_i >= 0:
+                used[best_i] = True
+                out[cls][0] += 1
+            else:
+                out[cls][1] += 1
+        out[cls][2] += used.count(False)
+    return out
+
+
+def prf(tp, fp, fn):
+    p = tp / (tp + fp) if tp + fp else None
+    r = tp / (tp + fn) if tp + fn else None
+    f = 2 * p * r / (p + r) if p and r else (0.0 if tp + fp + fn else None)
+    return {"tp": tp, "fp": fp, "fn": fn, "precision": p, "recall": r, "f1": f}
+
+
+def score(photos, conf):
+    """photos {name: {'gt', 'preds'}} -> per-class and overall precision/recall/F1 (None when undefined)."""
+    total = {c: [0, 0, 0] for c in CLASSES}
+    for ph in photos.values():
+        for c, v in match_photo(ph["gt"], ph["preds"], conf).items():
+            total[c] = [a + b for a, b in zip(total[c], v)]
+    out = {c: prf(*total[c]) for c in CLASSES}
+    out["overall"] = prf(*(sum(total[c][i] for c in CLASSES) for i in range(3)))
+    return out
+
+
+def choose_conf(photos, grid=None):
+    """Cut-off with the best overall F1 on the VAL photos (ties go to the higher cut-off). None if val has no damage."""
+    grid = grid or [round(0.05 * k, 2) for k in range(1, 19)]
+    if not any(ph["gt"] for ph in photos.values()):
+        return None
+    best = max(grid, key=lambda c: ((score(photos, c)["overall"]["f1"] or 0.0), c))
+    return best
+
+
+def false_alarms(photos, conf):
+    """False boxes per 100 photos (a box is false if it matches no reviewed box of its class)."""
+    fp = sum(sum(v[1] for v in match_photo(ph["gt"], ph["preds"], conf).values()) for ph in photos.values())
+    n = len(photos)
+    return {"photos": n, "false_boxes": fp, "per_100_photos": (100 * fp / n) if n else None}
+
+
+def bootstrap_f1(photos, groups, conf, n=1000, seed=7):
+    """95% interval for overall F1, resampling whole groups (block+date), because photos in a group are not independent."""
+    per = defaultdict(lambda: [0, 0, 0])
+    for name, ph in photos.items():
+        for v in match_photo(ph["gt"], ph["preds"], conf).values():
+            per[groups[name]] = [a + b for a, b in zip(per[groups[name]], v)]
+    keys, rng, f1s = sorted(per), random.Random(seed), []
+    if not keys:
+        return None
+    for _ in range(n):
+        tp = fp = fn = 0
+        for k in (rng.choice(keys) for _ in keys):
+            tp, fp, fn = tp + per[k][0], fp + per[k][1], fn + per[k][2]
+        f1s.append(prf(tp, fp, fn)["f1"] or 0.0)
+    f1s.sort()
+    return {"low": f1s[int(0.025 * n)], "high": f1s[min(n - 1, int(0.975 * n))], "groups": len(keys)}
+
+
+# ---------------------------------------------------------------- evaluate
+def read_truth(label_file):
+    out = []
+    if label_file.exists():
+        for line in label_file.read_text().splitlines():
+            c, cx, cy, w, h = line.split()
+            out.append((CLASSES[int(c)], float(cx) - float(w) / 2, float(cy) - float(h) / 2, float(cx) + float(w) / 2, float(cy) + float(h) / 2))
+    return out
+
+
+def predict_photos(model, folder, names, agnostic=True):
+    """Run a model on every photo in a folder at a very low cut-off; keep all boxes for later filtering."""
+    files = sorted(folder.glob("*.jpg"))
+    out = {}
+    for start in range(0, len(files), 16):
+        batch = files[start:start + 16]
+        for f, res in zip(batch, model.predict([str(p) for p in batch], imgsz=640, conf=0.05, agnostic_nms=agnostic,
+                                               device=0, verbose=False)):
+            preds = []
+            for box, c, s in zip(res.boxes.xyxyn.tolist(), res.boxes.cls.tolist(), res.boxes.conf.tolist()):
+                name = names.get(int(c))
+                if name:
+                    preds.append((name, float(s), *box))
+            out[f.stem] = preds
+    return out
+
+
+def cmd_evaluate(args):
+    from train_rdd import RUNS, configure
+
+    configure()
+    from ultralytics import YOLO
+
+    ds = WORK / args.name
+    manifest = json.loads((ds / "manifest.json").read_text(encoding="utf-8"))
+    groups = {e["name"]: e["group"] for e in manifest["entries"]}
+    models = {"rdd_base (cracks merged)": (YOLO(str(RUNS / "rdd_base" / "weights" / "best.pt")), RDD_MAP),
+              f"ft_{args.name}": (YOLO(str(RUNS / f"ft_{args.name}" / "weights" / "best.pt")), None)}
+    report = {"dataset": args.name, "warnings": manifest["warnings"], "summary": manifest["summary"], "models": {}}
+    for label, (model, names) in models.items():
+        names = names or {int(k): v for k, v in model.names.items()}
+        sets = {}
+        for split in ("val", "test", "fa"):
+            folder = ds / "images" / split
+            preds = predict_photos(model, folder, names) if folder.exists() else {}
+            sets[split] = {s: {"gt": read_truth(ds / "labels" / split / f"{s}.txt"), "preds": p} for s, p in preds.items()}
+        conf = choose_conf(sets["val"])
+        entry = {"conf_chosen_on_phone_val": conf}
+        for c in ([conf] if conf else []) + [0.25]:
+            entry[f"at_conf_{c}"] = {
+                "phone_test": score(sets["test"], c), "phone_test_f1_95ci": bootstrap_f1(sets["test"], groups, c),
+                "mapillary_false_alarms": false_alarms(sets["fa"], c)}
+        report["models"][label] = entry
+    out = Path(__file__).parent / "results" / f"finetune_{args.name}_metrics.json"
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("strip")
+    s.add_argument("--originals", default=str(PHONE / "originals"))
+    s.add_argument("--out", default=str(PHONE / "images_nogps"))
+    s.add_argument("--manifest", default=str(PHONE / "phone_manifest.csv"))
+    p = sub.add_parser("prepare")
+    p.add_argument("--name", required=True)
+    p.add_argument("--mapillary-export", required=True)
+    p.add_argument("--phone-export")
+    p.add_argument("--phone-manifest", default=str(PHONE / "phone_manifest.csv"))
+    p.add_argument("--hardneg-repeat", type=int, default=3)
+    p.add_argument("--dry", action="store_true", help="print the counts and checks, write nothing")
+    t = sub.add_parser("train")
+    t.add_argument("--name", required=True)
+    t.add_argument("--weights", default=str(DATA / "runs" / "yolo" / "rdd_base" / "weights" / "best.pt"))
+    t.add_argument("--epochs", type=int, default=40)
+    t.add_argument("--batch", type=int, default=8)
+    t.add_argument("--workers", type=int, default=1, help="1: each Windows worker costs ~1.9 GB RAM")
+    t.add_argument("--lr0", type=float, default=0.002)
+    t.add_argument("--freeze", type=int, default=10, help="freeze the first N layers (the backbone)")
+    t.add_argument("--patience", type=int, default=15)
+    e = sub.add_parser("evaluate")
+    e.add_argument("--name", required=True)
+    args = parser.parse_args()
+    {"strip": cmd_strip, "prepare": cmd_prepare, "train": cmd_train, "evaluate": cmd_evaluate}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()
