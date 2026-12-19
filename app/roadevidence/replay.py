@@ -30,7 +30,7 @@ from typing import Any
 from app.domain.enums import RoadCondition, RoadUpdateDirection, RoutingMode, Vehicle
 from app.roadevidence.rain import RainLedger
 from app.roadevidence.risk_table import NoRiskSource, RiskSource
-from app.roadevidence.rules import DEFAULT_PARAMS, Params, RiskReading
+from app.roadevidence.rules import DEFAULT_PARAMS, RAIN_HEURISTIC, Params, RiskReading
 from app.roadevidence.store import RoadEvidenceBoard, effect_for
 from app.routing.conditions import ALL_VEHICLES, ConditionSource, RoadConditions, StretchEffect
 from app.routing.network import RoadNetwork, RoutingError
@@ -42,7 +42,8 @@ MAX_SPAN = timedelta(days=7)
 
 NOTICE = (
     "Simulated replay. Nothing here is live evidence, and nothing was stored. "
-    "Rainfall only scales the risk table, as described in rain_model."
+    "Rainfall only scales the risk table, by a reporting-rate heuristic (not a flood "
+    "probability) described in rain_model."
 )
 
 
@@ -58,14 +59,16 @@ def rain_model(params: Params = DEFAULT_PARAMS) -> dict[str, Any]:
         "risk_confidence_cap": params.risk_confidence_cap,
         "unassessed_rows": "a row with assessed=false carries no signal",
         "windows_hours": [short, long],
-        "full_effect_mm": {
-            f"{short:g}h": params.rain_full_short_mm,
-            f"{long:g}h": params.rain_full_long_mm,
+        "heuristic": RAIN_HEURISTIC,
+        "reporting_rate_thresholds_mm": {
+            f"{short:g}h": params.rain_report_rate_short_mm,
+            f"{long:g}h": params.rain_report_rate_long_mm,
         },
         "scale": (
-            f"scale = min(1, max(rain_{short:g}h / {params.rain_full_short_mm:g} mm, "
-            f"rain_{long:g}h / {params.rain_full_long_mm:g} mm)); the risk table's weight is "
-            "multiplied by this, so with no rain it has no effect"
+            f"scale = min(1, max(rain_{short:g}h / {params.rain_report_rate_short_mm:g} mm, "
+            f"rain_{long:g}h / {params.rain_report_rate_long_mm:g} mm)); the risk table's "
+            "weight is multiplied by this, so with no rain it has no effect. It says when "
+            "people start reporting floods, not how likely a flood is"
         ),
         "rainfall_events": (
             "mm_per_hour holds from at until until, or until the next RAINFALL event for the "
