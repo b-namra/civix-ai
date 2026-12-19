@@ -5,6 +5,12 @@ import { officialToken } from "./road-updates";
 const API_URL = process.env.NEXT_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
 const DATA_MODE = process.env.NEXT_PUBLIC_CIVIX_DATA_MODE ?? "demo";
 
+/** In demo mode nothing is sent to a server, so no real photo is needed. */
+export const isDemoData = DATA_MODE === "demo";
+/** Photo types the server accepts for uploads, and its default size limit. */
+export const UPLOAD_TYPES = ["image/jpeg", "image/png"];
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 interface ApiIncident {
   id: string;
   canonical_category: string;

@@ -185,6 +185,20 @@ const en = {
   roadCounted: "Your report counted toward this because you are signed in.",
   roadNotCounted: "Your report was kept but not counted, because you were not signed in.",
   roadStatusTitle: "Road status",
+  // --- profile and photos
+  preferences: "Preferences",
+  language: "Language",
+  lowBandwidthHint: "Smaller media, cached public data and resilient uploads.",
+  relevantAlerts: "Relevant alerts",
+  areaHome: "Home",
+  areaWork: "Work",
+  areaUniversity: "University",
+  withinKm: "{name} · within {km} km",
+  addUniversity: "Add University",
+  privacyNote:
+    "Civix never displays your name, phone, email or exact contributor identity publicly. Public evidence uses privacy-redacted media and approximate locations.",
+  afterPhotoTitle: "After-photo from the municipality",
+  afterPhotoExpired: "The photo link has expired. Pull down to refresh and see it again.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -372,6 +386,19 @@ const ne: Record<TranslationKey, string> = {
   roadCounted: "तपाईं साइन-इन हुनुहुन्थ्यो, त्यसैले तपाईंको रिपोर्ट गनियो।",
   roadNotCounted: "तपाईं साइन-इन हुनुहुन्नथ्यो, त्यसैले रिपोर्ट राखियो तर गनिएन।",
   roadStatusTitle: "सडकको अवस्था",
+  preferences: "प्राथमिकताहरू",
+  language: "भाषा",
+  lowBandwidthHint: "सानो मिडिया, सुरक्षित गरिएको सार्वजनिक तथ्याङ्क र भरपर्दो अपलोड।",
+  relevantAlerts: "सान्दर्भिक सूचना",
+  areaHome: "घर",
+  areaWork: "कार्यस्थल",
+  areaUniversity: "विश्वविद्यालय",
+  withinKm: "{name} · {km} किलोमिटरभित्र",
+  addUniversity: "विश्वविद्यालय थप्नुहोस्",
+  privacyNote:
+    "Civix ले तपाईंको नाम, फोन, इमेल वा योगदानकर्ताको ठ्याक्कै पहिचान कहिल्यै सार्वजनिक रूपमा देखाउँदैन। सार्वजनिक प्रमाणमा गोपनीयता सुरक्षित मिडिया र अनुमानित स्थान प्रयोग गरिन्छ।",
+  afterPhotoTitle: "नगरपालिकाले खिचेको काम पछिको फोटो",
+  afterPhotoExpired: "फोटोको लिङ्क सकिएको छ। तल तानेर ताजा गर्नुहोस्।",
 };
 
 export { en as english, ne as nepali };

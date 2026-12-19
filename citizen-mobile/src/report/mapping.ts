@@ -24,7 +24,29 @@ export interface MineRow {
       after_photo_url: string | null;
     } | null;
   } | null;
-  road_status?: { status: RoadStatus["status"]; confidence: number; reasons: string[] } | null;
+  road_status?: RoadStatusRow | null;
+}
+
+/** The road verdict as the API words it: reasons may be bare codes or `{code, text, ...}`. */
+export interface RoadStatusRow {
+  status: string;
+  confidence?: number | null;
+  reasons?: (string | { code: string })[] | null;
+}
+
+const ROAD_STATUSES = new Set(["CLOSED", "LIKELY_BLOCKED", "CAUTION", "OPEN", "UNKNOWN"]);
+
+/**
+ * Read a road status if the API sent one. A missing field, or a status the app does not
+ * know, gives null: the app shows nothing rather than guessing.
+ */
+export function roadStatusFromApi(row: RoadStatusRow | null | undefined): RoadStatus | null {
+  if (!row || typeof row.status !== "string" || !ROAD_STATUSES.has(row.status)) return null;
+  return {
+    status: row.status as RoadStatus["status"],
+    confidence: typeof row.confidence === "number" ? row.confidence : 0,
+    reasons: (row.reasons ?? []).map((reason) => (typeof reason === "string" ? reason : reason.code)),
+  };
 }
 
 export function reportFromApi(row: MineRow): MyReport {
@@ -53,6 +75,6 @@ export function reportFromApi(row: MineRow): MyReport {
     observedAt: row.observed_at,
     receivedAt: row.received_at,
     incident: mapped,
-    roadStatus: row.road_status ?? null,
+    roadStatus: roadStatusFromApi(row.road_status ?? (incident as { road_status?: RoadStatusRow } | null)?.road_status),
   };
 }

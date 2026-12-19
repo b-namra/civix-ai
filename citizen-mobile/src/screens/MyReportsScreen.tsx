@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton, SectionTitle, palette } from "../components/ui";
 import type { Locale, TranslationKey } from "../i18n";
 import type { QueuedReport } from "../report/queue";
@@ -129,6 +129,7 @@ function ReportCard({
   const stage = stageOf(report);
   const index = progressIndex(stage);
   const [message, setMessage] = useState<string>();
+  const [photoFailed, setPhotoFailed] = useState(false);
   const incident = report.incident;
   const open = canAnswer(report);
   const left = daysLeft(report);
@@ -173,6 +174,18 @@ function ReportCard({
           {incident.resolution.afterPhotoRecorded && (
             <Text style={shared.ok}>✓ {say("afterPhotoRecorded")}</Text>
           )}
+          {incident.resolution.afterPhotoUrl && !photoFailed && (
+            <Image
+              source={{ uri: incident.resolution.afterPhotoUrl }}
+              style={styles.afterPhoto}
+              resizeMode="cover"
+              accessibilityLabel={say("afterPhotoTitle")}
+              onError={() => setPhotoFailed(true)}
+            />
+          )}
+          {incident.resolution.afterPhotoUrl && photoFailed && (
+            <Text style={shared.meta}>{say("afterPhotoExpired")}</Text>
+          )}
           {incident.resolution.note ? (
             <Text style={shared.meta}>
               {say("municipalityNote")}: {incident.resolution.note}
@@ -210,6 +223,7 @@ const styles = StyleSheet.create({
   dot: { flex: 1, height: 5, borderRadius: 3 },
   dotOn: { backgroundColor: palette.teal },
   dotOff: { backgroundColor: palette.line },
+  afterPhoto: { width: "100%", height: 170, borderRadius: 10, backgroundColor: palette.line },
   resolution: { gap: 3, backgroundColor: palette.wash, borderRadius: 10, padding: 8 },
   ask: { gap: 6, borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 8 },
 });

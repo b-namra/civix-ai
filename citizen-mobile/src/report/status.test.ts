@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoMyReports } from "../data/demo";
-import { reportFromApi } from "./mapping";
+import { reportFromApi, roadStatusFromApi, type MineRow } from "./mapping";
 import { canAnswer, daysLeft, progressIndex, roadStatusKey, stageOf, wasNotCounted, type MyReport } from "./status";
 
 const byId = (id: string): MyReport => demoMyReports.find((r) => r.observationId === id)!;
@@ -54,5 +54,53 @@ describe("what a citizen sees about a report", () => {
     expect(wasNotCounted({ status: "UNKNOWN", confidence: 0, reasons: ["ANONYMOUS_IGNORED"] })).toBe(true);
     expect(wasNotCounted({ status: "CAUTION", confidence: 0.3, reasons: ["CITIZEN_BLOCKED"] })).toBe(false);
     expect(wasNotCounted(null)).toBe(false);
+  });
+
+  it("reads a road status the way the API words it, and shows nothing when it is absent or unknown", () => {
+    expect(
+      roadStatusFromApi({
+        status: "LIKELY_BLOCKED",
+        confidence: 0.61,
+        reasons: [{ code: "INDEPENDENT_CITIZENS" }, "NEW_ACCOUNTS_DISCOUNTED"],
+      }),
+    ).toEqual({
+      status: "LIKELY_BLOCKED",
+      confidence: 0.61,
+      reasons: ["INDEPENDENT_CITIZENS", "NEW_ACCOUNTS_DISCOUNTED"],
+    });
+    expect(roadStatusFromApi({ status: "CAUTION" })).toEqual({ status: "CAUTION", confidence: 0, reasons: [] });
+    expect(roadStatusFromApi(undefined)).toBeNull();
+    expect(roadStatusFromApi(null)).toBeNull();
+    expect(roadStatusFromApi({ status: "SOMETHING_NEW" })).toBeNull();
+  });
+
+  it("finds the road status on the report or on its incident, and never invents one", () => {
+    const base: MineRow = {
+      observation_id: "o", client_id: null, category: "FLOOD", description: null, latitude: 1,
+      longitude: 1, observed_at: null, received_at: null,
+      incident: {
+        id: "i", status: "VERIFIED", resolved_at: null, confirmed_by_reporter: false,
+        can_respond: false, respond_until: null, resolution: null,
+      },
+    };
+    expect(reportFromApi(base).roadStatus).toBeNull();
+    expect(reportFromApi({ ...base, road_status: { status: "CLOSED" } }).roadStatus?.status).toBe("CLOSED");
+    const nested = { ...base, incident: { ...base.incident!, road_status: { status: "CAUTION" } } };
+    expect(reportFromApi(nested as MineRow).roadStatus?.status).toBe("CAUTION");
+  });
+
+  it("carries the signed after-photo link through when the API provides one", () => {
+    const row: MineRow = {
+      observation_id: "o", client_id: null, category: null, description: null, latitude: null,
+      longitude: null, observed_at: null, received_at: null,
+      incident: {
+        id: "i", status: "RESOLVED", resolved_at: "2026-07-01T00:00:00Z", confirmed_by_reporter: false,
+        can_respond: true, respond_until: "2026-07-08T00:00:00Z",
+        resolution: { resolution_type: "REPAIRED", note: null, after_photo_recorded: true, after_photo_url: "https://files.example/after.jpg?sig=x" },
+      },
+    };
+    expect(reportFromApi(row).incident?.resolution?.afterPhotoUrl).toBe("https://files.example/after.jpg?sig=x");
+    row.incident!.resolution!.after_photo_url = null;
+    expect(reportFromApi(row).incident?.resolution?.afterPhotoUrl).toBeNull();
   });
 });

@@ -667,10 +667,10 @@ export function ProfileScreen({
   const t = (key: TranslationKey) => translate(locale, key);
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
-      <SectionTitle eyebrow="Preferences" title={t("profile")} />
+      <SectionTitle eyebrow={t("preferences")} title={t("profile")} />
       {accountPanel}
       <View style={styles.profileCard}>
-        <Text style={styles.settingTitle}>Language</Text>
+        <Text style={styles.settingTitle}>{t("language")}</Text>
         <View style={styles.segment}>
           {(["en", "ne"] as const).map((item) => (
             <Pressable
@@ -699,7 +699,7 @@ export function ProfileScreen({
           <View style={styles.flex}>
             <Text style={styles.settingTitle}>{t("lowBandwidth")}</Text>
             <Text style={styles.cardMeta}>
-              Smaller media, cached public data and resilient uploads.
+              {t("lowBandwidthHint")}
             </Text>
           </View>
           <Switch
@@ -716,23 +716,28 @@ export function ProfileScreen({
           <Text style={styles.cardMeta}>{t("locationHelp")}</Text>
         </View>
       )}
-      <SectionTitle eyebrow="Relevant alerts" title={t("savedAreas")} />
+      <SectionTitle eyebrow={t("relevantAlerts")} title={t("savedAreas")} />
       {savedAreas.map((area) => (
         <View style={styles.savedArea} key={area.id}>
           <Text style={styles.savedMark}>
             {area.label === "Home" ? "⌂" : "⌖"}
           </Text>
           <View style={styles.flex}>
-            <Text style={styles.cardTitle}>{area.label}</Text>
+            <Text style={styles.cardTitle}>
+              {areaLabel(area.label, t)}
+            </Text>
             <Text style={styles.cardMeta}>
-              {area.name} · within {area.radiusM / 1000} km
+              {translate(locale, "withinKm", {
+                name: area.name,
+                km: area.radiusM / 1000,
+              })}
             </Text>
           </View>
           <Switch value />
         </View>
       ))}
       <PrimaryButton
-        label="Add University"
+        label={t("addUniversity")}
         onPress={() =>
           onSave({
             id: "university",
@@ -744,13 +749,19 @@ export function ProfileScreen({
         }
         secondary
       />
-      <Text style={styles.privacyBlock}>
-        Civix never displays your name, phone, email or exact contributor
-        identity publicly. Public evidence uses privacy-redacted media and
-        approximate locations.
-      </Text>
+      <Text style={styles.privacyBlock}>{t("privacyNote")}</Text>
     </ScrollView>
   );
+}
+
+/** Saved-area labels are stored in English; show them in the chosen language. */
+function areaLabel(label: string, t: (key: TranslationKey) => string): string {
+  const keys: Record<string, TranslationKey> = {
+    Home: "areaHome",
+    Work: "areaWork",
+    University: "areaUniversity",
+  };
+  return keys[label] ? t(keys[label]) : label;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
