@@ -24,15 +24,24 @@ brick, shadows). They are repeated 3 times in `train.txt` (`--hardneg-repeat`).
   or a val/test phone block holds Mapillary training photos.
 
 ## Order
-1. `strip`: phone originals -> 1024 px copies without GPS + `phone_manifest.csv` (block, split, date).
+1. `strip`: phone originals (JPG, PNG, HEIC/HEIF) -> 1024 px JPEG copies without GPS + `phone_manifest.csv`
+   (block, split, date). `IMG_1.heic` and `IMG_1.jpg` never overwrite each other. HEIC needs `pillow-heif`
+   (already installed); if it is missing the command stops instead of skipping the files.
    Label the stripped copies in Label Studio. Originals with GPS stay on D:.
 2. `prepare --dry`: prints counts, warnings and leak checks, writes nothing. Then without `--dry`.
-3. `train` (only after you say go): starts from `rdd_base` best.pt; the 4-class head is rebuilt
-   for 2 classes (pothole, crack), backbone frozen (10 layers), lr 0.002, 1 worker, RAM guard.
-4. `evaluate`: rdd_base (cracks merged) and the fine-tuned model on the same photos.
+3. `train --stage 1` (only after you say go): from `rdd_base` best.pt; the 4-class head is rebuilt for
+   2 classes (pothole, crack). `freeze=10` freezes layers 0-9 of the backbone, so the last backbone layer,
+   the neck and the head learn; lr 0.002, 40 epochs. Run name `ft_<name>_s1`.
+   `train --stage 2`: starts from the stage-1 best.pt and also unfreezes the last two backbone stages
+   (`freeze=5`, layers 5-10) at a lower lr 0.0005, 30 epochs. Run name `ft_<name>_s2`. Both runs are kept.
+   (The freeze/lr/epoch numbers are starting guesses, not tuned: they are command-line options.)
+4. `evaluate`: rdd_base (cracks merged), stage 1 and stage 2 on the same photos.
 
 ## What `evaluate` reports
 - The cut-off is chosen on phone VAL, then applied to phone TEST (never chosen on test).
+- Stage 1 and stage 2 are compared on phone VAL only. The better one (ties: stage 1) is the
+  "chosen" model. Phone-test and false-alarm numbers are then written only for rdd_base and the chosen
+  model, so the test cannot steer the choice.
 - Per-class and overall precision/recall/F1 at IoU 0.5, with a 95% interval from resampling
   whole blocks+dates (photos in one place are not independent).
 - False boxes per 100 photos on the Mapillary validation photos.

@@ -1,7 +1,9 @@
 """Focused tests for finetune_kathmandu.py (no GPU, no real data). Run: timeout 120 python -m unittest test_finetune_kathmandu"""
 
+import csv
 import json
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -191,6 +193,66 @@ class PhoneTests(Base):
         other = "C:\\somewhere" if str(ft.DATA)[:2].upper() != "C:" else "D:\\somewhere"
         with self.assertRaises(SystemExit):
             ft.require_data_drive(other)
+
+
+class TwoStageTests(Base):
+    def args(self):
+        return types.SimpleNamespace(weights="base.pt", s1_freeze=10, s1_lr0=0.002, s1_epochs=40,
+                                     s2_freeze=5, s2_lr0=0.0005, s2_epochs=30)
+
+    def test_stage_two_starts_from_stage_one_unfreezes_more_and_learns_slower(self):
+        one, two = ft.stage_settings(1, "x", self.args()), ft.stage_settings(2, "x", self.args())
+        self.assertEqual(one["weights"], "base.pt")
+        self.assertTrue(two["weights"].replace("\\", "/").endswith("ft_x_s1/weights/best.pt"))
+        self.assertNotEqual(one["run"], two["run"])           # both runs are kept
+        self.assertLess(two["freeze"], one["freeze"])         # more layers learn in stage 2
+        self.assertLess(two["lr0"], one["lr0"])               # but more gently
+        self.assertEqual((one["freeze"], two["freeze"]), (10, 5))  # backbone is layers 0-10: stage 2 frees layers 5-10
+
+    def test_only_val_chooses_between_stages(self):
+        self.assertEqual(ft.pick_by_val({"s1": 0.40, "s2": 0.55}), "s2")
+        self.assertEqual(ft.pick_by_val({"s1": 0.50, "s2": 0.50}), "s1")   # tie: the simpler model
+        self.assertEqual(ft.pick_by_val({"s1": None, "s2": 0.1}), "s2")    # undefined counts as 0
+
+
+class HeicTests(Base):
+    def test_heic_with_gps_is_read_and_stripped(self):
+        if not ft.register_heif():
+            self.skipTest("pillow-heif not installed")
+        src = self.tmp / "IMG_1.heic"
+        exif = Image.Exif()
+        exif[0x8825] = {1: "N", 2: (27.0, 42.0, 0.0), 3: "E", 4: (85.0, 19.0, 12.0)}
+        Image.new("RGB", (2000, 1500), "gray").save(src, format="HEIF", exif=exif)
+        with Image.open(src) as im:
+            where, _ = ft.exif_gps_and_date(im)
+        self.assertIsNotNone(where)
+        self.assertAlmostEqual(where[0], 27.7, places=4)
+        self.assertAlmostEqual(where[1], 85.32, places=4)
+        dst = self.tmp / "IMG_1.jpg"
+        ft.strip_copy(src, dst)
+        with Image.open(dst) as out:
+            self.assertEqual(out.format, "JPEG")
+            self.assertEqual(max(out.size), ft.LONG_EDGE)
+            self.assertIsNone(ft.exif_gps_and_date(out)[0])
+
+    def test_strip_command_takes_heic_and_keeps_same_named_jpg_apart(self):
+        if not ft.register_heif():
+            self.skipTest("pillow-heif not installed")
+        originals, out = self.tmp / "originals", self.tmp / "nogps"
+        originals.mkdir()
+        exif = Image.Exif()
+        exif[0x8825] = {1: "N", 2: (27.0, 42.0, 0.0), 3: "E", 4: (85.0, 19.0, 12.0)}
+        Image.new("RGB", (400, 300), "gray").save(originals / "IMG_1.heic", format="HEIF", exif=exif)
+        Image.new("RGB", (400, 300), "gray").save(originals / "IMG_1.jpg", exif=exif)
+        (self.tmp / "sample.csv").write_text("id,split,block,sequence_id\nm1,train,1_1,s1\n")
+        with mock.patch.object(ft, "MLY", self.tmp), mock.patch.object(ft, "require_data_drive"):
+            ft.cmd_strip(types.SimpleNamespace(originals=str(originals), out=str(out), manifest=str(self.tmp / "m.csv")))
+        with (self.tmp / "m.csv").open(encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len({r["file"] for r in rows}), 2)            # no overwrite
+        self.assertEqual(len(list(out.glob("*.jpg"))), 2)
+        self.assertTrue(all(r["block"] and r["split"] for r in rows))
 
 
 if __name__ == "__main__":

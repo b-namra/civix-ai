@@ -1,8 +1,9 @@
 """Fine-tune the RDD detector on Kathmandu photos (two labels: pothole, crack).
 
-    python ml/photo/finetune_kathmandu.py strip     phone originals -> 1024 px copies without GPS + manifest
+    python ml/photo/finetune_kathmandu.py strip     phone originals (JPG, PNG, HEIC) -> 1024 px copies without GPS + manifest
     python ml/photo/finetune_kathmandu.py prepare --name ft1 --mapillary-export M.json --phone-export P.json
-    python ml/photo/finetune_kathmandu.py train    --name ft1            (only after you say go)
+    python ml/photo/finetune_kathmandu.py train    --name ft1 --stage 1   head only, backbone frozen (only after you say go)
+    python ml/photo/finetune_kathmandu.py train    --name ft1 --stage 2   unfreeze the last backbone stages, lower lr, from stage 1
     python ml/photo/finetune_kathmandu.py evaluate --name ft1
 
 Roles of the data (decided with the project owner):
@@ -144,6 +145,20 @@ def exif_gps_and_date(img):
     return where, (raw[:10].replace(":", "-") if raw else "")
 
 
+PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".heic", ".heif")
+
+
+def register_heif():
+    """Let Pillow open iPhone/Android HEIC files. False if pillow-heif is not installed."""
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+        return True
+    except ImportError:
+        return False
+
+
 def strip_copy(src, dst):
     """Upright, at most 1024 px on the long side, no EXIF (so no GPS) at all."""
     from PIL import Image, ImageOps
@@ -169,15 +184,20 @@ def cmd_strip(args):
             manual = {r["file"]: r["block"] for r in csv.DictReader(f)}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    rows, skipped = [], []
-    for src in sorted(p for p in Path(args.originals).iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")):
+    files = sorted(p for p in Path(args.originals).iterdir() if p.suffix.lower() in PHOTO_SUFFIXES)
+    if any(p.suffix.lower() in (".heic", ".heif") for p in files) and not register_heif():
+        raise SystemExit("HEIC files found but pillow-heif is not installed in this environment.")
+    rows, skipped, taken = [], [], set()
+    for src in files:
         with Image.open(src) as im:
             where, date = exif_gps_and_date(im)
         block = block_name(*where) if where else manual.get(src.name, "")
         if not block:
             skipped.append(src.name)
             continue
-        dst = out / f"{src.stem}.jpg"
+        name = f"{src.stem}.jpg" if f"{src.stem}.jpg" not in taken else f"{src.stem}_{src.suffix[1:].lower()}.jpg"
+        taken.add(name)  # IMG_1.heic and IMG_1.jpg must not overwrite each other
+        dst = out / name
         strip_copy(src, dst)
         rows.append({"file": dst.name, "original": src.name, "lat": where[0] if where else "", "lon": where[1] if where else "",
                      "block": block, "date": date, "split": phone_split(block, train_b, val_b)})
@@ -321,23 +341,41 @@ def cmd_prepare(args):
 
 
 # ---------------------------------------------------------------- train
+def stage_settings(stage, name, args):
+    """Run settings for the two stages (kept as plain data so it can be tested).
+
+    YOLO11n layers 0-10 are the backbone, 11+ the neck and head. freeze=N freezes layers 0..N-1.
+      stage 1: freeze=10 -> only the last backbone layer, the neck and the new 2-class head learn.
+      stage 2: freeze=5  -> the last two backbone stages (layers 5-10) also learn, at a lower learning rate,
+               starting from the stage-1 result."""
+    base = DATA / "runs" / "yolo"
+    if stage == 1:
+        return {"weights": args.weights, "run": f"ft_{name}_s1", "freeze": args.s1_freeze, "lr0": args.s1_lr0,
+                "epochs": args.s1_epochs}
+    return {"weights": str(base / f"ft_{name}_s1" / "weights" / "best.pt"), "run": f"ft_{name}_s2",
+            "freeze": args.s2_freeze, "lr0": args.s2_lr0, "epochs": args.s2_epochs}
+
+
 def cmd_train(args):
     from train_rdd import MIN_FREE_GB, RUNS, add_ram_guard, configure, free_gb, keep_awake
 
     data = WORK / args.name / "data.yaml"
     if not data.exists():
         raise SystemExit(f"{data} not found: run 'prepare' first.")
+    cfg = stage_settings(args.stage, args.name, args)
+    if not Path(cfg["weights"]).exists():
+        raise SystemExit(f"{cfg['weights']} not found" + (": run --stage 1 first." if args.stage == 2 else "."))
     configure()
     keep_awake()
     if free_gb() < MIN_FREE_GB:
         raise SystemExit(f"Only {free_gb():.2f} GB RAM free (need {MIN_FREE_GB}).")
     from ultralytics import YOLO
 
-    model = YOLO(args.weights)  # 4-class RDD weights; the head is rebuilt for 2 classes, the rest is reused
+    model = YOLO(cfg["weights"])  # stage 1: 4-class RDD weights, head rebuilt for 2 classes; stage 2: the stage-1 model
     add_ram_guard(model)
-    model.train(data=str(data), imgsz=640, epochs=args.epochs, batch=args.batch, workers=args.workers, amp=True, device=0,
-                project=str(RUNS), name=f"ft_{args.name}", exist_ok=False, save_period=1, lr0=args.lr0,
-                freeze=args.freeze or None, seed=42, deterministic=False, patience=args.patience, plots=True, cache=False)
+    model.train(data=str(data), imgsz=640, epochs=cfg["epochs"], batch=args.batch, workers=args.workers, amp=True, device=0,
+                project=str(RUNS), name=cfg["run"], exist_ok=False, save_period=1, lr0=cfg["lr0"], freeze=cfg["freeze"],
+                seed=42, deterministic=False, patience=args.patience, plots=True, cache=False)
 
 
 # ---------------------------------------------------------------- scoring (pure functions)
@@ -394,6 +432,16 @@ def choose_conf(photos, grid=None):
     if not any(ph["gt"] for ph in photos.values()):
         return None
     best = max(grid, key=lambda c: ((score(photos, c)["overall"]["f1"] or 0.0), c))
+    return best
+
+
+def pick_by_val(val_f1):
+    """Name of the model with the best phone-VAL F1 (None counts as 0). Ties go to the earlier (simpler) model.
+    Only val is allowed to choose: the test numbers are reported afterwards and decide nothing."""
+    best = None
+    for name, f1 in val_f1.items():
+        if best is None or (f1 or 0.0) > (val_f1[best] or 0.0):
+            best = name
     return best
 
 
@@ -458,10 +506,16 @@ def cmd_evaluate(args):
     ds = WORK / args.name
     manifest = json.loads((ds / "manifest.json").read_text(encoding="utf-8"))
     groups = {e["name"]: e["group"] for e in manifest["entries"]}
-    models = {"rdd_base (cracks merged)": (YOLO(str(RUNS / "rdd_base" / "weights" / "best.pt")), RDD_MAP),
-              f"ft_{args.name}": (YOLO(str(RUNS / f"ft_{args.name}" / "weights" / "best.pt")), None)}
+    weights = {"rdd_base (cracks merged)": (RUNS / "rdd_base" / "weights" / "best.pt", RDD_MAP),
+               f"ft_{args.name}_s1 (head only)": (RUNS / f"ft_{args.name}_s1" / "weights" / "best.pt", None),
+               f"ft_{args.name}_s2 (last stages unfrozen)": (RUNS / f"ft_{args.name}_s2" / "weights" / "best.pt", None)}
     report = {"dataset": args.name, "warnings": manifest["warnings"], "summary": manifest["summary"], "models": {}}
-    for label, (model, names) in models.items():
+    cache = {}
+    for label, (path, names) in weights.items():
+        if not path.exists():
+            report["models"][label] = {"missing": str(path)}
+            continue
+        model = YOLO(str(path))
         names = names or {int(k): v for k, v in model.names.items()}
         sets = {}
         for split in ("val", "test", "fa"):
@@ -469,12 +523,19 @@ def cmd_evaluate(args):
             preds = predict_photos(model, folder, names) if folder.exists() else {}
             sets[split] = {s: {"gt": read_truth(ds / "labels" / split / f"{s}.txt"), "preds": p} for s, p in preds.items()}
         conf = choose_conf(sets["val"])
-        entry = {"conf_chosen_on_phone_val": conf}
+        cache[label] = (sets, conf)
+        val = score(sets["val"], conf or 0.25)["overall"]
+        report["models"][label] = {"conf_chosen_on_phone_val": conf, "phone_val_overall": val}
+    trained = [l for l in cache if l.startswith("ft_")]
+    chosen = pick_by_val({l: report["models"][l]["phone_val_overall"]["f1"] for l in trained}) if trained else None
+    report["fine_tuned_model_chosen_on_phone_val"] = chosen
+    # Test and false-alarm numbers only for the baseline and the val-chosen model, so the test cannot steer the choice.
+    for label in [l for l in cache if l.startswith("rdd_base")] + ([chosen] if chosen else []):
+        sets, conf = cache[label]
         for c in ([conf] if conf else []) + [0.25]:
-            entry[f"at_conf_{c}"] = {
+            report["models"][label][f"at_conf_{c}"] = {
                 "phone_test": score(sets["test"], c), "phone_test_f1_95ci": bootstrap_f1(sets["test"], groups, c),
                 "mapillary_false_alarms": false_alarms(sets["fa"], c)}
-        report["models"][label] = entry
     out = Path(__file__).parent / "results" / f"finetune_{args.name}_metrics.json"
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
@@ -496,13 +557,17 @@ def main():
     p.add_argument("--dry", action="store_true", help="print the counts and checks, write nothing")
     t = sub.add_parser("train")
     t.add_argument("--name", required=True)
-    t.add_argument("--weights", default=str(DATA / "runs" / "yolo" / "rdd_base" / "weights" / "best.pt"))
-    t.add_argument("--epochs", type=int, default=40)
+    t.add_argument("--stage", type=int, choices=[1, 2], required=True, help="1: head only; 2: unfreeze last backbone stages")
+    t.add_argument("--s1-epochs", type=int, default=40)
+    t.add_argument("--s1-freeze", type=int, default=10, help="stage 1 freezes layers 0..N-1 (backbone is 0-10)")
+    t.add_argument("--s1-lr0", type=float, default=0.002)
+    t.add_argument("--s2-epochs", type=int, default=30)
+    t.add_argument("--s2-freeze", type=int, default=5, help="stage 2 freezes layers 0..N-1: 5 unfreezes layers 5-10")
+    t.add_argument("--s2-lr0", type=float, default=0.0005)
     t.add_argument("--batch", type=int, default=8)
     t.add_argument("--workers", type=int, default=1, help="1: each Windows worker costs ~1.9 GB RAM")
-    t.add_argument("--lr0", type=float, default=0.002)
-    t.add_argument("--freeze", type=int, default=10, help="freeze the first N layers (the backbone)")
     t.add_argument("--patience", type=int, default=15)
+    t.add_argument("--weights", default=str(DATA / "runs" / "yolo" / "rdd_base" / "weights" / "best.pt"), help="stage 1 start")
     e = sub.add_parser("evaluate")
     e.add_argument("--name", required=True)
     args = parser.parse_args()
