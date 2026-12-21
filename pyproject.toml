@@ -33,6 +33,12 @@ routing-data = [
     "osmnx>=2.0",
     "geopandas>=1.0",
 ]
+# Photo AI in the worker: runs an ONNX detector (the model itself is never in git).
+photo-ai = [
+    "onnxruntime>=1.17",
+    "numpy>=1.26",
+    "pillow>=10.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

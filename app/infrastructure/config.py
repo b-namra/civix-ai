@@ -189,6 +189,14 @@ class Settings(BaseSettings):
     default_municipality_code: str | None = None
     #: How long a signed link to an after-photo works.
     after_photo_url_seconds: int = 300
+    #: Photo AI: path to a road-damage detector exported to ONNX (never in git). Unset:
+    #: photo AI is off and reports say their photos were not assessed.
+    civix_damage_model: str | None = None
+    #: Detections weaker than this are dropped.
+    photo_ai_min_confidence: float = 0.25
+    #: How often the worker looks for new report photos, and how many per run.
+    photo_ai_poll_seconds: float = 30.0
+    photo_ai_batch: int = 20
     #: How many reverse proxies in front of the API append to X-Forwarded-For.
     #: 0 means the header is ignored and the socket address is used.
     trusted_proxy_hops: int = 0

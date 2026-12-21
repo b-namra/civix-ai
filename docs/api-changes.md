@@ -198,6 +198,16 @@ caller's civic reports, each with its incident and its road:
 ]
 ```
 
+Each row also has `photo_ai`: `null` with no photos;
+`{"status": "not_assessed", "reason": "CIVIX_DAMAGE_MODEL is not set", "photos": 1}`
+when photo AI is off; `{"status": "pending", "photos": 1}` before the worker
+has looked; and when it has:
+`{"status": "assessed", "model_version": "...", "detections": [{"class": "pothole",
+"confidence": 0.81, "box": [x1, y1, x2, y2]}], "road_condition": "DIFFICULT",
+"photos": 1, "photos_assessed": 1}` (boxes are fractions of the photo's width and
+height; `failed` means the photo was never uploaded or couldn't be read).
+`POST /observations` answers with the same `photo_ai` field (never `assessed` yet).
+
 `road_status` is the road's verdict now; `status` is the rules' word (`CLOSED`,
 `LIKELY_BLOCKED`, `CAUTION`, `OPEN`, `UNKNOWN`) and `label` the four-word form
 (`closed`, `likely_blocked`, `caution`, `ok`). It is `null` for a report not
@@ -356,7 +366,8 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
 `DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
-`RAIN_FEED_MAX_AGE_MINUTES`. The Celery worker now runs
-`celery -A app.rain.worker.celery_app worker --beat`, which adds the rain job to
-the existing outbox job.
+`RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
+`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`. The Celery worker now runs
+`celery -A app.celery_entry.celery_app worker --beat`, which adds the rain and
+photo AI jobs to the existing outbox job.
 `IDENTITY_PROXY_SHARED_SECRET` is no longer read.
