@@ -92,3 +92,19 @@ async def undo(
         session,
         duplicate_review.undo_merge(session, principal, merge_id=merge_id, reason=command.reason),
     )
+
+
+@router.post("/observations/{observation_id}/split", status_code=201)
+async def split(
+    observation_id: UUID,
+    command: DecisionCommand,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(_official),
+) -> dict[str, Any]:
+    """Undo an automatic merge: this report becomes an incident of its own."""
+    return await _commit(
+        session,
+        duplicate_review.split_observation(
+            session, principal, observation_id=observation_id, reason=command.reason
+        ),
+    )

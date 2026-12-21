@@ -187,6 +187,9 @@ class Settings(BaseSettings):
     rain_request_timeout_seconds: float = 20.0
     #: Sign-up without a municipality uses this one (e.g. "KMC" in the demo). None: required.
     default_municipality_code: str | None = None
+    #: Duplicate reports: an optional learned matcher, as "package.module:attribute"
+    #: (see ``LearnedMatcher`` in app/application/fusion.py). Unset: rules only.
+    duplicate_matcher: str | None = None
     #: How long a signed link to an after-photo works.
     after_photo_url_seconds: int = 300
     #: How many reverse proxies in front of the API append to X-Forwarded-For.

@@ -151,8 +151,26 @@ def suggest_office(
         for words, key in UTILITY_KEYWORDS:
             if any(word in lowered for word in words):
                 return Suggestion(table.offices[key], f"Utility problem mentioning '{subtype}'")
-    key = table.categories[category]
-    return Suggestion(table.offices[key], f"Default for {category.value}")
+    rule = table.categories.get(category)
+    if rule is None or rule not in table.offices:
+        # A category with no rule (a new one, or a bad override) goes to the municipality.
+        return Suggestion(
+            table.offices[MUNICIPALITY], f"No rule for {category.value}; the municipal office"
+        )
+    return Suggestion(table.offices[rule], f"Default for {category.value}")
+
+
+_DEVANAGARI = str.maketrans("0123456789", "०१२३४५६७८९")
+
+
+def ward_office(table: OfficeTable, ward_code: str) -> Office:
+    """The ward office, named for the ward the incident is in (e.g. "Ward Office, ward 5")."""
+    base = table.offices[WARD_OFFICE]
+    return replace(
+        base,
+        name_en=f"{base.name_en}, ward {ward_code}",
+        name_ne=f"{base.name_ne}, वडा नं. {ward_code.translate(_DEVANAGARI)}",
+    )
 
 
 def _text(value: Any, fallback: str) -> str:

@@ -328,7 +328,22 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
 * `GET /incidents/{id}/complaint?office=`: complaint text in Nepali and English.
 * `GET /duplicates`, `POST /duplicates/{id}/merge` (`{"target_incident_id",
   "reason"}`), `POST /duplicates/{id}/keep-separate` (`{"reason"}`),
-  `POST /duplicates/merges/{merge_id}/undo` (`{"reason"}`).
+  `POST /duplicates/merges/{merge_id}/undo` (`{"reason"}`), and (new)
+  `POST /duplicates/observations/{observation_id}/split` (`{"reason"}`): undoes an
+  automatic merge by moving one report onto a new incident of its own (201
+  `{"observation_id", "from_incident_id", "new_incident_id", "from_report_count"}`;
+  409 for an incident's only report or a closed incident).
+* Merging: reports of the same category become one incident (with
+  `observation_count` as the report count) within `merge_time_window` (48 h) and a
+  per-kind distance (`merge_distance_point_m` 5, `merge_distance_object_m` 15,
+  `merge_distance_area_m` 40), all in `rules.Params`. Point problems also need a
+  matching road or photo, or a learned matcher's score (`DUPLICATE_MATCHER`, none by
+  default); anything uncertain goes to `GET /duplicates`.
+* Responsible office: a ward problem names its ward (`"Ward Office, ward 5"`), from
+  the ward boundary in the incident's own municipality; if the municipality's wards
+  are loaded and none contains it, the municipal office takes it. An office an official
+  chose that is no longer listed falls back to the suggestion, and `basis` says so; a
+  category with no rule goes to the municipal office.
 * Public, no sign-in: `GET /public/wards/scoreboard?municipality=`, and Open311
   GeoReport v2 at `GET /open311/v2/services.json`, `GET /open311/v2/requests.json`
   and `GET /open311/v2/requests/{id}.json`.
@@ -343,7 +358,7 @@ No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`. The Celery worker now runs
 `celery -A app.rain.worker.celery_app worker --beat`, which adds the rain job to
