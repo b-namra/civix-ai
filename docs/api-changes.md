@@ -333,6 +333,23 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
   GeoReport v2 at `GET /open311/v2/services.json`, `GET /open311/v2/requests.json`
   and `GET /open311/v2/requests/{id}.json`.
 
+### Photo uploads (changed)
+
+`POST /media/uploads` still takes `{"mime_type", "size_bytes", "integrity_sha256"}` and
+refuses more than `MAX_UPLOAD_BYTES` (413) or another type than JPEG, PNG or MP4 (415).
+The PUT link it returns now signs both `Content-Type` and `Content-Length`: upload
+exactly `required_content_length` bytes with `required_content_type`, or the storage
+answers 403. Then call **`POST /media/uploads/{id}/complete`** (new, signed in):
+
+* `200 {"media_asset_id", "state": "UPLOADED", "reason": null}` when the stored file
+  matches;
+* `409 NOT_UPLOADED` when nothing has arrived yet;
+* `422 UPLOAD_REJECTED` with `reason` (`TOO_LARGE`, `SIZE_MISMATCH`, `TYPE_MISMATCH`,
+  `CONTENT_NOT_JPEG`/`PNG`/`MP4`) when it doesn't; the file is deleted.
+
+`POST /observations` refuses a rejected photo (`422 UPLOAD_REJECTED`). A photo not yet
+checked is still accepted, so older app versions keep working.
+
 ## 9. Removed
 
 No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and

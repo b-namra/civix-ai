@@ -5664,6 +5664,68 @@
         ]
       }
     },
+    "/api/v1/media/uploads/{asset_id}/complete": {
+      "post": {
+        "description": "Check the uploaded file; delete and reject it if it is not what was declared.",
+        "operationId": "complete_media_upload_api_v1_media_uploads__asset_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Complete Media Upload Api V1 Media Uploads  Asset Id  Complete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Media Upload",
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/api/v1/observations": {
       "get": {
         "description": "Return a page of recent persisted observations.",
