@@ -22,7 +22,7 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.domain.enums import IncidentCategory, RoadCondition
 from app.roadevidence.rules import Assessment, Params, Status
@@ -125,3 +125,16 @@ async def current_status(service: RoutingService, stretch_id: str | None) -> str
     with contextlib.suppress(RoutingError):
         await service.conditions()  # loads official updates, which decide first
     return road_status(await service.evidence_board.assess(stretch_id, store=False))
+
+
+async def road_verdict(service: RoutingService, stretch_id: str) -> dict[str, Any]:
+    """The road's verdict now, as the citizen app reads it (``status`` plus ``label``)."""
+    with contextlib.suppress(RoutingError):
+        await service.conditions()
+    result = await service.evidence_board.assess(stretch_id, store=False)
+    return {
+        "status": result.status.value,
+        "label": ROAD_STATUS[result.status],
+        "confidence": round(result.confidence, 3),
+        "reasons": [reason.code for reason in result.reasons],
+    }

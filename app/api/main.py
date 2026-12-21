@@ -116,6 +116,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(incidents.router, prefix=settings.api_v1_prefix)
+    # /observations/mine must be registered before /observations/{observation_id}.
+    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
     app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
     app.include_router(operations.router, prefix=settings.api_v1_prefix)
@@ -132,7 +134,6 @@ def create_app() -> FastAPI:
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
-    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
     app.include_router(after_photo.router, prefix=settings.api_v1_prefix)
     app.include_router(replay.router, prefix=settings.api_v1_prefix)
     app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
