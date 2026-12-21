@@ -2831,6 +2831,31 @@
         "title": "RoutingMode",
         "type": "string"
       },
+      "ScenarioRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sample_minutes": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Minutes"
+          },
+          "without_trip": {
+            "default": false,
+            "title": "Without Trip",
+            "type": "boolean"
+          }
+        },
+        "title": "ScenarioRequest",
+        "type": "object"
+      },
       "SegmentIn": {
         "additionalProperties": false,
         "properties": {
@@ -2932,6 +2957,92 @@
           }
         },
         "title": "StartWorkCreate",
+        "type": "object"
+      },
+      "SubscriptionRequest": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "enum": [
+              "AREA",
+              "TRIP"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "radius_m": {
+            "anyOf": [
+              {
+                "minimum": 50.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius M"
+          },
+          "trip_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trip Id"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "SubscriptionRequest",
         "type": "object"
       },
       "TripStatus": {
@@ -3252,6 +3363,413 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/alerts": {
+      "get": {
+        "description": "The signed-in person's alerts, newest first, with how many are unread.",
+        "operationId": "my_alerts_api_v1_alerts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "unread_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response My Alerts Api V1 Alerts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Alerts",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/cap.xml": {
+      "get": {
+        "description": "OFFICIAL alerts only, as CAP 1.2 messages inside an Atom feed.",
+        "operationId": "cap_feed_api_v1_alerts_cap_xml_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cap Feed",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/cap/{identifier}.xml": {
+      "get": {
+        "operationId": "cap_message_api_v1_alerts_cap__identifier__xml_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "title": "Identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cap Message",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/events": {
+      "get": {
+        "description": "Server-Sent Events: an ``alert`` event for each alert sent to the signed-in person.",
+        "operationId": "alert_events_api_v1_alerts_events_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alert Events",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/read-all": {
+      "post": {
+        "operationId": "read_all_api_v1_alerts_read_all_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Read All Api V1 Alerts Read All Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read All",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/subscriptions": {
+      "get": {
+        "operationId": "list_subscriptions_api_v1_alerts_subscriptions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Subscriptions Api V1 Alerts Subscriptions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Subscriptions",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "post": {
+        "operationId": "create_subscription_api_v1_alerts_subscriptions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Subscription Api V1 Alerts Subscriptions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Subscription",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/subscriptions/{subscription_id}": {
+      "delete": {
+        "operationId": "delete_subscription_api_v1_alerts_subscriptions__subscription_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Subscription",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
     "/api/v1/alerts/{alert_id}/approval": {
       "post": {
         "operationId": "approve_or_publish_alert_api_v1_alerts__alert_id__approval_post",
@@ -3321,6 +3839,67 @@
         "summary": "Approve Or Publish Alert",
         "tags": [
           "municipal-operations"
+        ]
+      }
+    },
+    "/api/v1/alerts/{alert_id}/read": {
+      "post": {
+        "operationId": "read_one_api_v1_alerts__alert_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read One Api V1 Alerts  Alert Id  Read Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read One",
+        "tags": [
+          "alerts"
         ]
       }
     },
@@ -5606,73 +6185,6 @@
         ]
       }
     },
-    "/api/v1/me/reports": {
-      "get": {
-        "description": "Newest first: civic reports (observations) and road reports.\n\n``road_status`` is the road's status now: ok, caution, likely_blocked or closed,\nor null when the report is not linked to a road.",
-        "operationId": "my_reports_api_v1_me_reports_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response My Reports Api V1 Me Reports Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "My Reports",
-        "tags": [
-          "reports"
-        ]
-      }
-    },
     "/api/v1/media/uploads": {
       "post": {
         "operationId": "initialize_media_upload_api_v1_media_uploads_post",
@@ -5922,6 +6434,72 @@
         "summary": "Create Observation",
         "tags": [
           "observations"
+        ]
+      }
+    },
+    "/api/v1/observations/mine": {
+      "get": {
+        "operationId": "my_reports_api_v1_observations_mine_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response My Reports Api V1 Observations Mine Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Reports",
+        "tags": [
+          "my-reports"
         ]
       }
     },
@@ -6427,6 +7005,30 @@
         ]
       }
     },
+    "/api/v1/open311/v2/discovery.json": {
+      "get": {
+        "description": "Where this GeoReport v2 service is and what it supports (Open311 discovery).",
+        "operationId": "discovery_api_v1_open311_v2_discovery_json_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Discovery Api V1 Open311 V2 Discovery Json Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Discovery",
+        "tags": [
+          "open311"
+        ]
+      }
+    },
     "/api/v1/open311/v2/requests.json": {
       "get": {
         "operationId": "requests_api_v1_open311_v2_requests_json_get",
@@ -6542,14 +7144,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Requests Api V1 Open311 V2 Requests Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -6580,9 +7175,26 @@
             "name": "service_request_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Service Request Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
             }
           }
         ],
@@ -6590,14 +7202,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Request By Id Api V1 Open311 V2 Requests  Service Request Id  Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -6622,24 +7227,106 @@
     "/api/v1/open311/v2/services.json": {
       "get": {
         "operationId": "services_api_v1_open311_v2_services_json_get",
+        "parameters": [
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Services Api V1 Open311 V2 Services Json Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Services",
+        "tags": [
+          "open311"
+        ]
+      }
+    },
+    "/api/v1/open311/v2/services/{service_code}.json": {
+      "get": {
+        "description": "Services take no extra attributes (``metadata`` is false), so the list is empty.",
+        "operationId": "service_definition_api_v1_open311_v2_services__service_code__json_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service_code",
+            "required": true,
+            "schema": {
+              "title": "Service Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Municipality code",
+            "in": "query",
+            "name": "jurisdiction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Municipality code",
+              "title": "Jurisdiction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service Definition",
         "tags": [
           "open311"
         ]
@@ -7195,6 +7882,95 @@
         ]
       }
     },
+    "/api/v1/replay/scenarios": {
+      "get": {
+        "description": "Ready-made scenarios (see ``docs/demo-replay.md``).",
+        "operationId": "list_scenarios_api_v1_replay_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Scenarios Api V1 Replay Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios",
+        "tags": [
+          "replay"
+        ]
+      }
+    },
+    "/api/v1/replay/scenarios/{name}": {
+      "post": {
+        "description": "Play a scenario on this server's map. Simulated: nothing is stored or changed.",
+        "operationId": "play_scenario_api_v1_replay_scenarios__name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScenarioRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Play Scenario Api V1 Replay Scenarios  Name  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Play Scenario",
+        "tags": [
+          "replay"
+        ]
+      }
+    },
     "/api/v1/risk/frames": {
       "get": {
         "operationId": "list_risk_frames_api_v1_risk_frames_get",
@@ -7714,7 +8490,7 @@
     },
     "/api/v1/routes/{trip_id}/events": {
       "get": {
-        "description": "Server-Sent Events: a ``status`` event now and whenever the trip changes.",
+        "description": "Server-Sent Events: a ``status`` event now and whenever the trip changes.\n\nAn ``alert`` event (see ``GET /alerts/events``) is added whenever an alert is sent\nto someone following this trip.",
         "operationId": "trip_events_api_v1_routes__trip_id__events_get",
         "parameters": [
           {

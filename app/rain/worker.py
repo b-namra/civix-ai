@@ -2,7 +2,7 @@
 
 This module adds one task and one beat entry to ``app.worker.celery_app``
 without changing that file. Run the worker with
-``celery -A app.rain.worker.celery_app worker --beat`` (as docker-compose.yml does)
+``celery -A app.celery_entry.celery_app worker --beat`` (as docker-compose.yml does)
 so both the outbox job and this one are scheduled.
 """
 

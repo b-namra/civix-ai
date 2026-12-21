@@ -17,7 +17,7 @@ RUN apt-get update \
 COPY pyproject.toml README.md ./
 COPY app ./app
 RUN pip install --upgrade pip \
-    && pip install .
+    && pip install ".[photo-ai]"
 
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
