@@ -355,6 +355,26 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
   GeoReport v2 at `GET /open311/v2/services.json`, `GET /open311/v2/requests.json`
   and `GET /open311/v2/requests/{id}.json`.
 
+### Open311 GeoReport v2 (read-only, public)
+
+Under `/open311/v2`, JSON only, no sign-in, no `POST`:
+
+| Endpoint | Answer |
+| --- | --- |
+| `GET /discovery.json` | the Open311 discovery document (specification, URL, formats) |
+| `GET /services.json` | one service per incident category (`metadata: false`) |
+| `GET /services/{service_code}.json` | `{"service_code", "attributes": []}` |
+| `GET /requests.json?service_request_id=&service_code=&status=&start_date=&end_date=` | public incidents, newest first, at most 1000, last 90 days by default |
+| `GET /requests/{service_request_id}.json` | one public incident, as a one-item list |
+
+Every call accepts `jurisdiction_id` (a municipality code); an unknown one is a 404.
+Only incidents on the public map are listed, and only public fields: the category,
+status, a generated description with the report count, the office an official chose
+(never a draft suggestion), times and position. No reporter, text a person wrote,
+photo or staff name is shown. Errors use the GeoReport form,
+`[{"code": 400, "description": "..."}]` (changed from `{"detail": ...}`); a malformed
+or private request id is a 404.
+
 ## 9. Removed
 
 No endpoint was removed. Removed inputs: the four `X-Civix-*` headers, and
