@@ -129,6 +129,17 @@ class Params:
     #: A report is linked to the nearest road stretch only if it is at most this far away.
     report_snap_max_m: float = 40.0
 
+    # --- merging citizen reports into one incident (app/application/fusion.py) ---
+    #: Reports of the same category merge only if seen within this time of each other.
+    merge_time_window: timedelta = timedelta(hours=48)
+    #: Incidents further than this are not even compared.
+    merge_search_radius_m: float = 250.0
+    #: How close two reports of the same category must be to merge on their own,
+    #: by kind of problem: one small object (a pothole), a larger object (a fallen
+    #: tree, a dump), or an area (a flood). Further apart, a person decides.
+    merge_distance_point_m: float = 5.0
+    merge_distance_object_m: float = 15.0
+    merge_distance_area_m: float = 40.0
     # --- alerts to subscribers (app/alerts) ---
     #: The same news (same road and status, or same rain window) to the same person is
     #: not repeated within this time, so a road flapping between statuses doesn't spam.

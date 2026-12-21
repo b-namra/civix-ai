@@ -4334,6 +4334,78 @@
         ]
       }
     },
+    "/api/v1/duplicates/observations/{observation_id}/split": {
+      "post": {
+        "description": "Undo an automatic merge: this report becomes an incident of its own.",
+        "operationId": "split_api_v1_duplicates_observations__observation_id__split_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Observation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Split Api V1 Duplicates Observations  Observation Id  Split Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Split",
+        "tags": [
+          "duplicate-review"
+        ]
+      }
+    },
     "/api/v1/duplicates/{incident_id}/keep-separate": {
       "post": {
         "operationId": "keep_separate_api_v1_duplicates__incident_id__keep_separate_post",
