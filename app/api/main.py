@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import (
     after_photo,
+    alerts,
     complaints,
     core_observations,
     duplicates,
@@ -38,6 +39,7 @@ from app.api.routes import (
     routing_actions,
     ward_scoreboard,
 )
+from app.infrastructure import production
 from app.infrastructure.config import settings
 from app.routing.engine import RoutingError
 from app.routing.service import get_routing_service
@@ -56,6 +58,7 @@ async def _warm_road_network() -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    production.check(settings)  # CIVIX_ENV=production refuses development defaults
     task = asyncio.create_task(_warm_road_network())
     # Re-check open trips regularly (closures that start or end on their own).
     checks = asyncio.create_task(get_routing_service().run_live_checks())
@@ -96,6 +99,15 @@ def create_app() -> FastAPI:
             },
         )
 
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> JSONResponse:
+        # Logged in full on the server; the caller never sees a stack trace or message.
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": {"code": "INTERNAL_ERROR", "message": "Something went wrong."}},
+        )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,
@@ -116,6 +128,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(incidents.router, prefix=settings.api_v1_prefix)
+    # /observations/mine must be registered before /observations/{observation_id}.
+    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
     app.include_router(observations.router, prefix=settings.api_v1_prefix)
     app.include_router(core_observations.router, prefix=settings.api_v1_prefix)
     app.include_router(operations.router, prefix=settings.api_v1_prefix)
@@ -132,8 +146,8 @@ def create_app() -> FastAPI:
     app.include_router(environment.router, prefix=settings.api_v1_prefix)
     app.include_router(gis.router, prefix=settings.api_v1_prefix)
     app.include_router(routing.router, prefix=settings.api_v1_prefix)
-    app.include_router(my_reports.router, prefix=settings.api_v1_prefix)
     app.include_router(after_photo.router, prefix=settings.api_v1_prefix)
+    app.include_router(alerts.router, prefix=settings.api_v1_prefix)
     app.include_router(replay.router, prefix=settings.api_v1_prefix)
     app.include_router(official_auth.router, prefix=settings.api_v1_prefix)
     app.include_router(road_updates.router, prefix=settings.api_v1_prefix)

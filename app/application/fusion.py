@@ -6,18 +6,21 @@ and the denominator, so it neither rewards nor punishes a match. Auto-merging
 needs more than a high score: see :func:`evaluate_fusion`.
 
 How close two reports must be to merge depends on the category, see
-:data:`MERGE_RULES`.
+:func:`merge_rules`; the distances and the time window are in ``rules.Params``. A
+learned matcher can be plugged in through :class:`LearnedMatcher`.
 """
 
 from __future__ import annotations
 
+import importlib
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from app.domain.enums import FusionDecision, IncidentCategory
+from app.roadevidence.rules import DEFAULT_PARAMS, Params
 
 
 @dataclass(frozen=True)
@@ -29,31 +32,94 @@ class MergeRule:
     is_point: bool
 
 
-# UNCALIBRATED DEFAULTS. These are judgement calls, not measured values, and
-# should be tuned against real reports and real GPS error. ``OTHER`` and
-# unknown categories have no rule because they never auto-merge.
-MERGE_RULES: Mapping[IncidentCategory, MergeRule] = {
-    IncidentCategory.POTHOLE: MergeRule(5.0, is_point=True),
-    IncidentCategory.ROAD_DAMAGE: MergeRule(5.0, is_point=True),
-    IncidentCategory.SINKHOLE: MergeRule(5.0, is_point=True),
-    IncidentCategory.INFRASTRUCTURE_DAMAGE: MergeRule(5.0, is_point=True),
-    IncidentCategory.ILLEGAL_DUMPING: MergeRule(15.0, is_point=True),
-    IncidentCategory.FALLEN_TREE: MergeRule(15.0, is_point=True),
-    IncidentCategory.UTILITY_DISRUPTION: MergeRule(15.0, is_point=True),
-    IncidentCategory.ROAD_OBSTRUCTION: MergeRule(15.0, is_point=True),
-    IncidentCategory.WATERLOGGING: MergeRule(40.0, is_point=False),
-    IncidentCategory.FLOOD: MergeRule(40.0, is_point=False),
-    IncidentCategory.LANDSLIDE: MergeRule(40.0, is_point=False),
-    IncidentCategory.CONSTRUCTION_DISRUPTION: MergeRule(40.0, is_point=False),
-}
+def merge_rules(params: Params = DEFAULT_PARAMS) -> Mapping[IncidentCategory, MergeRule]:
+    """Merge distance per category, from ``rules.Params`` (change them there, not here).
+
+    UNCALIBRATED DEFAULTS: judgement calls, to be tuned against real reports and real
+    GPS error. ``OTHER`` and unknown categories have no rule: they never auto-merge.
+    """
+    point, thing, area = (
+        params.merge_distance_point_m,
+        params.merge_distance_object_m,
+        params.merge_distance_area_m,
+    )
+    return {
+        IncidentCategory.POTHOLE: MergeRule(point, is_point=True),
+        IncidentCategory.ROAD_DAMAGE: MergeRule(point, is_point=True),
+        IncidentCategory.SINKHOLE: MergeRule(point, is_point=True),
+        IncidentCategory.INFRASTRUCTURE_DAMAGE: MergeRule(point, is_point=True),
+        IncidentCategory.ILLEGAL_DUMPING: MergeRule(thing, is_point=True),
+        IncidentCategory.FALLEN_TREE: MergeRule(thing, is_point=True),
+        IncidentCategory.UTILITY_DISRUPTION: MergeRule(thing, is_point=True),
+        IncidentCategory.ROAD_OBSTRUCTION: MergeRule(thing, is_point=True),
+        IncidentCategory.WATERLOGGING: MergeRule(area, is_point=False),
+        IncidentCategory.FLOOD: MergeRule(area, is_point=False),
+        IncidentCategory.LANDSLIDE: MergeRule(area, is_point=False),
+        IncidentCategory.CONSTRUCTION_DISRUPTION: MergeRule(area, is_point=False),
+    }
+
+
+MERGE_RULES: Mapping[IncidentCategory, MergeRule] = merge_rules()
+
+
+# ---------------------------------------------------------------------- learned matcher hook
+
+
+@runtime_checkable
+class LearnedMatcher(Protocol):
+    """A model that says how likely a report and an incident are the same problem.
+
+    None is in the repository. One plugs in with :func:`set_matcher`, or by naming it in
+    ``settings.duplicate_matcher`` (``"package.module:attribute"``). Its score (0 to 1)
+    is used like photo similarity: one weighted signal among category, distance, time
+    and road, and it can stand in for a matching road or photo. It never merges on its
+    own: the score threshold and the category rules still apply, and anything
+    uncertain still goes to a person.
+    """
+
+    version: str
+
+    def similarity(self, report: FusionCandidate, incident: FusionCandidate) -> float | None: ...
+
+
+_matcher: LearnedMatcher | None = None
+_configured = False
+
+
+def set_matcher(matcher: LearnedMatcher | None) -> None:
+    global _matcher, _configured
+    _matcher, _configured = matcher, True
+
+
+def get_matcher() -> LearnedMatcher | None:
+    """The matcher in use: one set in code, or the one ``settings.duplicate_matcher`` names."""
+    if not _configured:
+        from app.infrastructure.config import settings
+
+        load_matcher(settings.duplicate_matcher)
+    return _matcher
+
+
+def load_matcher(path: str | None) -> LearnedMatcher | None:
+    """Import ``package.module:attribute`` and use it as the matcher. None or "" turns it off."""
+    if not path:
+        set_matcher(None)
+        return None
+    module_name, _, attribute = path.partition(":")
+    found = getattr(importlib.import_module(module_name), attribute or "matcher")
+    matcher = found() if isinstance(found, type) else found
+    if not isinstance(matcher, LearnedMatcher):
+        raise TypeError(f"{path} has no version and similarity(report, incident)")
+    set_matcher(matcher)
+    return matcher
 
 
 @dataclass(frozen=True)
 class FusionThresholds:
     same_incident_score: float = 0.78
     possible_match_score: float = 0.48
-    max_distance_m: float = 250.0
-    max_time_hours: float = 48.0
+    max_distance_m: float = DEFAULT_PARAMS.merge_search_radius_m
+    max_time_hours: float = DEFAULT_PARAMS.merge_time_window.total_seconds() / 3600
     merge_rules: Mapping[IncidentCategory, MergeRule] = field(default_factory=lambda: MERGE_RULES)
     corroborating_similarity: float = 0.80
     category_weight: float = 0.30
@@ -144,8 +210,15 @@ def evaluate_fusion(
     if observation.road_segment_id and incident.road_segment_id:
         road_match = observation.road_segment_id == incident.road_segment_id
     embedding: float | None = None
+    similarity_source: str | None = None
     if observation.embedding_similarity is not None:
         embedding = max(0.0, min(1.0, observation.embedding_similarity))
+        similarity_source = "image"
+    elif (matcher := get_matcher()) is not None:
+        learned = matcher.similarity(observation, incident)
+        if learned is not None:
+            embedding = max(0.0, min(1.0, float(learned)))
+            similarity_source = f"matcher:{matcher.version}"
 
     signals: dict[str, tuple[float, float | None]] = {
         "category": (
@@ -210,6 +283,7 @@ def evaluate_fusion(
             "time_similarity": round(time_similarity, 4),
             "road_segment_match": road_match,
             "embedding_similarity": embedding,
+            "similarity_source": similarity_source,
             "missing_signals": missing,
             "signals_used": signals_used,
             "signal_count": len(signals_used),
@@ -225,6 +299,11 @@ def evaluate_fusion(
 
 __all__ = [
     "MERGE_RULES",
+    "LearnedMatcher",
+    "get_matcher",
+    "load_matcher",
+    "merge_rules",
+    "set_matcher",
     "RELATED_CATEGORIES",
     "FusionCandidate",
     "FusionResult",

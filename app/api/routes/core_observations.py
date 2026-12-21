@@ -22,6 +22,8 @@ from app.domain.core_models import MediaAsset, ObservationMedia
 from app.domain.enums import ObservationDataType, ObservationSourceType
 from app.domain.models import Observation
 from app.infrastructure.database import get_db
+from app.photoai.detector import load_detector
+from app.photoai.jobs import photo_ai_view
 from app.roadevidence.linking import (
     RoadLink,
     condition_for,
@@ -176,6 +178,7 @@ async def create_observation(
         "road_status": await current_status(service, link.road_stretch_id),
         "road_link": _link_body(link),
         "road_report": road_report,
+        "photo_ai": photo_ai_view(len(payload.media_asset_ids), [], load_detector().reason),
     }
 
 

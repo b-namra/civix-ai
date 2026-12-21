@@ -1,0 +1,385 @@
+"""Alerts for signed-in citizens, and the public CAP feed of official alerts.
+
+* ``POST/GET/DELETE /alerts/subscriptions``: follow a saved area (a circle) or a
+  planned trip (a route id from ``POST /routes/plan``).
+* ``GET /alerts``: the signed-in person's alerts, newest first, in English and Nepali.
+  ``POST /alerts/{id}/read`` and ``POST /alerts/read-all`` mark them read.
+* ``GET /alerts/events``: Server-Sent Events, an ``alert`` event as each one is sent.
+  The trip stream ``GET /routes/{trip_id}/events`` also carries ``alert`` events for
+  alerts about that trip.
+* ``GET /alerts/cap.xml``: CAP 1.2 messages for OFFICIAL alerts only, in an Atom
+  feed; ``GET /alerts/cap/{identifier}.xml``: one message.
+
+Alerts are created by the worker's alert job (``app.alerts.engine``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.alerts import cap
+from app.alerts.coverage import area_cells, area_stretches, trip_cells, trip_stretches
+from app.alerts.engine import alert_view
+from app.alerts.live import get_hub, sse
+from app.alerts.models import AlertSubscription, UserAlert
+from app.domain.core_models import Alert, Municipality
+from app.domain.enums import ApprovalState
+from app.domain.models import Incident, RoadUpdate
+from app.infrastructure.config import settings
+from app.infrastructure.database import get_db
+from app.roadevidence.rules import DEFAULT_PARAMS
+from app.routing.network import RoutingError
+from app.routing.service import get_routing_service
+from app.routing.trip_store import TripStoreError
+from app.security.auth import get_principal
+from app.security.rbac import Principal
+from app.security.sessions import resolve_token
+
+router = APIRouter(tags=["alerts"])
+
+TRIP_DEFAULT_HOURS = 24
+
+
+class SubscriptionRequest(BaseModel):
+    kind: Literal["AREA", "TRIP"]
+    name: str = Field(min_length=1, max_length=80)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radius_m: float | None = Field(default=None, ge=50)
+    trip_id: str | None = Field(default=None, max_length=64)
+    #: When to stop. A trip stops after 24 hours unless this says otherwise.
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> SubscriptionRequest:
+        if self.kind == "AREA":
+            if self.latitude is None or self.longitude is None or self.radius_m is None:
+                raise ValueError("An area needs latitude, longitude and radius_m")
+            if self.radius_m > DEFAULT_PARAMS.alert_area_max_radius_m:
+                raise ValueError(
+                    f"radius_m can be at most {DEFAULT_PARAMS.alert_area_max_radius_m:.0f}"
+                )
+        elif not self.trip_id:
+            raise ValueError("A trip needs trip_id (the route id from POST /routes/plan)")
+        return self
+
+
+def _subscription_view(sub: AlertSubscription) -> dict[str, Any]:
+    return {
+        "id": str(sub.id),
+        "kind": sub.kind,
+        "name": sub.name,
+        "latitude": sub.center_lat,
+        "longitude": sub.center_lon,
+        "radius_m": sub.radius_m,
+        "trip_id": sub.trip_id,
+        "stretches": len(sub.stretch_ids),
+        "rain_cells": len(sub.rain_cells),
+        "active": sub.active,
+        "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+        "created_at": sub.created_at.isoformat() if sub.created_at else None,
+    }
+
+
+async def _coverage(payload: SubscriptionRequest) -> tuple[list[str], list[str]]:
+    service = get_routing_service()
+    if payload.kind == "AREA":
+        assert payload.latitude is not None and payload.longitude is not None
+        assert payload.radius_m is not None
+        try:
+            network = await service.network()
+        except RoutingError as exc:
+            raise HTTPException(503, detail={"code": exc.code, "message": str(exc)}) from exc
+        return (
+            area_stretches(network, payload.latitude, payload.longitude, payload.radius_m),
+            area_cells(payload.latitude, payload.longitude, payload.radius_m),
+        )
+    assert payload.trip_id is not None
+    try:
+        trip = await service.live.get(payload.trip_id, touch=False)
+    except TripStoreError as exc:
+        raise HTTPException(503, detail={"code": "TRIP_STORE_UNAVAILABLE"}) from exc
+    route = trip.route if trip is not None else service.routes.get(payload.trip_id)
+    if route is None:
+        raise HTTPException(404, detail="Trip not found. Plan the route again.")
+    return trip_stretches(route), trip_cells(route)
+
+
+@router.post("/alerts/subscriptions", status_code=201)
+async def create_subscription(
+    payload: SubscriptionRequest,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    count = await db.scalar(
+        select(func.count())
+        .select_from(AlertSubscription)
+        .where(
+            AlertSubscription.user_id == principal.user_id,
+            AlertSubscription.active.is_(True),
+            or_(AlertSubscription.expires_at.is_(None), AlertSubscription.expires_at > now),
+        )
+    )
+    if (count or 0) >= DEFAULT_PARAMS.alert_max_subscriptions:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "TOO_MANY_SUBSCRIPTIONS",
+                "message": "Remove a saved area or trip before adding another.",
+            },
+        )
+    stretches, cells = await _coverage(payload)
+    if not stretches:
+        raise HTTPException(
+            422, detail={"code": "NO_ROADS", "message": "There are no mapped roads there."}
+        )
+    expires = payload.expires_at
+    if payload.kind == "TRIP" and expires is None:
+        expires = now + timedelta(hours=TRIP_DEFAULT_HOURS)
+    sub = AlertSubscription(
+        id=uuid.uuid4(),
+        user_id=principal.user_id,
+        kind=payload.kind,
+        name=payload.name.strip(),
+        center_lat=payload.latitude,
+        center_lon=payload.longitude,
+        radius_m=payload.radius_m,
+        trip_id=payload.trip_id,
+        stretch_ids=stretches,
+        rain_cells=cells,
+        rain_state={},
+        active=True,
+        expires_at=expires,
+        created_at=now,
+    )
+    db.add(sub)
+    await db.commit()
+    return _subscription_view(sub)
+
+
+@router.get("/alerts/subscriptions")
+async def list_subscriptions(
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> list[dict[str, Any]]:
+    rows = (
+        (
+            await db.execute(
+                select(AlertSubscription)
+                .where(
+                    AlertSubscription.user_id == principal.user_id,
+                    AlertSubscription.active.is_(True),
+                )
+                .order_by(AlertSubscription.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [_subscription_view(r) for r in rows]
+
+
+@router.delete("/alerts/subscriptions/{subscription_id}", status_code=204)
+async def delete_subscription(
+    subscription_id: uuid.UUID,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> Response:
+    sub = await db.get(AlertSubscription, subscription_id)
+    if sub is None or sub.user_id != principal.user_id:
+        raise HTTPException(404, detail="Subscription not found")
+    sub.active = False  # past alerts keep pointing at it
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/alerts")
+async def my_alerts(
+    unread_only: bool = False,
+    limit: int = Query(default=50, ge=1, le=200),
+    before: datetime | None = None,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """The signed-in person's alerts, newest first, with how many are unread."""
+    query = select(UserAlert).where(UserAlert.user_id == principal.user_id)
+    if unread_only:
+        query = query.where(UserAlert.read_at.is_(None))
+    if before is not None:
+        query = query.where(UserAlert.created_at < before)
+    rows = (
+        (await db.execute(query.order_by(UserAlert.created_at.desc()).limit(limit))).scalars().all()
+    )
+    unread = await db.scalar(
+        select(func.count())
+        .select_from(UserAlert)
+        .where(UserAlert.user_id == principal.user_id, UserAlert.read_at.is_(None))
+    )
+    return {"unread": unread or 0, "alerts": [alert_view(r) for r in rows]}
+
+
+@router.post("/alerts/read-all")
+async def read_all(
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, int]:
+    result = await db.execute(
+        update(UserAlert)
+        .where(UserAlert.user_id == principal.user_id, UserAlert.read_at.is_(None))
+        .values(read_at=datetime.now(UTC))
+    )
+    await db.commit()
+    return {"marked": int(getattr(result, "rowcount", 0) or 0)}
+
+
+@router.post("/alerts/{alert_id}/read")
+async def read_one(
+    alert_id: uuid.UUID,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    alert = await db.get(UserAlert, alert_id)
+    if alert is None or alert.user_id != principal.user_id:
+        raise HTTPException(404, detail="Alert not found")
+    if alert.read_at is None:
+        alert.read_at = datetime.now(UTC)
+        await db.commit()
+    return alert_view(alert)
+
+
+# ---------------------------------------------------------------------- live
+
+
+async def _stream_user(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> str:
+    """The signed-in person, without holding a database connection for the whole stream."""
+    token = (
+        authorization[7:].strip()
+        if authorization and authorization[:7].lower() == "bearer "
+        else ""
+    )
+    identity = await resolve_token(db, token) if token else None
+    await db.rollback()
+    if identity is None:
+        raise HTTPException(
+            401,
+            detail={"code": "SESSION_EXPIRED", "message": "Your session has ended. Sign in again."},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return str(identity.principal.user_id)
+
+
+@router.get("/alerts/events")
+async def alert_events(request: Request, user_id: str = Depends(_stream_user)) -> StreamingResponse:
+    """Server-Sent Events: an ``alert`` event for each alert sent to the signed-in person."""
+    hub = get_hub()
+    queue = hub.subscribe(user_id=user_id)
+
+    async def stream() -> AsyncIterator[str]:
+        try:
+            yield "retry: 3000\n\n"
+            yield sse("ready", {"user_id": user_id})
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        return
+                    yield ": keep-alive\n\n"
+                    continue
+                alert = event["alert"]
+                yield sse("alert", alert, alert.get("id"))
+        finally:
+            hub.unsubscribe(queue)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ---------------------------------------------------------------------- CAP
+
+
+async def _official_messages(db: AsyncSession, now: datetime) -> list[cap.CapMessage]:
+    sender, sender_name = settings.cap_sender, settings.cap_sender_name
+    messages: list[cap.CapMessage] = []
+    rows = (
+        await db.execute(
+            select(Alert, Incident, Municipality)
+            .join(Incident, Alert.incident_id == Incident.id)
+            .outerjoin(Municipality, Municipality.id == Incident.municipality_id)
+            .where(
+                Alert.approval_state == ApprovalState.PUBLISHED,
+                Alert.published_at.is_not(None),
+                or_(Alert.expires_at.is_(None), Alert.expires_at > now),
+            )
+            .order_by(Alert.published_at.desc())
+            .limit(100)
+        )
+    ).all()
+    for alert, incident, municipality in rows:
+        name = municipality.name if municipality is not None else "Kathmandu Valley"
+        messages.append(
+            cap.from_incident_alert(alert, incident, name, sender=sender, sender_name=sender_name)
+        )
+    closures = (
+        (
+            await db.execute(
+                select(RoadUpdate)
+                .where(
+                    RoadUpdate.kind == "CLOSED",
+                    RoadUpdate.ended_at.is_(None),
+                    RoadUpdate.starts_at <= now,
+                    or_(RoadUpdate.expected_end_at.is_(None), RoadUpdate.expected_end_at > now),
+                )
+                .order_by(RoadUpdate.starts_at.desc())
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    messages.extend(
+        cap.from_road_closure(u, sender=sender, sender_name=sender_name) for u in closures
+    )
+    return sorted(messages, key=lambda m: m.sent, reverse=True)
+
+
+CAP_MEDIA = "application/cap+xml"
+
+
+@router.get("/alerts/cap.xml", response_class=Response)
+async def cap_feed(request: Request, db: AsyncSession = Depends(get_db)) -> Response:  # noqa: B008
+    """OFFICIAL alerts only, as CAP 1.2 messages inside an Atom feed."""
+    now = datetime.now(UTC)
+    messages = await _official_messages(db, now)
+    body = cap.atom_feed(
+        messages,
+        feed_id=f"urn:civix:cap-feed:{settings.cap_sender}",
+        self_url=str(request.url),
+        now=now,
+    )
+    return Response(body, media_type="application/atom+xml")
+
+
+@router.get("/alerts/cap/{identifier}.xml", response_class=Response)
+async def cap_message(identifier: str, db: AsyncSession = Depends(get_db)) -> Response:  # noqa: B008
+    for message in await _official_messages(db, datetime.now(UTC)):
+        if message.identifier == identifier:
+            return Response(cap.cap_xml(message), media_type=CAP_MEDIA)
+    raise HTTPException(404, detail="No such official alert")

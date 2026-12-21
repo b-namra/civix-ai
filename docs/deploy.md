@@ -1,0 +1,119 @@
+# Deploying Civix AI on one small VPS
+
+For a demo or a pilot: one Ubuntu 24.04 server with 2 vCPU, 4 GB RAM and 40 GB disk
+runs the API, the worker, PostgreSQL/PostGIS, Redis and MinIO in Docker, behind nginx
+with a Let's Encrypt certificate.
+
+## 1. Server
+
+```
+sudo apt update && sudo apt install -y docker.io docker-compose-v2 nginx certbot python3-certbot-nginx git
+sudo usermod -aG docker $USER    # log out and in again
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
+```
+
+Only ports 22, 80 and 443 are open. The stack publishes the API on `127.0.0.1:8000`
+alone; the database, Redis and MinIO are reachable only inside Docker.
+
+## 2. Code and secrets
+
+```
+git clone https://github.com/b-namra/civix-ai.git /srv/civix && cd /srv/civix
+cp deploy/.env.prod.example deploy/.env.prod && chmod 600 deploy/.env.prod
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # once per secret
+```
+
+Fill in every value in `deploy/.env.prod`: `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`,
+`REPORT_HASH_SECRET` (32+ characters), `CORS_ALLOW_ORIGINS` (your web app's origin, as
+a JSON list) and `CAP_SENDER` (your domain). Compose refuses to start with a secret
+missing, and the API refuses to start with a development default
+(`app/infrastructure/production.py`).
+
+## 3. Start
+
+```
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod build
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod up -d
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod ps
+```
+
+Start-up order: the database, Redis and MinIO become healthy; `buckets` creates the
+private and public buckets; `migrate` runs `alembic upgrade head`; then `api` and
+`worker` start. Every long-running service has a health check (`ps` shows it).
+
+## 4. Seed
+
+```
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod \
+  run --rm api python scripts/seed_deploy.py --demo-accounts
+```
+
+This adds Kathmandu, Lalitpur and Bhaktapur with their office names, and, with
+`--demo-accounts`, a demo operator, a demo supervisor and a demo citizen with passwords
+printed once. Leave out `--demo-accounts` for a real pilot and create real staff with
+the admin command:
+
+```
+docker compose ... run --rm api python -m app.security.admin \
+  --username ktm-operator --role MUNICIPAL_OPERATOR --municipality-code KMC
+```
+
+Then load the road map (`scripts/import_osm.py`, see `docs/routing-architecture.md`).
+The map itself is never in git.
+
+## 5. nginx and TLS
+
+`/etc/nginx/sites-available/civix`:
+
+```
+limit_req_zone $binary_remote_addr zone=civix:10m rate=10r/s;
+
+server {
+    server_name civix.example.org;
+    client_max_body_size 5m;          # photos go straight to MinIO, not through the API
+
+    location / {
+        limit_req zone=civix burst=40 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Server-Sent Events (live trips and alerts): no buffering, long reads.
+    location ~ ^/api/v1/(routes/[^/]+/events|alerts/events)$ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+```
+sudo ln -s /etc/nginx/sites-available/civix /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d civix.example.org
+```
+
+`TRUSTED_PROXY_HOPS=1` (the default in `.env.prod.example`) tells the API that nginx
+adds one `X-Forwarded-For` entry, so rate limits see each user's own address.
+
+Photo uploads use signed MinIO links. For phones to upload, MinIO needs a public name
+too (for example `files.civix.example.org` proxied to `minio:9000` with a larger
+`client_max_body_size`) and `S3_ENDPOINT_URL` set to it; for a demo without photos
+this can wait.
+
+## 6. Running it
+
+* Logs: `docker compose ... logs -f api worker`.
+* Update: `git pull`, then `build` and `up -d` again; `migrate` runs first.
+* Backups: `docker compose ... exec db pg_dump -U civix civix | gzip > civix-$(date +%F).sql.gz`
+  daily (cron), copied off the server; MinIO's volume holds the photos.
+* Photo AI (optional): put the ONNX model in `CIVIX_MODEL_DIR` and set
+  `CIVIX_DAMAGE_MODEL=/models/<file>.onnx` (see `docs/photo-ai.md`); unset, reports say
+  their photos were not assessed.
+* Pin the image versions (`minio/minio`, `minio/mc`) to releases you have tested.
+
+The security checklist for this setup is in `docs/security-checklist.md`.

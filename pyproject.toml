@@ -33,10 +33,19 @@ routing-data = [
     "osmnx>=2.0",
     "geopandas>=1.0",
 ]
+# Photo AI in the worker: runs an ONNX detector (the model itself is never in git).
+photo-ai = [
+    "onnxruntime>=1.17",
+    "numpy>=1.26",
+    "pillow>=10.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*", "tests*"]
+
+[tool.setuptools.package-data]
+"app.replay_scenarios" = ["*.json"]
 
 [dependency-groups]
 dev = [
@@ -46,6 +55,7 @@ dev = [
     "mypy>=1.11",
     "httpx>=0.27",
     "respx>=0.21",
+    "lxml>=5.0",  # validates the CAP feed against the OASIS schema in tests
     "alembic>=1.13",
     "faker>=24.0",
 ]
