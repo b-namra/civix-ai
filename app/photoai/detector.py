@@ -163,7 +163,7 @@ class OnnxYoloDetector:
 
     def __init__(self, path: str | Path, *, min_confidence: float | None = None) -> None:
         try:
-            import onnxruntime as ort  # type: ignore[import-not-found,unused-ignore]
+            import onnxruntime as ort  # type: ignore[import-not-found,import-untyped,unused-ignore]
         except ImportError as exc:
             raise PhotoAIUnavailable(
                 "onnxruntime is not installed (pip install '.[photo-ai]')"
