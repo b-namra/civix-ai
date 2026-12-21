@@ -64,6 +64,12 @@ POST /api/v1/auth/login
 * Official accounts are made only by a server command
   (`python -m app.security.admin`); no HTTP route creates one.
 
+Sign-in and sign-up allow `SIGNIN_ATTEMPTS_PER_ADDRESS` (20) attempts per network
+address per `SIGNIN_WINDOW_SECONDS` (300), on top of the account lockout. The counter is
+in Redis, shared by every API process: past the limit `429 TOO_MANY_ATTEMPTS` with
+`Retry-After`; if Redis can't be reached, `503 SIGN_IN_UNAVAILABLE` (it never lets
+everyone through), as report limits already do.
+
 ### Routes whose header changed (body unchanged)
 
 These took the `X-Civix-*` headers and now take `Authorization: Bearer`:
