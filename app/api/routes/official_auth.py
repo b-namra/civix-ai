@@ -7,9 +7,6 @@ and are the same handlers.
 
 from __future__ import annotations
 
-import time
-from collections import defaultdict, deque
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +18,13 @@ from app.application.road_update_schemas import (
 )
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
+from app.roadevidence.reporting import (
+    RateLimiter,
+    RateLimiterUnavailable,
+    client_address,
+    get_report_limiter,
+    keyed_hash,
+)
 from app.security.sessions import (
     LOGIN_FAILED,
     LoginError,
@@ -38,19 +42,38 @@ router = APIRouter(tags=["auth"])
 #: ``/auth/*`` is the name to use; ``/auth/official/*`` is kept for existing clients.
 _PATHS = ("/auth", "/auth/official")
 
-#: Per-address limit on login attempts, on top of the per-account lockout.
-_ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
-ATTEMPTS_PER_WINDOW = 20
-WINDOW_SECONDS = 300.0
+#: Per-address limit on sign-in and sign-up attempts, on top of the per-account lockout.
+#: Counted in Redis (``RATE_LIMIT_STORE``), so it holds across API processes.
 
 
-def _too_many(address: str) -> bool:
-    now = time.monotonic()
-    attempts = _ATTEMPTS[address]
-    while attempts and now - attempts[0] > WINDOW_SECONDS:
-        attempts.popleft()
-    attempts.append(now)
-    return len(attempts) > ATTEMPTS_PER_WINDOW
+def get_signin_limiter() -> RateLimiter:
+    """FastAPI dependency: the shared limiter (Redis in production)."""
+    return get_report_limiter()
+
+
+async def _check_address(request: Request, limiter: RateLimiter, message: str) -> None:
+    """429 past the limit; 503 if the counter can't be reached (fail closed, like reports)."""
+    key = keyed_hash(client_address(request), "signin") or "unknown"
+    try:
+        retry = await limiter.hit(
+            f"signin:addr:{key}",
+            settings.signin_attempts_per_address,
+            settings.signin_window_seconds,
+        )
+    except RateLimiterUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "SIGN_IN_UNAVAILABLE",
+                "message": "Signing in is unavailable for a moment. Try again shortly.",
+            },
+        ) from exc
+    if retry is not None:
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "TOO_MANY_ATTEMPTS", "message": message},
+            headers={"Retry-After": str(retry)},
+        )
 
 
 def _official(identity: OfficialIdentity) -> OfficialResponse:
@@ -80,12 +103,9 @@ async def auth_login(
     payload: LoginRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),  # noqa: B008
+    limiter: RateLimiter = Depends(get_signin_limiter),  # noqa: B008
 ) -> LoginResponse:
-    address = request.client.host if request.client else "unknown"
-    if _too_many(address):
-        raise HTTPException(
-            status_code=429, detail={"code": "TOO_MANY_ATTEMPTS", "message": LOGIN_FAILED}
-        )
+    await _check_address(request, limiter, LOGIN_FAILED)
     return await _signed_in(db, payload.username, payload.password)
 
 
@@ -93,13 +113,10 @@ async def auth_register(
     payload: RegisterRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),  # noqa: B008
+    limiter: RateLimiter = Depends(get_signin_limiter),  # noqa: B008
 ) -> LoginResponse:
     """Sign up as a citizen and sign in. Only ever creates a CITIZEN."""
-    address = request.client.host if request.client else "unknown"
-    if _too_many(address):
-        raise HTTPException(
-            status_code=429, detail={"code": "TOO_MANY_ATTEMPTS", "message": "Try again later."}
-        )
+    await _check_address(request, limiter, "Try again later.")
     municipality_code = payload.municipality_code or settings.default_municipality_code
     if municipality_code is None:
         raise HTTPException(

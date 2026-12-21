@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     #: Wrong passwords in a row before the account is locked for a while.
     official_login_max_failures: int = 5
     official_login_lockout_minutes: int = 15
+    #: Sign-in and sign-up attempts per network address per window, counted in Redis.
+    signin_attempts_per_address: int = 20
+    signin_window_seconds: int = 300
     #: ``scripts/create_dev_official.py`` refuses to run unless this is true.
     #: Never set it on a real deployment.
     allow_dev_officials: bool = False

@@ -26,6 +26,7 @@ from app.domain.enums import RoutingMode, UserRole, Vehicle
 from app.domain.models import OfficialCredential
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
+from app.roadevidence.reporting import MemoryRateLimiter
 from app.routing import service as routing_service
 from app.routing.engine import NetworkRoutingEngine
 from app.routing.road_updates import RoadUpdateStore
@@ -117,7 +118,9 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[World, None]:
     monkeypatch.setattr(routing_service, "_service", service)
     monkeypatch.setattr(settings, "routing_demo_mode", False)
     monkeypatch.setattr(settings, "road_updates_refresh_seconds", 3600.0)
-    official_auth._ATTEMPTS.clear()
+    # A fresh sign-in counter for each test, so logins in one test don't limit the next.
+    signin_limiter = MemoryRateLimiter()
+    app.dependency_overrides[official_auth.get_signin_limiter] = lambda: signin_limiter
     app.dependency_overrides[get_db] = _db
     transport = httpx.ASGITransport(app=app)
     try:
@@ -125,7 +128,7 @@ async def world(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[World, None]:
             yield World(client, factory, service)
     finally:
         app.dependency_overrides.pop(get_db, None)
-        official_auth._ATTEMPTS.clear()
+        app.dependency_overrides.pop(official_auth.get_signin_limiter, None)
         await outer.rollback()
         await connection.close()
         await engine.dispose()
