@@ -27,6 +27,7 @@ citizen-mobile/.env.local
 
 # Reproducible generated geospatial artifacts
 data/generated/
+data/replay-rain/
 
 # DVC-managed Nepal dataset payloads (manifests and placeholders remain in Git)
 datasets/raw/**

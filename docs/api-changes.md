@@ -326,6 +326,29 @@ percentile index, not a probability; its confidence is capped at 0.65; rows with
 effect. Rainfall alone never becomes risk. `risk_rows` is optional; without it
 the server's risk table is used. Limits: 500 events, 200 frames, 7 days.
 
+### Replay scenarios (new, public)
+
+`GET /replay/scenarios` lists ready-made scenarios; `POST /replay/scenarios/{name}`
+(`{"sample_minutes"?, "without_trip"?}`) plays one on the server's map and returns the
+usual replay answer plus `scenario` (sources, synthetic notice, the places it snapped and
+those off the map, and the rain it used). Simulated: nothing is stored. See
+[`docs/demo-replay.md`](demo-replay.md) for the 27–29 September 2024 floods.
+
+Changed (PR #11 follow-up):
+
+* `CLOSURE` events take `official_kind`: `CLOSED` (default, a closure order),
+  `REPORTED_IMPASSABLE` (an official said the road couldn't be used: blocked) or
+  `DISRUPTED` (an official reported disruption: CAUTION, slower, not closed).
+* `scenario.placed[]` items have `kind` `OFFICIAL_REPORT`, `PRESS_REPORT` or
+  `SYNTHETIC_REPORT`; official ones carry `official_kind`, `official_source`, `summary`,
+  `sources[]`, `placement` (`named` or `inferred`), `placement_note`, `inside_default_area`
+  and, for road-wide items, `stretch_ids[]`.
+* New `scenario.counts` (`official_reports`, `official_inside_default_area`,
+  `closure_orders_inside_default_area`, `inferred_placements_inside_default_area`,
+  `press_reports`, `press_inside_default_area`) and `scenario.trip_check`
+  (`crosses_affected_road`, `affected_stretches_on_route`, `places_on_route`).
+* A press report is a `REPORT` with reporter `press:<id>`: one unofficial voice.
+
 ## 8. Report pipeline (new and changed, mostly staff)
 
 * `POST /incidents/{id}/resolution`: the body now **requires**
@@ -417,7 +440,7 @@ never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, and for live rain
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
 `PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts

@@ -2831,6 +2831,31 @@
         "title": "RoutingMode",
         "type": "string"
       },
+      "ScenarioRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sample_minutes": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Minutes"
+          },
+          "without_trip": {
+            "default": false,
+            "title": "Without Trip",
+            "type": "boolean"
+          }
+        },
+        "title": "ScenarioRequest",
+        "type": "object"
+      },
       "SegmentIn": {
         "additionalProperties": false,
         "properties": {
@@ -7780,6 +7805,95 @@
           }
         },
         "summary": "Replay Events",
+        "tags": [
+          "replay"
+        ]
+      }
+    },
+    "/api/v1/replay/scenarios": {
+      "get": {
+        "description": "Ready-made scenarios (see ``docs/demo-replay.md``).",
+        "operationId": "list_scenarios_api_v1_replay_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Scenarios Api V1 Replay Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios",
+        "tags": [
+          "replay"
+        ]
+      }
+    },
+    "/api/v1/replay/scenarios/{name}": {
+      "post": {
+        "description": "Play a scenario on this server's map. Simulated: nothing is stored or changed.",
+        "operationId": "play_scenario_api_v1_replay_scenarios__name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScenarioRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Play Scenario Api V1 Replay Scenarios  Name  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Play Scenario",
         "tags": [
           "replay"
         ]
