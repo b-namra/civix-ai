@@ -405,4 +405,4 @@ never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
 `CAP_SENDER_NAME`. The Celery worker now runs
 `celery -A app.celery_entry.celery_app worker --beat`, which adds the rain, photo AI
 and alert jobs to the existing outbox job.
-`IDENTITY_PROXY_SHARED_SECRET` is no longer read.
+`IDENTITY_PROXY_SHARED_SECRET` is no longer read. `CIVIX_ENV=production` makes the API refuse to start with development defaults (see `docs/deploy.md`), and an unexpected error now answers `500 {"detail": {"code": "INTERNAL_ERROR", ...}}` without details.

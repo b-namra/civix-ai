@@ -11,6 +11,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
 
 # Frontend
 frontend/node_modules/

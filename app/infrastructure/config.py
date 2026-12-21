@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     cors_allow_methods: list[str] = Field(default_factory=lambda: ["*"])
     cors_allow_headers: list[str] = Field(default_factory=lambda: ["*"])
 
+    #: ``production`` turns on the start-up checks in ``app/infrastructure/production.py``:
+    #: the API refuses to start with default passwords, an open CORS list or demo data.
+    civix_env: Literal["development", "test", "production"] = "development"
+
     #: Application metadata.
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
