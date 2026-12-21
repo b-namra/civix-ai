@@ -90,8 +90,17 @@ async def create_observation(
         assets = await session.execute(
             select(MediaAsset).where(MediaAsset.id.in_(payload.media_asset_ids))
         )
-        if len(list(assets.scalars().all())) != len(set(payload.media_asset_ids)):
+        found = list(assets.scalars().all())
+        if len(found) != len(set(payload.media_asset_ids)):
             raise HTTPException(status_code=422, detail="Unknown media asset")
+        if any(a.processing_state.startswith("REJECTED:") for a in found):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "UPLOAD_REJECTED",
+                    "message": "A photo was rejected; take it again.",
+                },
+            )
 
     board = service.evidence_board
     link = await link_point(service, payload.latitude, payload.longitude, board.params)
