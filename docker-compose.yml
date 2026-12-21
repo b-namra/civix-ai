@@ -61,7 +61,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: celery -A app.worker.celery_app worker --loglevel=INFO --beat --schedule=/tmp/celerybeat-schedule
+    # app.celery_entry is app.worker's Celery app plus the rain and photo AI jobs.
+    command: celery -A app.celery_entry.celery_app worker --loglevel=INFO --beat --schedule=/tmp/celerybeat-schedule
     depends_on:
       db:
         condition: service_healthy
@@ -73,6 +74,11 @@ services:
       S3_ENDPOINT_URL: http://minio:9000
       S3_ACCESS_KEY: ${MINIO_ROOT_USER:-civix}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-me-locally}
+      # Photo AI: path inside the container to the ONNX model (empty = photo AI off).
+      CIVIX_DAMAGE_MODEL: ${CIVIX_DAMAGE_MODEL:-}
+    volumes:
+      # The model stays outside git; point CIVIX_MODEL_DIR at the folder holding it.
+      - ${CIVIX_MODEL_DIR:-./models}:/models:ro
 
 volumes:
   civix-pgdata:

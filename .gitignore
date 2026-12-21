@@ -11,6 +11,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
 
 # Frontend
 frontend/node_modules/
@@ -26,6 +27,7 @@ citizen-mobile/.env.local
 
 # Reproducible generated geospatial artifacts
 data/generated/
+data/replay-rain/
 
 # DVC-managed Nepal dataset payloads (manifests and placeholders remain in Git)
 datasets/raw/**
@@ -52,3 +54,8 @@ citizen-mobile/web-build/
 frontend/public/map/*.pmtiles
 map-data/
 frontend/screenshots/
+
+# Model weights never go in git (photo AI reads CIVIX_DAMAGE_MODEL from outside the repo)
+models/
+*.onnx
+*.pt

@@ -37,6 +37,8 @@ class RoadEvidenceItem(Base):
     device_hash: Mapped[str | None] = mapped_column(String(64))
     #: When the reporter's account was created, so new accounts can count for less.
     reporter_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The citizen observation this report came from, if it came from one.
+    observation_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -77,3 +79,32 @@ class RoadStretchRisk(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     #: Where the numbers came from (file name, model run id). Informational.
     source: Mapped[str | None] = mapped_column(String(255))
+
+
+class RainCellTotal(Base):
+    """Rain accumulated over a grid cell of the valley, from the rain-ingest job."""
+
+    __tablename__ = "rain_cell_totals"
+
+    cell_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    #: Millimetres in the short and long windows (rules.Params), ending at ``window_end``.
+    mm_short: Mapped[float] = mapped_column(Float, nullable=False)
+    mm_long: Mapped[float] = mapped_column(Float, nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class RainFeedStatus(Base):
+    """One row: did the last rain fetch work? Routing uses no rain when it did not."""
+
+    __tablename__ = "rain_feed_status"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)

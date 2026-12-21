@@ -116,3 +116,37 @@ async def test_it_is_read_only_and_rejects_bad_input(flow: Response) -> None:
     assert (await client.get(f"{BASE}/requests.json?service_code=MOON")).status_code == 400
     assert (await client.get(f"{BASE}/requests.json?status=pending")).status_code == 400
     assert (await client.get(f"{BASE}/requests.json?service_request_id=abc")).status_code == 400
+
+
+async def test_discovery_and_service_definitions(flow: Response) -> None:
+    client = flow.city.client
+    discovery = (await client.get(f"{BASE}/discovery.json")).json()
+    [endpoint] = discovery["endpoints"]
+    assert endpoint["specification"] == "http://wiki.open311.org/GeoReport_v2"
+    assert endpoint["url"].endswith("/api/v1/open311/v2")
+    assert endpoint["formats"] == ["application/json"]
+
+    pothole = await client.get(f"{BASE}/services/POTHOLE.json")
+    assert pothole.json() == {"service_code": "POTHOLE", "attributes": []}
+    moon = await client.get(f"{BASE}/services/MOON.json")
+    assert moon.status_code == 404
+    assert moon.json() == [{"code": 404, "description": "Unknown service_code: MOON"}]
+
+
+async def test_errors_use_the_georeport_form_and_jurisdiction_is_checked(flow: Response) -> None:
+    client = flow.city.client
+    bad = await client.get(f"{BASE}/requests.json?status=pending")
+    assert bad.json() == [{"code": 400, "description": "status must be open, closed or both"}]
+    nowhere = await client.get(f"{BASE}/services.json?jurisdiction_id=atlantis")
+    assert nowhere.status_code == 404
+    assert nowhere.json()[0]["description"] == "Unknown jurisdiction_id: atlantis"
+    not_an_id = await client.get(f"{BASE}/requests/abc.json")
+    assert not_an_id.status_code == 404 and not_an_id.json()[0]["code"] == 404
+
+    incident = await flow.new_incident()
+    await _make_public(flow, incident)
+    code = flow.city.municipality_id.hex
+    here = await client.get(f"{BASE}/requests/{incident.id}.json?jurisdiction_id={code}")
+    assert here.status_code == 200 and here.json()[0]["service_request_id"] == str(incident.id)
+    services = await client.get(f"{BASE}/services.json?jurisdiction_id={code}")
+    assert services.status_code == 200

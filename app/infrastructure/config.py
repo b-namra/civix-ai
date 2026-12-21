@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     cors_allow_methods: list[str] = Field(default_factory=lambda: ["*"])
     cors_allow_headers: list[str] = Field(default_factory=lambda: ["*"])
 
+    #: ``production`` turns on the start-up checks in ``app/infrastructure/production.py``:
+    #: the API refuses to start with default passwords, an open CORS list or demo data.
+    civix_env: Literal["development", "test", "production"] = "development"
+
     #: Application metadata.
     app_name: str = "Civix AI Platform"
     api_v1_prefix: str = "/api/v1"
@@ -56,6 +60,9 @@ class Settings(BaseSettings):
     #: Wrong passwords in a row before the account is locked for a while.
     official_login_max_failures: int = 5
     official_login_lockout_minutes: int = 15
+    #: Sign-in and sign-up attempts per network address per window, counted in Redis.
+    signin_attempts_per_address: int = 20
+    signin_window_seconds: int = 300
     #: ``scripts/create_dev_official.py`` refuses to run unless this is true.
     #: Never set it on a real deployment.
     allow_dev_officials: bool = False
@@ -176,6 +183,43 @@ class Settings(BaseSettings):
     #: Secret for the keyed hashes of reporters' network addresses and device ids.
     #: Set it in production; without it a fixed, public salt is used.
     report_hash_secret: str | None = None
+    #: Live rain. A Celery job fetches recent rainfall for each cell of a grid over
+    #: ``routing_bounds`` from Open-Meteo (keyless; free for non-commercial use; data
+    #: CC BY 4.0) and stores the accumulated totals. Routing ignores rain older than
+    #: ``rain_feed_max_age_minutes`` or when the last fetch failed.
+    rain_source_url: str = "https://api.open-meteo.com/v1/forecast"
+    rain_grid_cell_deg: float = 0.025
+    rain_ingest_minutes: float = 15.0
+    rain_feed_max_age_minutes: float = 90.0
+    rain_request_timeout_seconds: float = 20.0
+    #: Sign-up without a municipality uses this one (e.g. "KMC" in the demo). None: required.
+    default_municipality_code: str | None = None
+    #: Duplicate reports: an optional learned matcher, as "package.module:attribute"
+    #: (see ``LearnedMatcher`` in app/application/fusion.py). Unset: rules only.
+    duplicate_matcher: str | None = None
+    #: Where scripts/fetch_replay_rain.py saves historical rain for replay scenarios
+    #: (fetched data, not kept in git).
+    replay_rain_dir: str = "data/replay-rain"
+    #: How long a signed link to an after-photo works.
+    after_photo_url_seconds: int = 300
+    #: Photo AI: path to a road-damage detector exported to ONNX (never in git). Unset:
+    #: photo AI is off and reports say their photos were not assessed.
+    civix_damage_model: str | None = None
+    #: Detections weaker than this are dropped.
+    photo_ai_min_confidence: float = 0.25
+    #: How often the worker looks for new report photos, and how many per run.
+    photo_ai_poll_seconds: float = 30.0
+    photo_ai_batch: int = 20
+    #: Alerts: how often the worker looks for road changes and rain to alert about.
+    alerts_poll_seconds: float = 30.0
+    #: Where live alerts travel between the worker and API processes. ``redis`` (default)
+    #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
+    alert_stream_store: Literal["redis", "memory"] = "redis"
+    #: Phone push. ``none``: off. ``log``: write each push to the log (no provider yet).
+    alerts_push_provider: Literal["none", "log"] = "none"
+    #: CAP feed: the sender id and name in every message (``/alerts/cap.xml``).
+    cap_sender: str = "civix-ai.local"
+    cap_sender_name: str = "Civix AI (official road and incident alerts)"
     #: How many reverse proxies in front of the API append to X-Forwarded-For.
     #: 0 means the header is ignored and the socket address is used.
     trusted_proxy_hops: int = 0

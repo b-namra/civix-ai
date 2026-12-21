@@ -13,6 +13,7 @@ from app.domain.enums import (
     IncidentCategory,
     PublicVisibilityState,
     ReviewDecision,
+    RoadCondition,
 )
 
 
@@ -25,6 +26,9 @@ class ObservationCreate(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     media_asset_ids: list[str] = Field(default_factory=list, max_length=8)
     raw_metadata: dict[str, Any] = Field(default_factory=dict)
+    #: What the report says about the road, if anything. Without it the category decides
+    #: (see ``app/roadevidence/linking.py``); a category like dumping says nothing.
+    road_condition: RoadCondition | None = None
 
 
 class MediaUploadCreate(BaseModel):

@@ -7,7 +7,11 @@ real traveller. Callers get back "what the system would have said, and when".
 
 Events (each has ``at``, an ISO-8601 time with a zone):
 
-* ``CLOSURE``  - an official closure from ``at`` until ``until`` (or for good).
+* ``CLOSURE``  - an official update from ``at`` until ``until`` (or for good). Its
+  ``official_kind`` says what the official source said: ``CLOSED`` (a closure order,
+  the default), ``REPORTED_IMPASSABLE`` (officials said vehicles could not pass, e.g.
+  a road under water: the stretch is blocked) or ``DISRUPTED`` (officials said traffic
+  was disrupted: the stretch is slowed, by ``Params.caution_time_factor``, not blocked).
 * ``REPORT``   - a citizen report; ``reporter`` names who (any label), ``null`` = anonymous.
 * ``PHOTO``    - a photo-model result with its own ``confidence``.
 * ``RAINFALL`` - rain at ``mm_per_hour`` over the listed ``stretch_ids`` from
@@ -30,7 +34,7 @@ from typing import Any
 from app.domain.enums import RoadCondition, RoadUpdateDirection, RoutingMode, Vehicle
 from app.roadevidence.rain import RainLedger
 from app.roadevidence.risk_table import NoRiskSource, RiskSource
-from app.roadevidence.rules import DEFAULT_PARAMS, Params, RiskReading
+from app.roadevidence.rules import DEFAULT_PARAMS, RAIN_HEURISTIC, Params, RiskReading
 from app.roadevidence.store import RoadEvidenceBoard, effect_for
 from app.routing.conditions import ALL_VEHICLES, ConditionSource, RoadConditions, StretchEffect
 from app.routing.network import RoadNetwork, RoutingError
@@ -42,7 +46,8 @@ MAX_SPAN = timedelta(days=7)
 
 NOTICE = (
     "Simulated replay. Nothing here is live evidence, and nothing was stored. "
-    "Rainfall only scales the risk table, as described in rain_model."
+    "Rainfall only scales the risk table, by a reporting-rate heuristic (not a flood "
+    "probability) described in rain_model."
 )
 
 
@@ -58,14 +63,16 @@ def rain_model(params: Params = DEFAULT_PARAMS) -> dict[str, Any]:
         "risk_confidence_cap": params.risk_confidence_cap,
         "unassessed_rows": "a row with assessed=false carries no signal",
         "windows_hours": [short, long],
-        "full_effect_mm": {
-            f"{short:g}h": params.rain_full_short_mm,
-            f"{long:g}h": params.rain_full_long_mm,
+        "heuristic": RAIN_HEURISTIC,
+        "reporting_rate_thresholds_mm": {
+            f"{short:g}h": params.rain_report_rate_short_mm,
+            f"{long:g}h": params.rain_report_rate_long_mm,
         },
         "scale": (
-            f"scale = min(1, max(rain_{short:g}h / {params.rain_full_short_mm:g} mm, "
-            f"rain_{long:g}h / {params.rain_full_long_mm:g} mm)); the risk table's weight is "
-            "multiplied by this, so with no rain it has no effect"
+            f"scale = min(1, max(rain_{short:g}h / {params.rain_report_rate_short_mm:g} mm, "
+            f"rain_{long:g}h / {params.rain_report_rate_long_mm:g} mm)); the risk table's "
+            "weight is multiplied by this, so with no rain it has no effect. It says when "
+            "people start reporting floods, not how likely a flood is"
         ),
         "rainfall_events": (
             "mm_per_hour holds from at until until, or until the next RAINFALL event for the "
@@ -91,6 +98,15 @@ class Event:
     until: datetime | None = None
     cause: str | None = None
     mm_per_hour: float | None = None
+    official_kind: str = "CLOSED"
+
+
+#: What an official source can have said about a road, and how the replay applies it.
+OFFICIAL_KINDS = {
+    "CLOSED": ("CLOSED", True),
+    "REPORTED_IMPASSABLE": ("REPORT_OF_AN_IMPASSABLE_ROAD", True),
+    "DISRUPTED": ("REPORT_OF_DISRUPTED_TRAFFIC", False),
+}
 
 
 def parse_events(raw: list[dict[str, Any]]) -> list[Event]:
@@ -132,6 +148,9 @@ def parse_events(raw: list[dict[str, Any]]) -> list[Event]:
         mm = item.get("mm_per_hour")
         if kind == "RAINFALL" and not isinstance(mm, int | float):
             raise ReplayError(f"event {index}: RAINFALL needs mm_per_hour")
+        official_kind = str(item.get("official_kind") or "CLOSED").upper()
+        if kind == "CLOSURE" and official_kind not in OFFICIAL_KINDS:
+            raise ReplayError(f"event {index}: unknown official_kind {item.get('official_kind')!r}")
         confidence = item.get("confidence")
         if confidence is not None and not (
             isinstance(confidence, int | float) and 0 <= confidence <= 1
@@ -149,6 +168,7 @@ def parse_events(raw: list[dict[str, Any]]) -> list[Event]:
                 until=until,
                 cause=item.get("cause") if isinstance(item.get("cause"), str) else None,
                 mm_per_hour=None if mm is None else max(0.0, float(mm)),
+                official_kind=official_kind,
             )
         )
     events.sort(key=lambda e: (e.at, e.index))
@@ -209,7 +229,7 @@ async def replay(
     closures = [e for e in events if e.type == "CLOSURE"]
 
     def official() -> list[StretchEffect]:
-        return [_closure_effect(e) for e in closures if e.at <= clock[0]]
+        return [_closure_effect(e, params) for e in closures if e.at <= clock[0]]
 
     board = RoadEvidenceBoard(
         risk=_RowsAsOf(risk_rows, clock)
@@ -308,15 +328,17 @@ async def _apply(board: RoadEvidenceBoard, rain: RainLedger, event: Event) -> No
     # CLOSURE is read from the list of closures: it needs no stored evidence.
 
 
-def _closure_effect(event: Event) -> StretchEffect:
+def _closure_effect(event: Event, params: Params = DEFAULT_PARAMS) -> StretchEffect:
+    kind, blocks = OFFICIAL_KINDS.get(event.official_kind, OFFICIAL_KINDS["CLOSED"])
     return StretchEffect(
         stretch_id=event.stretch_ids[0],
         direction=RoadUpdateDirection.BOTH,
         starts_at=event.at,
         ends_at=event.until,
-        blocked=ALL_VEHICLES,
+        blocked=ALL_VEHICLES if blocks else frozenset(),
         source=ConditionSource.OFFICIAL,
-        kind="CLOSED",
+        time_factor=1.0 if blocks else params.caution_time_factor,
+        kind=kind,
         cause=event.cause,
         update_id=f"replay-{event.index}",
     )

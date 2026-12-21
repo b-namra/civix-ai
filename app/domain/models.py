@@ -33,6 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.alerts import models as alert_models  # noqa: F401
 from app.domain import core_models as core_models  # noqa: F401
 from app.domain.base import Base
 from app.domain.enums import (
@@ -48,6 +49,7 @@ from app.domain.enums import (
     RoadEvidenceSource,
     RoutingMode,
 )
+from app.photoai import models as photo_ai_models  # noqa: F401
 from app.roadevidence import models as road_evidence_models  # noqa: F401
 
 SRID_WGS84 = 4326
@@ -97,6 +99,9 @@ class Observation(Base):
     )
     provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     freshness_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    #: The road stretch a citizen's GPS report was linked to (None: no road in range).
+    road_stretch_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    road_snap_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

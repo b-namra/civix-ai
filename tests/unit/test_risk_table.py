@@ -177,7 +177,8 @@ def test_light_rain_scales_the_risk_down_and_the_windows_both_count() -> None:
     assert rain_scale(None, params) == 0.0
     assert rain_scale(RainTotals(0.0, 0.0), params) == 0.0
     assert rain_scale(RainTotals(15.0, 15.0), params) == 0.5  # half the 3 h full-effect total
-    assert rain_scale(RainTotals(0.0, 75.0), params) == 1.0  # a long soaking counts too
+    assert rain_scale(RainTotals(0.0, 50.0), params) == 1.0  # a long soaking counts too
+    assert rain_scale(RainTotals(0.0, 25.0), params) == 0.5
     reading = RiskReading("s", 1.0, 1.0, True, datetime(2026, 7, 1, tzinfo=UTC))
     at = datetime(2026, 7, 1, 1, tzinfo=UTC)
     light = assess("s", at, risk=reading, rain=RainTotals(6.0, 6.0))

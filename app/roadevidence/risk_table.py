@@ -30,12 +30,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.roadevidence.models import RoadStretchRisk
-from app.roadevidence.rules import RiskReading
+from app.roadevidence.rules import Params, RiskReading
 
 COLUMNS = ("road_stretch_id", "risk", "confidence", "assessed")
 TRUE = {"true", "t", "yes", "y", "1"}
@@ -135,9 +135,18 @@ class RiskSource(Protocol):
     async def latest(self, stretch_id: str) -> RiskReading | None: ...
 
 
+def strong_enough(reading: RiskReading, params: Params) -> bool:
+    """Could this row alone reach the caution threshold in the heaviest rain?"""
+    best = params.risk_cap * reading.risk * min(params.risk_confidence_cap, reading.confidence)
+    return reading.assessed and best >= params.caution_threshold
+
+
 class NoRiskSource:
     async def latest(self, stretch_id: str) -> RiskReading | None:
         return None
+
+    async def candidates(self, params: Params) -> list[str]:
+        return []
 
 
 class FileRiskSource:
@@ -162,12 +171,42 @@ class FileRiskSource:
         self._refresh()
         return self._by_stretch.get(stretch_id)
 
+    async def candidates(self, params: Params) -> list[str]:
+        """Stretches whose newest row could matter on its own when it rains."""
+        self._refresh()
+        return sorted(s for s, r in self._by_stretch.items() if strong_enough(r, params))
+
 
 class SqlRiskSource:
     """Reads the newest row per stretch from ``road_stretch_risk``."""
 
+    #: At most this many stretches are re-assessed for rain on each routing refresh.
+    MAX_CANDIDATES = 2000
+
     def __init__(self, session_factory: Callable[[], Any]) -> None:
         self.session_factory = session_factory
+
+    async def candidates(self, params: Params) -> list[str]:
+        """Stretches whose newest row could matter on its own when it rains."""
+        newest = (
+            select(RoadStretchRisk)
+            .distinct(RoadStretchRisk.road_stretch_id)
+            .order_by(RoadStretchRisk.road_stretch_id, RoadStretchRisk.assessed_at.desc())
+            .subquery()
+        )
+        cap = params.risk_confidence_cap
+        query = (
+            select(newest.c.road_stretch_id)
+            .where(
+                newest.c.assessed.is_(True),
+                params.risk_cap * newest.c.risk * func.least(newest.c.confidence, cap)
+                >= params.caution_threshold,
+            )
+            .order_by(newest.c.risk.desc())
+            .limit(self.MAX_CANDIDATES)
+        )
+        async with self.session_factory() as db:
+            return sorted((await db.execute(query)).scalars().all())
 
     async def latest(self, stretch_id: str) -> RiskReading | None:
         async with self.session_factory() as db:

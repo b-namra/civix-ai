@@ -410,12 +410,36 @@ def build_live_service() -> RoutingService:
         else SqlRiskSource(session)
     )
     board = RoadEvidenceBoard(SqlRepository(session), risk=risk, officials=updates.effects)
-    return RoutingService(
+    service = RoutingService(
         provider=LiveNetworkProvider(load, latest),
         updates=updates,
         evidence_board=board,
         trip_store=default_trip_store(),
     )
+    from app.roadevidence.rain import SqlRainSource
+
+    board.rain = SqlRainSource(session, stretch_locator(service))
+    return service
+
+
+def stretch_locator(
+    service: RoutingService,
+) -> Callable[[str], Awaitable[tuple[float, float] | None]]:
+    """(lat, lon) of the middle of a stretch on the service's current map, or None."""
+
+    async def locate(stretch_id: str) -> tuple[float, float] | None:
+        try:
+            network = await service.network()
+        except RoutingError:
+            return None
+        index = network.stretch_index.get(stretch_id)
+        if index is None:
+            return None
+        coords = network.stretches[index].coords
+        lon, lat = coords[len(coords) // 2]
+        return (lat, lon)
+
+    return locate
 
 
 _service: RoutingService | None = None

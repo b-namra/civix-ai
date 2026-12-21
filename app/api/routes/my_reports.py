@@ -1,8 +1,21 @@
-"""A citizen's own reports and what became of them.
+"""A citizen's own reports, what became of them, and the road each one is about.
 
-Only the signed-in user's observations are listed, and only the facts that user
-needs: where their report stands and, once an incident is fixed, whether they
-can still confirm or reopen it. Who the caller is comes from ``get_principal``.
+``GET /observations/mine`` is the one "my reports" endpoint. It is the citizen
+app's version (feat/citizen-app, commit 044031e), extended with the road fields:
+
+* ``road_stretch_id``: the road the report was linked to, or null;
+* ``road_status``: that road's verdict now, as an object the app reads:
+  ``{"status": "LIKELY_BLOCKED", "label": "likely_blocked", "confidence", "reasons"}``.
+  ``status`` is the rules' status (CLOSED, LIKELY_BLOCKED, CAUTION, OPEN, UNKNOWN);
+  ``label`` is the four-word form (closed, likely_blocked, caution, ok);
+* ``road_condition``: what the report told the road evidence service, if anything;
+* ``incident.resolution.after_photo_url``: a signed, time-limited link once the
+  incident is fixed (see ``GET /incidents/{id}/after-photo``);
+* ``photo_ai``: what the damage detector said about the report's photos, or
+  ``{"status": "not_assessed", "reason": ...}`` when photo AI is off (null: no photos).
+
+Only the signed-in user's observations are listed. Who the caller is comes from
+``get_principal``.
 """
 
 from __future__ import annotations
@@ -12,13 +25,20 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from geoalchemy2.shape import to_shape
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.core_models import IncidentObservation, MediaAsset
+from app.domain.core_models import IncidentObservation, MediaAsset, ObservationMedia
 from app.domain.enums import IncidentStatus, PublicVerificationState
 from app.domain.models import Incident, IncidentEvent, Observation
+from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
+from app.infrastructure.media_links import signed_download
+from app.photoai.detector import load_detector
+from app.photoai.jobs import photo_ai_view
+from app.photoai.models import PhotoAssessment
+from app.roadevidence.linking import road_verdict
+from app.routing.service import get_routing_service
 from app.security.auth import get_principal
 from app.security.rbac import Principal
 from app.services import lifecycle
@@ -42,12 +62,16 @@ async def _resolution(session: AsyncSession, incident: Incident) -> dict[str, An
     metadata = event.event_metadata or {}
     photo_id = metadata.get("after_photo_media_asset_id")
     photo = await session.get(MediaAsset, photo_id) if photo_id else None
+    url = None
+    if photo is not None:
+        url, _ = signed_download(
+            photo.public_storage_key or photo.storage_key, settings.after_photo_url_seconds
+        )
     return {
         "resolution_type": metadata.get("resolution_type"),
         "note": event.explanation,
         "after_photo_recorded": photo is not None,
-        # No public media URL service exists yet, so the photo itself cannot be shown.
-        "after_photo_url": None,
+        "after_photo_url": url,
     }
 
 
@@ -84,14 +108,43 @@ async def my_reports(
         .order_by(Observation.received_at.desc().nullslast(), Observation.created_at.desc())
         .limit(limit)
     )
+    service = get_routing_service()
+    sent = {
+        item.observation_id: item
+        for item in await service.evidence_board.repository.items_by_reporter(
+            str(principal.user_id), limit * 2
+        )
+        if item.observation_id
+    }
+    found = rows.all()
+    ids = [observation.id for observation, _ in found]
+    counted = await session.execute(
+        select(ObservationMedia.observation_id, func.count())
+        .where(ObservationMedia.observation_id.in_(ids))
+        .group_by(ObservationMedia.observation_id)
+    )
+    photo_counts: dict[Any, int] = {obs_id: int(n) for obs_id, n in counted.all()}
+    assessments: dict[Any, list[PhotoAssessment]] = {}
+    for row in (
+        await session.execute(
+            select(PhotoAssessment).where(PhotoAssessment.observation_id.in_(ids))
+        )
+    ).scalars():
+        assessments.setdefault(row.observation_id, []).append(row)
+    off_reason = load_detector().reason
+    verdicts: dict[str, dict[str, Any]] = {}
     reports: list[dict[str, Any]] = []
-    for observation, incident in rows.all():
+    for observation, incident in found:
         point = to_shape(observation.location) if observation.location is not None else None
         resolution = (
             await _resolution(session, incident)
             if incident is not None and incident.status is IncidentStatus.RESOLVED
             else None
         )
+        stretch = observation.road_stretch_id
+        if stretch is not None and stretch not in verdicts:
+            verdicts[stretch] = await road_verdict(service, stretch)
+        road = sent.get(str(observation.id))
         reports.append(
             {
                 "observation_id": str(observation.id),
@@ -105,6 +158,14 @@ async def my_reports(
                 "observed_at": observation.observed_at,
                 "received_at": observation.received_at,
                 "incident": _incident_view(incident, resolution) if incident else None,
+                "road_stretch_id": stretch,
+                "road_status": verdicts[stretch] if stretch is not None else None,
+                "road_condition": road.condition.value if road else None,
+                "photo_ai": photo_ai_view(
+                    photo_counts.get(observation.id, 0),
+                    assessments.get(observation.id, []),
+                    off_reason,
+                ),
             }
         )
     return reports
