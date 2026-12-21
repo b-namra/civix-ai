@@ -129,6 +129,18 @@ class Params:
     #: A report is linked to the nearest road stretch only if it is at most this far away.
     report_snap_max_m: float = 40.0
 
+    # --- alerts to subscribers (app/alerts) ---
+    #: The same news (same road and status, or same rain window) to the same person is
+    #: not repeated within this time, so a road flapping between statuses doesn't spam.
+    alert_quiet_period: timedelta = timedelta(hours=2)
+    #: At most this many alerts per person per hour are sent live or to the phone.
+    #: The rest are still listed in the app, marked as held back.
+    alert_user_hourly_limit: int = 6
+    #: A saved area is a circle no larger than this.
+    alert_area_max_radius_m: float = 3000.0
+    #: At most this many active subscriptions per person.
+    alert_max_subscriptions: int = 20
+
 
 DEFAULT_PARAMS = Params()
 

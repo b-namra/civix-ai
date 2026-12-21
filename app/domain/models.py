@@ -33,6 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.alerts import models as alert_models  # noqa: F401
 from app.domain import core_models as core_models  # noqa: F401
 from app.domain.base import Base
 from app.domain.enums import (
