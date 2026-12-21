@@ -141,6 +141,10 @@ async def play_scenario(name: str, payload: ScenarioRequest | None = None) -> di
         "synthetic_notice": scenario.get("synthetic_reports", {}).get("notice"),
         "placed": resolved.placed,
         "off_map": resolved.off_map,
+        "counts": resolved.counts,
+        "trip_check": replay_scenarios.trip_check(scenario, network, resolved)
+        if trip is not None
+        else None,
         "unplaced": scenario.get("unplaced", []),
         "rain": resolved.rain,
         "trip": trip,

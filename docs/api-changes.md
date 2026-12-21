@@ -310,7 +310,22 @@ the server's risk table is used. Limits: 500 events, 200 frames, 7 days.
 (`{"sample_minutes"?, "without_trip"?}`) plays one on the server's map and returns the
 usual replay answer plus `scenario` (sources, synthetic notice, the places it snapped and
 those off the map, and the rain it used). Simulated: nothing is stored. See
-[`docs/demo-replay.md`](demo-replay.md) for the 27–28 September 2024 floods.
+[`docs/demo-replay.md`](demo-replay.md) for the 27–29 September 2024 floods.
+
+Changed (PR #11 follow-up):
+
+* `CLOSURE` events take `official_kind`: `CLOSED` (default, a closure order),
+  `REPORTED_IMPASSABLE` (an official said the road couldn't be used: blocked) or
+  `DISRUPTED` (an official reported disruption: CAUTION, slower, not closed).
+* `scenario.placed[]` items have `kind` `OFFICIAL_REPORT`, `PRESS_REPORT` or
+  `SYNTHETIC_REPORT`; official ones carry `official_kind`, `official_source`, `summary`,
+  `sources[]`, `placement` (`named` or `inferred`), `placement_note`, `inside_default_area`
+  and, for road-wide items, `stretch_ids[]`.
+* New `scenario.counts` (`official_reports`, `official_inside_default_area`,
+  `closure_orders_inside_default_area`, `inferred_placements_inside_default_area`,
+  `press_reports`, `press_inside_default_area`) and `scenario.trip_check`
+  (`crosses_affected_road`, `affected_stretches_on_route`, `places_on_route`).
+* A press report is a `REPORT` with reporter `press:<id>`: one unofficial voice.
 
 ## 8. Report pipeline (new and changed, mostly staff)
 
