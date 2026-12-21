@@ -10,6 +10,7 @@ const errorWords: Record<string, TranslationKey> = {
   USERNAME_TAKEN: "authTaken",
   INVALID_SIGNUP: "authInvalid",
   TOO_MANY_ATTEMPTS: "authTooMany",
+  SIGN_IN_UNAVAILABLE: "authUnavailable",
   NETWORK: "authNetwork",
   NOT_A_CITIZEN: "authNotCitizen",
   SERVER: "authServer",
@@ -42,6 +43,7 @@ export function AccountPanel({
   const [displayName, setDisplayName] = useState("");
   const [municipality, setMunicipality] = useState(defaultMunicipality);
   const [problem, setProblem] = useState<TranslationKey>();
+  const [waitMinutes, setWaitMinutes] = useState<number>();
   const [busy, setBusy] = useState(false);
 
   const run = async (action: () => Promise<void>) => {
@@ -51,8 +53,12 @@ export function AccountPanel({
       await action();
       setPassword("");
     } catch (error) {
-      const code = (error as AuthError).code;
-      setProblem(errorWords[code] ?? "authServer");
+      const { code, retryAfterSeconds } = error as AuthError;
+      const minutes = retryAfterSeconds && Math.ceil(retryAfterSeconds / 60);
+      setWaitMinutes(minutes);
+      setProblem(
+        code === "TOO_MANY_ATTEMPTS" && minutes ? "authTooManyWait" : (errorWords[code] ?? "authServer"),
+      );
     } finally {
       setBusy(false);
     }
@@ -108,7 +114,7 @@ export function AccountPanel({
           <Text style={shared.meta}>{say("citizenOnly")}</Text>
         </>
       )}
-      {problem && <Text style={shared.error}>{say(problem)}</Text>}
+      {problem && <Text style={shared.error}>{say(problem, { m: waitMinutes ?? 0 })}</Text>}
       <PrimaryButton
         label={mode === "login" ? say("signIn") : say("register")}
         disabled={busy || username.trim().length < 3 || password.length < 1}

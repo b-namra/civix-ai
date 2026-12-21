@@ -27,6 +27,7 @@ export type AuthErrorCode =
   | "USERNAME_TAKEN"
   | "INVALID_SIGNUP"
   | "TOO_MANY_ATTEMPTS"
+  | "SIGN_IN_UNAVAILABLE"
   | "NOT_A_CITIZEN"
   | "NETWORK"
   | "SERVER";
@@ -35,6 +36,8 @@ export class AuthError extends Error {
   constructor(
     readonly code: AuthErrorCode,
     message: string,
+    /** From `Retry-After` on a 429, when the server's header is readable. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "AuthError";
@@ -92,7 +95,11 @@ export interface Auth {
 export function createAuth(deps: AuthDeps): Auth {
   const call = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function post<T>(path: string, body: unknown, token?: string): Promise<{ status: number; body: T }> {
+  async function post<T>(
+    path: string,
+    body: unknown,
+    token?: string,
+  ): Promise<{ status: number; body: T; retryAfter?: number }> {
     let response: Response;
     try {
       response = await call(`${deps.apiUrl}${path}`, {
@@ -113,14 +120,22 @@ export function createAuth(deps: AuthDeps): Auth {
     } catch {
       /* 204 or no body */
     }
-    return { status: response.status, body: parsed as T };
+    const wait = Number(response.headers.get("Retry-After") ?? "");
+    return { status: response.status, body: parsed as T, retryAfter: wait > 0 ? wait : undefined };
   }
 
-  function failure(status: number, body: unknown, fallback: AuthErrorCode): AuthError {
+  function failure(
+    status: number,
+    body: unknown,
+    fallback: AuthErrorCode,
+    retryAfter?: number,
+  ): AuthError {
     const detail = (body as { detail?: { code?: string; message?: string } | string } | undefined)?.detail;
     const code = typeof detail === "object" ? detail?.code : undefined;
     const message = typeof detail === "object" ? (detail?.message ?? "") : (detail ?? "");
-    if (status === 429) return new AuthError("TOO_MANY_ATTEMPTS", message || "Too many attempts. Try later.");
+    if (status === 429)
+      return new AuthError("TOO_MANY_ATTEMPTS", message || "Too many attempts. Try later.", retryAfter);
+    if (code === "SIGN_IN_UNAVAILABLE") return new AuthError("SIGN_IN_UNAVAILABLE", message);
     if (code === "USERNAME_TAKEN" || (status === 409 && fallback === "INVALID_SIGNUP"))
       return new AuthError("USERNAME_TAKEN", message || "That username is taken.");
     if (code === "LOGIN_FAILED" || status === 401) return new AuthError("LOGIN_FAILED", message || "Wrong username or password.");
@@ -168,8 +183,8 @@ export function createAuth(deps: AuthDeps): Auth {
       };
       if (municipality) request.municipality_code = municipality;
       if (input.displayName?.trim()) request.display_name = input.displayName.trim();
-      const { status, body } = await post<LoginBody>("/auth/register", request);
-      if (status !== 200 && status !== 201) throw failure(status, body, "INVALID_SIGNUP");
+      const { status, body, retryAfter } = await post<LoginBody>("/auth/register", request);
+      if (status !== 200 && status !== 201) throw failure(status, body, "INVALID_SIGNUP", retryAfter);
       const who = body.account ?? body.official;
       if (who && who.role !== "CITIZEN") {
         // The app must never end up signed in as staff by signing up.
@@ -180,11 +195,11 @@ export function createAuth(deps: AuthDeps): Auth {
     },
 
     async login(username, password) {
-      const { status, body } = await post<LoginBody>("/auth/login", {
+      const { status, body, retryAfter } = await post<LoginBody>("/auth/login", {
         username: username.trim(),
         password,
       });
-      if (status !== 200) throw failure(status, body, "LOGIN_FAILED");
+      if (status !== 200) throw failure(status, body, "LOGIN_FAILED", retryAfter);
       return accept(body);
     },
 

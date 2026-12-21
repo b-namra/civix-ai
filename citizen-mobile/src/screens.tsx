@@ -603,7 +603,9 @@ export function AlertsScreen({
   alerts,
   locale,
   onAlert,
+  header,
 }: {
+  header?: ReactNode;
   alerts: PublicAlert[];
   locale: Locale;
   onAlert: (alert: PublicAlert) => void;
@@ -611,6 +613,7 @@ export function AlertsScreen({
   const t = (key: TranslationKey) => translate(locale, key);
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
+      {header}
       <SectionTitle eyebrow="Geographically relevant" title={t("alerts")} />
       <Text style={styles.pageIntro}>
         Only verified severe events, route impacts and report updates near you

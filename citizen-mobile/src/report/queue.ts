@@ -54,6 +54,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly detail: string,
+    /** The API's machine-readable `detail.code`, when it sent one. */
+    readonly code?: string,
   ) {
     super(`Civix returned ${status}`);
     this.name = "HttpError";
@@ -64,6 +66,8 @@ export class HttpError extends Error {
 export function classifyFailure(error: unknown): SendOutcome {
   if (error instanceof HttpError) {
     if (error.status === 401 || error.status === 403) return { kind: "sign_in" };
+    // The photo had not reached storage yet: upload it again later.
+    if (error.code === "NOT_UPLOADED") return { kind: "retry", reason: error.detail || "Photo not uploaded" };
     if (error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500)
       return { kind: "retry", reason: `Server problem (${error.status})` };
     return { kind: "rejected", reason: error.detail || `Rejected (${error.status})` };

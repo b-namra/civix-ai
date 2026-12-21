@@ -129,8 +129,10 @@ function ReportCard({
   const stage = stageOf(report);
   const index = progressIndex(stage);
   const [message, setMessage] = useState<string>();
-  const [photoFailed, setPhotoFailed] = useState(false);
+  // Remember which link failed: a refresh brings a new signed link, which gets a new try.
+  const [failedUrl, setFailedUrl] = useState<string>();
   const incident = report.incident;
+  const photoFailed = failedUrl === incident?.resolution?.afterPhotoUrl;
   const open = canAnswer(report);
   const left = daysLeft(report);
 
@@ -180,7 +182,7 @@ function ReportCard({
               style={styles.afterPhoto}
               resizeMode="cover"
               accessibilityLabel={say("afterPhotoTitle")}
-              onError={() => setPhotoFailed(true)}
+              onError={() => setFailedUrl(incident.resolution!.afterPhotoUrl!)}
             />
           )}
           {incident.resolution.afterPhotoUrl && photoFailed && (

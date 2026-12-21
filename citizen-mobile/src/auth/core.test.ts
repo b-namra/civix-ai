@@ -99,6 +99,30 @@ describe("citizen sign-in", () => {
     await expect(down.login("a", "b")).rejects.toMatchObject({ code: "NETWORK" });
   });
 
+  it("keeps how long to wait after a sign-up limit, and names an unavailable sign-in", async () => {
+    const limited = createAuth({
+      store: fakeStore(),
+      apiUrl: "http://api/v1",
+      fetchImpl: fakeApi(
+        () =>
+          new Response(JSON.stringify({ detail: { code: "TOO_MANY_ATTEMPTS" } }), {
+            status: 429,
+            headers: { "Retry-After": "240" },
+          }),
+      ).fetchImpl,
+    });
+    await expect(limited.register({ username: "asha", password: "a long password" })).rejects.toMatchObject({
+      code: "TOO_MANY_ATTEMPTS",
+      retryAfterSeconds: 240,
+    });
+    const down = createAuth({
+      store: fakeStore(),
+      apiUrl: "http://api/v1",
+      fetchImpl: fakeApi(() => json(503, { detail: { code: "SIGN_IN_UNAVAILABLE" } })).fetchImpl,
+    });
+    await expect(down.login("asha", "pw")).rejects.toMatchObject({ code: "SIGN_IN_UNAVAILABLE" });
+  });
+
   it("signs out on the phone even when the network is down", async () => {
     const store = fakeStore(SECRET);
     const auth = createAuth({ store, apiUrl: "http://api/v1", fetchImpl: (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch });

@@ -147,6 +147,8 @@ export async function uploadMediaAsset(file: Blob): Promise<string> {
   });
   const sent = await fetch(started.upload_url, { method: "PUT", headers: { "Content-Type": started.required_content_type }, body: bytes });
   if (!sent.ok) throw new Error(`Photo upload failed (${sent.status})`);
+  // The server checks what actually arrived and deletes a file that does not match.
+  await request(`/media/uploads/${started.media_asset_id}/complete`, { method: "POST" });
   return started.media_asset_id;
 }
 

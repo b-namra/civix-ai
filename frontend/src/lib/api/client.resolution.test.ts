@@ -32,6 +32,20 @@ describe("resolveIncident", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token-not-real");
   });
 
+  it("completes an after-photo upload after the PUT, with the token", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ media_asset_id: "m1", upload_url: "http://s3/put", required_content_type: "image/jpeg" })))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ state: "UPLOADED" })));
+    const { uploadMediaAsset } = await import("./client");
+    const photo = { type: "image/jpeg", arrayBuffer: async () => new Uint8Array([255, 216, 255]).buffer } as Blob;
+    await expect(uploadMediaAsset(photo)).resolves.toBe("m1");
+    const [url, init] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(url).toMatch(/\/media\/uploads\/m1\/complete$/);
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token-not-real");
+  });
+
   it("refuses to send a resolution without an after-photo", async () => {
     const { resolveIncident } = await import("./client");
     await expect(resolveIncident("inc-1", "REPAIRED", "Filled and levelled")).rejects.toThrow(/after-photo/);

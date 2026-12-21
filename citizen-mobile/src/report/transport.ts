@@ -1,17 +1,15 @@
 /** How reports leave the phone and come back as status. A real API one and a clearly-labelled demo one. */
 import { File } from "expo-file-system";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { getAuthToken } from "../auth";
 import { API_URL, DATA_MODE } from "./config";
 import { demoMyReports } from "../data/demo";
 import {
-  HttpError,
   classifyFailure,
   type QueuedReport,
   type SendOutcome,
 } from "./queue";
 import { reportFromApi, type MineRow } from "./mapping";
+import { errorFrom, uploadPhoto } from "./upload";
 import type { MyReport } from "./status";
 
 export type Answer = "CONFIRMED" | "NOT_FIXED";
@@ -37,16 +35,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init.headers,
     },
   });
-  if (!response.ok) {
-    let detail = "";
-    try {
-      const body = (await response.json()) as { detail?: unknown };
-      detail = typeof body.detail === "string" ? body.detail : "";
-    } catch {
-      /* no JSON body */
-    }
-    throw new HttpError(response.status, detail);
-  }
+  if (!response.ok) throw await errorFrom(response);
   return response.json() as Promise<T>;
 }
 
@@ -58,7 +47,11 @@ export const apiTransport: ReportTransport = {
     try {
       let mediaAssetId = report.mediaAssetId;
       if (report.photo && !mediaAssetId) {
-        mediaAssetId = await uploadPhoto(report.photo);
+        mediaAssetId = await uploadPhoto(
+          await new File(report.photo.uri).bytes(),
+          report.photo.mimeType,
+          request,
+        );
         uploaded(mediaAssetId);
       }
       const result = await request<{ observation_id: string; duplicate: boolean }>("/observations", {
@@ -89,34 +82,6 @@ export const apiTransport: ReportTransport = {
     });
   },
 };
-
-/** Upload a photo that was already cleaned of hidden metadata. */
-async function uploadPhoto(photo: { uri: string; mimeType: string }): Promise<string> {
-  const bytes = await new File(photo.uri).bytes();
-  const initialized = await request<{
-    media_asset_id: string;
-    upload_url: string;
-    required_content_type: string;
-  }>("/media/uploads", {
-    method: "POST",
-    body: JSON.stringify({
-      mime_type: photo.mimeType,
-      size_bytes: bytes.byteLength,
-      integrity_sha256: bytesToHex(sha256(bytes)),
-    }),
-  });
-  const body = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-  const response = await fetch(initialized.upload_url, {
-    method: "PUT",
-    headers: { "Content-Type": initialized.required_content_type },
-    body,
-  });
-  if (!response.ok) throw new HttpError(response.status === 403 ? 500 : response.status, "Upload failed");
-  return initialized.media_asset_id;
-}
 
 /** Demo mode: keeps everything in memory and never contacts a server. */
 export function createDemoTransport(): ReportTransport {

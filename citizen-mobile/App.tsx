@@ -14,6 +14,8 @@ import { ReportScreen } from "./src/screens/ReportScreen";
 import { auth, type Account } from "./src/auth";
 import { defaultTransport } from "./src/report/transport";
 import { useReports } from "./src/useReports";
+import { useAlerts } from "./src/alerts/useAlerts";
+import { MyAlerts } from "./src/screens/MyAlerts";
 import { palette } from "./src/components/ui";
 import type { AppTab, Coordinate, PublicSituation } from "./src/types";
 
@@ -34,6 +36,7 @@ export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const transport = useMemo(() => defaultTransport(), []);
   const reports = useReports(transport, account !== null);
+  const myAlerts = useAlerts(transport.demo ? undefined : account?.username);
 
   // Pick up a session left from last time (it is checked with the server first).
   useEffect(() => {
@@ -130,6 +133,16 @@ export default function App() {
                 alerts={situation.alerts}
                 locale={locale}
                 onAlert={openAlert}
+                header={
+                  transport.demo ? undefined : (
+                    <MyAlerts
+                      locale={locale}
+                      signedIn={account !== null}
+                      alerts={myAlerts}
+                      onOpenAccount={goToAccount}
+                    />
+                  )
+                }
               />
             )}
             {!loading && state.tab === "report" && (
@@ -221,7 +234,7 @@ export default function App() {
                     {translate(locale, tab.id)}
                   </Text>
                   {tab.id === "alerts" &&
-                    situation.alerts.some((item) => !item.read) && (
+                    (myAlerts.unread > 0 || situation.alerts.some((item) => !item.read)) && (
                       <View style={styles.unread} />
                     )}
                 </Pressable>

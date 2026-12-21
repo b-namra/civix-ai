@@ -15,7 +15,9 @@ You need the computer that runs the backend and the phone on **the same Wi-Fi**.
 From the repository root (Git Bash), with the virtual environment active.
 
 ```bash
-docker compose up -d db redis minio
+docker compose up -d db minio
+# The compose file keeps Redis inside its own network; the API on your computer needs it on localhost.
+docker run -d --name civix-phone-redis -p 127.0.0.1:6379:6379 redis:7-alpine
 ```
 
 Create `.env` in the repository root (it is git-ignored) with at least:
@@ -44,8 +46,16 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000
 In a second terminal, start the worker so reports become incidents and move through the lifecycle:
 
 ```bash
-python -m celery -A app.worker.celery_app worker --loglevel=INFO
+python -m celery -A app.celery_entry.celery_app worker --loglevel=INFO --pool=solo   # --pool=solo is for Windows
 ```
+
+In a third, the scheduler, which runs the alert job every 30 seconds:
+
+```bash
+python -m celery -A app.celery_entry.celery_app beat --loglevel=INFO
+```
+
+Road status and alerts need a road map. Import one for the streets you will stand on (`scripts/build_kathmandu_routing_data.py --osm-file <file>`, see `docs/routing-architecture.md`). Without it, reports still send, but no road status appears and "Follow roads within 1 km of me" says it cannot.
 
 ### Accounts
 
@@ -102,6 +112,17 @@ Tick each line on the phone. Write down what you saw if it fails.
 - [ ] The report exists once on the server (SQL below). Pressing **Send now** twice does not make two.
 - [ ] While **signed out**, a report waits with "Sign-in needed to send"; after signing in it is sent without making it again.
 
+### Alerts
+- [ ] Alerts tab, signed in: **Follow roads within 1 km of me** adds an area (with a road map imported).
+- [ ] As an official, close a road inside that area in the web admin (road updates). Within about a minute the alert appears **without pulling to refresh**, with a dot on the Alerts tab.
+- [ ] Tapping the alert clears "New". The Nepali toggle shows the Nepali title and text.
+- [ ] Put the app in the background and return: the list is up to date and live alerts still arrive.
+- [ ] **Stop following** removes the area.
+- [ ] Sign out and sign in as another tester: the first tester's alerts are not shown.
+
+### Sign-in limit
+- [ ] After many wrong passwords in a row (20 by default) the app says how many minutes to wait.
+
 ### Status
 - [ ] Move the report along as an official (below) and pull down to refresh My reports after each step: Under review, Verified, Assigned, Work started, Marked fixed.
 - [ ] When marked fixed, the card asks "The municipality says this is fixed. Is it?" and shows the municipality's note and after-photo. **Yes, it is fixed** changes it to "Fix confirmed by you"; on another report **No, still there** changes it to "Reopened".
@@ -133,5 +154,7 @@ Do the last step, **resolve**, in the web admin because it needs an after-photo:
 ## Known limits of this test
 
 * Expo Go cannot test background behaviour: the retry timer only runs while the app is open.
-* The road status line on My reports and the after-photo image appear only when the backend sends `road_status` and a signed `after_photo_url`; until then those lines are simply absent. Say so in your notes rather than counting it as a failure.
-* `GET /observations/mine` (the list behind My reports) is on the `feat/citizen-app` backend commits. If your backend is built from another branch, My reports will be empty and the app will say it cannot reach Civix.
+* The road status line on My reports appears only for a report within 40 m of a mapped road.
+* The after-photo link works for 5 minutes. If the picture does not load, pull down to refresh.
+* There is no phone push: alerts arrive only while the app is open.
+* The app follows areas, not planned trips.
