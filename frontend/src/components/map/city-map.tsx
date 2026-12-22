@@ -77,7 +77,7 @@ export const CityMap = memo(function CityMap({ incidents, facilities, heatCells 
   }, [layers, ready]);
 
   return <div className={`municipal-map relative overflow-hidden bg-[#d9e3e8] ${className}`}>
-    <div ref={container} className="absolute inset-0" aria-label="Live municipality map" data-testid="municipality-map" />
+    <div ref={container} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} aria-label="Live municipality map" data-testid="municipality-map" />
     {!ready && !failed && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-100"><div className="text-center text-slate-600"><Crosshair className="mx-auto mb-3 animate-pulse text-teal-700" /><div className="text-sm font-semibold">Loading live geographic map…</div></div></div>}
     {failed && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-100 p-8 text-center text-slate-700"><div><Crosshair className="mx-auto mb-3" /><p className="font-semibold">Basemap temporarily unavailable</p><p className="mt-1 text-sm">Operational data is retained. Retry when connectivity returns.</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Retry map</button></div></div>}
     <div className="map-chip absolute left-4 top-4 z-20 flex items-center gap-2"><LocateFixed size={15} className="text-teal-700" /><strong>Kathmandu Metropolitan City</strong><span className="text-slate-500">Live extent</span></div>

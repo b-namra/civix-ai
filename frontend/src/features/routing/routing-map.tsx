@@ -75,5 +75,5 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
     if (map.isStyleLoaded()) update(); else map.once("load", update);
     return () => { map.off("load", update); };
   }, [context, grid, routes, showGrid, showRoads, navigationPoint, liveRoute, origin, destination, liveBlocked, proposedRoute, closures, selection, pins]);
-  return <div ref={host} aria-label={ariaLabel} className="absolute inset-0" />;
+  return <div ref={host} aria-label={ariaLabel} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} />;
 }

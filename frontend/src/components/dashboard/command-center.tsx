@@ -28,6 +28,8 @@ export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
   if (isLoading) return <div className="municipal-loading"><Gauge /><strong>Preparing the live municipal map…</strong></div>;
   if (isError || !data || !metrics) return <div className="municipal-loading"><AlertCircle /><strong>Operational data unavailable</strong><span>Check the Civix API connection or use the validated demo scenario.</span></div>;
   if (mapOnly) return <div className="h-full p-3"><CityMap incidents={data.incidents} facilities={data.facilities} heatCells={data.heatCells} className="h-full rounded-2xl" onHeatSelect={selectHeat} />{selected && <IncidentInspector incident={selected} />}</div>;
+  // A live database can have no incidents yet: there is then no top priority to show.
+  const top = [...data.incidents].sort((a, b) => b.priorityScore - a.priorityScore)[0];
 
   return <div className="command-center">
     <header className="municipal-statusbar">
@@ -48,7 +50,7 @@ export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
       </nav>
       <main className="map-stage">
         <CityMap incidents={data.incidents} facilities={data.facilities} heatCells={data.heatCells} className="h-full" onHeatSelect={selectHeat} />
-        <div className="map-summary" aria-label="City overview"><div><span>Civic condition</span><strong>Elevated</strong><small>Rainfall and road access drive current pressure</small></div><button onClick={() => setQueueOpen(true)}><span>Awaiting verification</span><strong>{metrics.pending}</strong><small>Open review queue</small></button><button onClick={() => selectIncident(data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].id)}><span>Top priority</span><strong>{data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].title}</strong><small>{data.incidents.sort((a, b) => b.priorityScore - a.priorityScore)[0].locationName}</small></button></div>
+        <div className="map-summary" aria-label="City overview"><div><span>Civic condition</span><strong>Elevated</strong><small>Rainfall and road access drive current pressure</small></div><button onClick={() => setQueueOpen(true)}><span>Awaiting verification</span><strong>{metrics.pending}</strong><small>Open review queue</small></button>{top && <button onClick={() => selectIncident(top.id)}><span>Top priority</span><strong>{top.title}</strong><small>{top.locationName}</small></button>}</div>
       </main>
       {selected && <IncidentInspector incident={selected} />}
       {selectedCell && <HeatExplanation cell={selectedCell} incidents={data.incidents} onClose={() => setSelectedCell(undefined)} onIncident={selectIncident} />}

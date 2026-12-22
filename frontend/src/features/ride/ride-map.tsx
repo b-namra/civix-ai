@@ -218,7 +218,7 @@ export function RideMap(props: RideMapProps) {
   }, [recenter]);
 
   return <div className="absolute inset-0">
-    <div ref={container} className="absolute inset-0" data-testid="ride-map" />
+    <div ref={container} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} data-testid="ride-map" />
     {props.pick && <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-full" aria-hidden="true">
       <div className="ride-pick-pin" />
     </div>}

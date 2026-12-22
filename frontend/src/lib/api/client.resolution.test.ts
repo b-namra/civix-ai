@@ -46,6 +46,19 @@ describe("resolveIncident", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token-not-real");
   });
 
+  it("sends no cookies: the bearer token is the login, and the API does not allow credentialed CORS", async () => {
+    const { resolveIncident } = await import("./client");
+    await resolveIncident("inc-1", "REPAIRED", "Done", "11111111-1111-1111-1111-111111111111");
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].credentials).toBeUndefined();
+  });
+
+  it("does not ask the API for staff-only data without a session", async () => {
+    window.sessionStorage.clear();
+    const { getCivixDataset } = await import("./client");
+    await expect(getCivixDataset()).rejects.toThrow(/Sign in/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses to send a resolution without an after-photo", async () => {
     const { resolveIncident } = await import("./client");
     await expect(resolveIncident("inc-1", "REPAIRED", "Filled and levelled")).rejects.toThrow(/after-photo/);

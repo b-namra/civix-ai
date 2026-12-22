@@ -129,7 +129,7 @@ function bearer(): Record<string, string> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: "include", ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...init?.headers } });
+  const response = await fetch(`${API_URL}${path}`, { ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...init?.headers } });
   if (!response.ok) throw new Error(`Civix API ${response.status}: ${response.statusText}`);
   return response.json() as Promise<T>;
 }
@@ -189,6 +189,9 @@ export async function draftApproveAndPublishAlert(id: string, draftText: string,
 
 export async function getCivixDataset(): Promise<CivixDataset> {
   if (DATA_MODE === "demo") return demoDataset;
+  // Incidents and observations are staff-only. Without a session, say so instead of asking
+  // the API for something it will refuse (every public page loads this dataset).
+  if (!officialToken.get()) throw new Error("Sign in as municipal staff to load operational data.");
   const [incidentRows, observationRows, facilityRows] = await Promise.all([
     request<ApiIncident[]>("/incidents"),
     request<ApiObservation[]>("/observations"),
