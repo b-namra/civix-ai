@@ -529,6 +529,56 @@ never appear in it. Phone push is off by default; `CIVIX_PUSH=expo` sends throug
 Expo to the phones registered with `/alerts/devices` (`log` writes to the log). An
 alert's `push_status` is then `SENT`, `NO_DEVICE` or `FAILED`.
 
+## 11. City overview (new, public)
+
+`GET /overview` is one public, read-only answer for the city map's home screen. It
+needs no sign-in, carries no personal data, and is the same for everyone, so it is
+sent with `Cache-Control: public, max-age=60` and cached on the server for 60 s per
+filter.
+
+| Query | Default | Meaning |
+| --- | --- | --- |
+| `category` | all | one incident category, for the heatmap and the area counts |
+| `window` | `7d` | `24h`, `7d` or `30d`: heatmap incidents last seen within this time |
+| `include_layer` | `true` | `false` leaves out the GeoJSON layer of roads (smaller answer) |
+
+The answer has these parts:
+
+- **`heatmap`**: open public incidents (not private, suppressed, resolved or
+  dismissed) counted on a fixed grid of about 350 m (`cell_m`). Each cell gives its
+  own centre and bounds, `count`, `by_category` and `intensity` (0 to 1, log-scaled
+  against the busiest cell). A cell with fewer than 3 incidents is left out
+  (`min_cell_count`, `hidden_cells`). No incident id, location, text or reporter is
+  ever returned, and the caller can't change the grid.
+- **`roads`**: `statuses` gives `count` and `km` for `CLOSED` (active official
+  closure), `RESTRICTED` (other active official update), `LIKELY_BLOCKED` and
+  `CAUTION` (the newest road-evidence verdict, if under 6 h old), and `FLOOD_PRONE`
+  (risk-table percentile 80 or more; a relative ranking, not a flood probability),
+  with `raining_count`, `raining_km` and `rain_weighted_km` scaled by live rain.
+  `layer` is a GeoJSON FeatureCollection of the roads that are not OK, worst first,
+  at most 2,000 lines of at most 25 points; a flood-prone road is on it only while
+  it is raining on it. Without the imported road network, `km` and `layer` are null.
+- **`warnings`**: `scheduled_closures` (official closures that start within the next
+  72 h, with road names, cause, times and geometry, and no staff note or name),
+  `official_alerts` (published, unexpired alerts), and `rain_forecast`: the next
+  24 h of Open-Meteo forecast for each rain-grid cell, listing cells at or above
+  30 mm in 3 h or 50 mm in 24 h as "forecast rain above reporting threshold". These
+  are reporting-rate thresholds, not flood predictions. When the forecast feed is
+  down, `available` is false, `message` says so, and no rain warnings are listed.
+- **`areas`**: per municipality, and per ward where wards are loaded: open incidents
+  by category, roads not OK by status, and active warnings (official alerts,
+  scheduled closures, forecast rain cells). Roads and forecast cells are placed by
+  the loaded boundaries; anything outside every boundary is in a last entry with
+  `municipality: null`.
+- **`generated_at`** and **`sources`**: when incidents, road verdicts, official road
+  updates and alerts last changed, whether live rain and the forecast are available
+  and when they were last fetched, which risk table is loaded, and the road map's
+  import version.
+
+New settings: `RAIN_FORECAST_URL`, `RAIN_FORECAST_CACHE_MINUTES` (30),
+`RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS` (60) and
+`OVERVIEW_HEATMAP_CELL_M` (350).
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
@@ -537,7 +587,9 @@ alert's `push_status` is then `SENT`, `NO_DEVICE` or `FAILED`.
 `DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
 `DUPLICATE_TEXT_MODEL`, `DUPLICATE_TEXT_THRESHOLD`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
-`RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
+`RAIN_FEED_MAX_AGE_MINUTES`, for the overview `RAIN_FORECAST_URL`,
+`RAIN_FORECAST_CACHE_MINUTES`, `RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS`,
+`OVERVIEW_HEATMAP_CELL_M`, and for photo AI `CIVIX_DAMAGE_MODEL`,
 `PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
 `ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CIVIX_PUSH`,
 `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`, `EXPO_TIMEOUT_SECONDS`, `CAP_SENDER`,

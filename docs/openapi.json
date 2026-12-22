@@ -7694,6 +7694,89 @@
         ]
       }
     },
+    "/api/v1/overview": {
+      "get": {
+        "description": "The whole city at a glance, with no personal data.\n\n- **heatmap**: open public incidents counted on a fixed grid of about 350 m;\n  cells with fewer than 3 are hidden. No individual locations, ids or reporters.\n- **roads**: count and km of roads closed, restricted, likely blocked, in caution,\n  and flood-prone (relative; scaled by live rain), with a light GeoJSON layer.\n- **warnings**: official closures starting in the next 72 h, active official\n  alerts, and forecast rain above the reporting threshold in the next 24 h.\n- **areas**: the same per municipality, and per ward where wards are loaded.\n- **sources**: when each input last changed or was fetched.",
+        "operationId": "city_overview_api_v1_overview_get",
+        "parameters": [
+          {
+            "description": "Only this incident category (heatmap and area counts).",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IncidentCategory"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this incident category (heatmap and area counts).",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "Heatmap: incidents last seen within this time.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "description": "Heatmap: incidents last seen within this time.",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "title": "Window",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the GeoJSON layer of roads that are not OK.",
+            "in": "query",
+            "name": "include_layer",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include the GeoJSON layer of roads that are not OK.",
+              "title": "Include Layer",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response City Overview Api V1 Overview Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "City Overview",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
     "/api/v1/places/nearest": {
       "get": {
         "operationId": "places_nearest_api_v1_places_nearest_get",
