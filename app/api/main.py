@@ -54,6 +54,27 @@ async def _warm_road_network() -> None:
         await get_routing_service().network()
     except RoutingError as exc:
         logger.warning("Road network not loaded at startup: %s", exc)
+    _load_risk_table()
+
+
+def _load_risk_table() -> None:
+    """Read ROAD_RISK_TABLE_FILE once at startup, so a bad file shows in the log now."""
+    risk = getattr(get_routing_service().evidence_board, "risk", None)
+    load = getattr(risk, "load", None)
+    if load is None:
+        return
+    try:
+        status = load()
+    except (OSError, ValueError) as exc:
+        logger.warning("Risk table not loaded at startup: %s", exc)
+        return
+    logger.info(
+        "Risk table %s: %s rows, %s assessed (%s ids)",
+        status["file"],
+        status["rows"],
+        status["assessed_rows"],
+        status["id_scheme"],
+    )
 
 
 @contextlib.asynccontextmanager

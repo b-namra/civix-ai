@@ -247,6 +247,31 @@ New: `GET /routing/rain` (public): whether live rain is in use.
 table has no effect on routes, and assessments show the reason
 `RAIN_FEED_DOWN`. Show the attribution wherever rain-based risk is shown.
 
+### Flood-prone roads (new, public)
+
+The passability model's risk table (`road_stretch_risk.csv.gz` from the public branch
+`ml/passability-public`, fetched with `scripts/fetch_risk_table.py`) is loaded at
+startup from `ROAD_RISK_TABLE_FILE`. The app shows it as **"flood-prone
+(relative)"**: a percentile ranking of how prone a road is to reported problems, not
+a probability of flooding, scaled by live rain with the rules' reporting-rate
+heuristic. Stretches the model did not assess show nothing.
+
+* `GET /routing/stretches/{id}/assessment` adds `flood_prone`: `null`, or
+  `{"label": "flood-prone (relative)", "percentile", "confidence" (at most 0.65),
+  "rain_scale" (0 to 1), "rain_available", "active" (rain scale above 0),
+  "weight_now" (what it adds to the caution score now), "note"}`.
+* `GET /routing/flood-prone?bbox=west,south,east,north&min_percentile=80&limit=2000`:
+  a GeoJSON `FeatureCollection` of LineStrings for the map, with the same properties
+  plus `road_stretch_id` and `name`; `truncated` is true past `limit`. The box is at
+  most 0.25 square degrees (`422` otherwise).
+* `GET /routing/risk-table`: what is loaded (`file`, `rows`, `assessed_rows`,
+  `id_scheme`, `static`, `loaded_at`), or `{"loaded": false}`.
+
+The table's ids are OSM way parts (`<way id>-<k>`), so each map stretch takes the
+highest-risk assessed part of the OSM ways it was built from (a way-level
+approximation; the file has no geometry). On the full Kathmandu import this matches
+78,343 of 93,382 stretches (84%).
+
 ## 4. Live trips (new)
 
 Plan a route, then follow it with its `id` as the trip id:
