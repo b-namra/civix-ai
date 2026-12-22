@@ -22,7 +22,7 @@ class AlertSubscription(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    #: AREA or TRIP.
+    #: AREA, TRIP (a live trip) or PLANNED (a trip taken at a usual time; see planned.py).
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     center_lat: Mapped[float | None] = mapped_column(Float)
@@ -37,6 +37,10 @@ class AlertSubscription(Base):
     rain_cells: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     #: Which rain windows are over their threshold now: {"short": bool, "long": bool}.
     rain_state: Mapped[dict[str, bool]] = mapped_column(JSONB, nullable=False, default=dict)
+    #: PLANNED only: origin, destination, vehicle, mode, departs_at ("HH:MM" local),
+    #: days (0 is Monday), before_minutes, after_minutes, and the normal route's
+    #: normal_duration_seconds and normal_distance_m.
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -93,3 +97,22 @@ class AlertCursor(Base):
     #: Changes already handled that the next run re-reads (it starts a little before
     #: ``position``), so a change held back by the quiet period is never sent later.
     seen: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+
+
+class PushDevice(Base):
+    """A phone that gets push alerts: an Expo push token, registered by its owner."""
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    #: The Expo push token. Never logged; answers show only its last four characters.
+    token: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    #: Which language the alert text is sent in: en or ne.
+    language: Mapped[str] = mapped_column(String(2), nullable=False, default="en")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

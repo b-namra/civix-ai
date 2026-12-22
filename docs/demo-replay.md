@@ -13,7 +13,7 @@ stored, no live road changes, and no traveller sees it.
 | Official road reports | Only published reports that name an official source (police, the Department of Roads). Summarised in our own words; no text is quoted. | Each item lists its sources (publisher, time, URL). |
 | Press reports | Published reports that name no official. Each counts as one unofficial voice, so alone it can never make a road likely blocked. | Same: sources listed, own words. |
 | Citizen reports | **Synthetic.** Invented for the demo, with `synthetic-citizen-N` reporters, at places news reports described as waterlogged (Balkhu, Teku, Tinkune). | No real person sent them, and the replay says so in `scenario.synthetic_notice`. |
-| Rain | Open-Meteo historical archive (ERA5), hourly, fetched by `scripts/fetch_replay_rain.py`. | Open data, CC BY 4.0. The numbers are never written into the repository. |
+| Rain | Open-Meteo historical archive (ERA5), hourly, fetched by `scripts/fetch_replay_rain.py`. | Open data, CC BY 4.0. The numbers are never written into the repository. It is ERA5 reanalysis (a model, not a station measurement) at one grid point near Kathmandu. |
 
 ### Kinds of official item
 
@@ -96,6 +96,21 @@ is sent round it.
    It writes `data/replay-rain/kathmandu_flood_2024_09_28.json` (ignored by git; set
    `REPLAY_RAIN_DIR` to keep it elsewhere). Without it the replay still runs and
    `scenario.rain` says `loaded: false` and how to fetch it.
+
+   **On a deployed server** (`docs/deploy.md`), run the same command once in the repository
+   checkout, on the host, not in a container:
+
+   ```
+   uv run python scripts/fetch_replay_rain.py kathmandu_flood_2024_09_28
+   ```
+
+   The file lands in `data/replay-rain/` of the checkout. `deploy/docker-compose.prod.yml`
+   mounts that folder read-only into the API at `/replay-rain` and sets `REPLAY_RAIN_DIR`
+   there; to keep the files elsewhere, set `REPLAY_RAIN_DIR` in `deploy/.env.prod` to that
+   host folder and run the fetch with the same variable
+   (`REPLAY_RAIN_DIR=/that/folder uv run python scripts/...`). It is a few KB. The file is
+   read each time a scenario is played, so it needs no restart. (After pulling the compose
+   change, run `up -d` once so the API container gets the mount.)
 3. Play it:
 
    ```
@@ -116,6 +131,10 @@ is sent round it.
   and inferred placements inside it, and press reports.
 * `scenario.trip_check`: whether the trip's normal route uses an affected road.
 * `scenario.off_map`, `scenario.unplaced`, `scenario.sources`, `scenario.rain`.
+
+The rain is Open-Meteo's ERA5 reanalysis (a model of the atmosphere) at the one grid
+point nearest Kathmandu, hourly; the fetched file records the grid point it actually used (`model_point`). It is
+not a rain-gauge or station measurement, and it is licensed CC BY 4.0, so credit it.
 
 Rain only scales the risk table's rows (a reporting-rate heuristic, not a flood
 forecast); with no risk table loaded it changes no status. Show "Weather data by

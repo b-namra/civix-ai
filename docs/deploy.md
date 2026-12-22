@@ -105,6 +105,30 @@ too (for example `files.civix.example.org` proxied to `minio:9000` with a larger
 `client_max_body_size`) and `S3_ENDPOINT_URL` set to it; for a demo without photos
 this can wait.
 
+### Basemap tiles
+
+The map background is one `kathmandu.pmtiles` file (about 23 MB), not in git. Build it with
+`scripts/build_basemap.sh` or copy an existing one, serve it with range requests and CORS as
+described in `docs/basemap.md`, then set `NEXT_PUBLIC_MAP_PMTILES_URL` (see `.env.example`) to its public
+URL before building the web app. Without it
+the map is blank but search and routing still work.
+
+### Replay rain (optional)
+
+The `/replay` demo adds historical rain from a small file fetched once from Open-Meteo
+(ERA5 reanalysis at one grid point, CC BY 4.0, not a station measurement). On the server,
+in the checkout:
+
+```
+uv run python scripts/fetch_replay_rain.py kathmandu_flood_2024_09_28
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod up -d
+```
+
+It writes `data/replay-rain/kathmandu_flood_2024_09_28.json` (git ignores it; a few KB).
+The compose file mounts that folder read-only into the API at `/replay-rain`; set
+`REPLAY_RAIN_DIR` in `deploy/.env.prod` (and in the fetch command) to use another host
+folder. Without the file the replay still runs and says the rain is not loaded.
+
 ## 6. Running it
 
 * Logs: `docker compose ... logs -f api worker`.

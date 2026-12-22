@@ -151,6 +151,9 @@ class Params:
     alert_area_max_radius_m: float = 3000.0
     #: At most this many active subscriptions per person.
     alert_max_subscriptions: int = 20
+    #: A planned trip treats a road verdict (LIKELY_BLOCKED or CLOSED) older than this
+    #: as faded: verdicts are only written when they change.
+    trip_alert_verdict_max_age: timedelta = timedelta(hours=6)
 
 
 DEFAULT_PARAMS = Params()

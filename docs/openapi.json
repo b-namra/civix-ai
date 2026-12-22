@@ -175,6 +175,56 @@
         "title": "DemoScenarioRequest",
         "type": "object"
       },
+      "DeviceRemoval": {
+        "properties": {
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRemoval",
+        "type": "object"
+      },
+      "DeviceRequest": {
+        "properties": {
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "ne"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "platform": {
+            "default": "unknown",
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "unknown"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRequest",
+        "type": "object"
+      },
       "EvidenceStatus": {
         "description": "Server-controlled road evidence lifecycle.",
         "enum": [
@@ -1208,6 +1258,81 @@
           "osm_base"
         ],
         "title": "PlaceStatus",
+        "type": "object"
+      },
+      "PlanRequest": {
+        "description": "A trip taken at a usual time. Times are local (``DISPLAY_TIMEZONE``).",
+        "properties": {
+          "after_minutes": {
+            "default": 30,
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "After Minutes",
+            "type": "integer"
+          },
+          "before_minutes": {
+            "default": 60,
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "Before Minutes",
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "title": "Days",
+            "type": "array"
+          },
+          "departs_at": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Departs At",
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RoutingMode",
+            "default": "FASTEST"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/Vehicle",
+            "default": "CAR"
+          }
+        },
+        "required": [
+          "origin",
+          "destination",
+          "departs_at"
+        ],
+        "title": "PlanRequest",
+        "type": "object"
+      },
+      "PointIn": {
+        "properties": {
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "PointIn",
         "type": "object"
       },
       "PositionRequest": {
@@ -2976,7 +3101,8 @@
           "kind": {
             "enum": [
               "AREA",
-              "TRIP"
+              "TRIP",
+              "PLANNED"
             ],
             "title": "Kind",
             "type": "string"
@@ -3012,6 +3138,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "radius_m": {
             "anyOf": [
@@ -3499,6 +3635,170 @@
           }
         },
         "summary": "Cap Message",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices": {
+      "get": {
+        "operationId": "my_devices_api_v1_alerts_devices_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response My Devices Api V1 Alerts Devices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Devices",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "post": {
+        "description": "Register this phone for push alerts. A token already registered moves to you.",
+        "operationId": "register_device_api_v1_alerts_devices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Device Api V1 Alerts Devices Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Device",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices/remove": {
+      "post": {
+        "description": "Stop push alerts on this phone (sign-out). Only your own phone can be removed.",
+        "operationId": "remove_device_api_v1_alerts_devices_remove_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Device",
         "tags": [
           "alerts"
         ]

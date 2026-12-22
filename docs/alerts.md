@@ -1,7 +1,42 @@
 # Alerts
 
-Citizens follow a **saved area** (a circle up to 3 km) or a **planned trip** (a route
-from `POST /routes/plan`) and get alerts in the app, live, and (later) on the phone.
+Citizens follow a **saved area** (a circle up to 3 km), a **live trip** (a route from
+`POST /routes/plan`), or a **planned trip** they take at a usual time, and get alerts in
+the app, live, and (later) on the phone.
+
+## Planned trips
+
+`POST /alerts/subscriptions` with `kind: "PLANNED"` and a `plan`:
+
+```json
+{"kind": "PLANNED", "name": "Office",
+ "plan": {"origin": {"lat": 27.7172, "lon": 85.3240},
+          "destination": {"lat": 27.6857, "lon": 85.3130},
+          "vehicle": "MOTORCYCLE", "mode": "FASTEST",
+          "departs_at": "08:15", "days": [0, 1, 2, 3, 4],
+          "before_minutes": 60, "after_minutes": 30}}
+```
+
+* `departs_at` is local time (`DISPLAY_TIMEZONE`, default Asia/Kathmandu); `days` are
+  weekdays, 0 is Monday (empty: every day).
+* On save, the **normal route** (no road problems) is planned once. Its stretches,
+  rain cells, `normal_duration_seconds` and `normal_distance_m` are stored with the
+  subscription. A planned trip does not expire; remove it to stop.
+* The **trip window** runs from `before_minutes` before the usual departure to
+  `after_minutes` after it. During the window, every alert run checks the route's
+  stretches. A stretch counts as blocked when an official closure is in effect on it,
+  or its latest rules verdict is CLOSED or LIKELY_BLOCKED and is not older than
+  `trip_alert_verdict_max_age` (6 h; verdicts are only written when they change).
+  This catches a road that turned bad during the window, and one that turned bad
+  overnight, as soon as the window opens.
+* The alert says which road, the usual departure time, and how much longer the trip
+  takes on the route planned **now** around today's problems (official closures and
+  current evidence, as `POST /routes/plan` would), or that no route was found. The
+  numbers are in `data`: `normal_duration_seconds`, `reroute_duration_seconds`,
+  `delay_seconds`, `reroute_found`, `affected_stretches`, `departs_at`.
+* One alert per departure and status: one for LIKELY_BLOCKED, and one more if it
+  gets worse to CLOSED. The usual quiet period and hourly limit apply. Rain alerts
+  reach a planned trip only during its window.
 
 ## What makes an alert
 
@@ -42,10 +77,22 @@ project and should be checked by a native speaker before release.
 * **Live:** the job publishes each sent alert on Redis (`civix:alerts`), like trip
   changes. `GET /alerts/events` streams the person's alerts; the existing trip
   stream `GET /routes/{trip_id}/events` adds `event: alert` for that trip.
-* **Phone push:** `app/alerts/push.py` defines `PushDelivery`. `ALERTS_PUSH_PROVIDER`
-  is `none` (default) or `log` (writes to the log). No Expo, FCM or APNs code exists
-  yet; a provider would implement `PushDelivery.send` and be chosen in
-  `push_delivery()`.
+* **Phone push:** `app/alerts/push.py` defines `PushDelivery`. Choose the provider
+  with `CIVIX_PUSH` (or the older `ALERTS_PUSH_PROVIDER`): `none` (default, off),
+  `log` (writes to the log) or `expo`.
+  * **Expo:** the app registers each phone's Expo push token with
+    `POST /alerts/devices` (`{"token", "platform", "language": "en" | "ne"}`) and
+    removes it on sign-out with `POST /alerts/devices/remove`. Each delivered alert is
+    sent to every registered phone of that person, in the phone's language, through
+    `EXPO_PUSH_URL` (Expo's service by default; `EXPO_ACCESS_TOKEN` only if the Expo
+    project requires it). The alert's `push_status` becomes `SENT`, `NO_DEVICE` or
+    `FAILED`. A phone Expo answers `DeviceNotRegistered` for is deleted. A phone
+    registered again by another account moves to that account. At most 10 phones per
+    person.
+  * Tokens are secrets of a kind: they are never written to the log, and answers
+    show only the last four characters (`token_hint`).
+  * Not done yet: Expo's later delivery receipts are not read, so a phone that stops
+    working after Expo accepted a message is removed on the next send instead.
 
 ## CAP 1.2 feed (official only)
 
