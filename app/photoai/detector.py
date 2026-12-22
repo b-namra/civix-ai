@@ -9,6 +9,11 @@ The ONNX file is the plain Ultralytics export of a YOLO detector (see
 with centre-x, centre-y, width, height in input pixels and one score per class.
 Class names come from the export's own metadata (``names``) or a ``<model>.json``
 next to it (``{"names": [...], "model_version": "..."}``).
+
+A model made for photo AI contract 2.0 says so in that file
+(``"contract_version": "2.0"``); its classes must then be the six report
+categories in the contract's order (``PHOTO_CLASSES_V2``), or it is not loaded.
+Each detection is also given the report category its class means.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from app.domain.report_categories import PHOTO_CLASSES_V2, photo_category
 from app.infrastructure.config import settings
 
 
@@ -35,8 +41,10 @@ class Detection:
     box: tuple[float, float, float, float]
 
     def as_dict(self) -> dict[str, Any]:
+        category = photo_category(self.label)
         return {
             "class": self.label,
+            "category": category.value if category else None,
             "confidence": round(self.confidence, 4),
             "box": [round(v, 4) for v in self.box],
         }
@@ -153,6 +161,15 @@ def _names_and_version(path: Path, metadata: dict[str, str]) -> tuple[list[str],
         raw = [raw[k] for k in sorted(raw, key=int)]
     if not raw:
         raise PhotoAIUnavailable("The model has no class names (metadata or .json)")
+    contract = str(info.get("contract_version") or metadata.get("contract_version") or "1.0")
+    if contract == "2.0":
+        expected = [c.value for c in PHOTO_CLASSES_V2]
+        if [str(n).strip().lower() for n in raw] != expected:
+            raise PhotoAIUnavailable(
+                "A contract 2.0 model's classes must be, in order: " + ", ".join(expected)
+            )
+    elif contract != "1.0":
+        raise PhotoAIUnavailable(f"Unknown photo AI contract version {contract!r}")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
     version = str(info.get("model_version") or metadata.get("version") or path.stem)
     return [str(n) for n in raw], f"{version}+{digest}"

@@ -579,6 +579,26 @@ New settings: `RAIN_FORECAST_URL`, `RAIN_FORECAST_CACHE_MINUTES` (30),
 `RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS` (60) and
 `OVERVIEW_HEATMAP_CELL_M` (350).
 
+## 12. Report categories (changed)
+
+Reports now use six categories, the same six the photo classifier predicts, in this
+order: `road_damage`, `garbage`, `illegal_dumping`, `waterlogging`, `obstruction`
+(fallen trees, construction material, debris) and `other`.
+
+- **Requests.** `category_suggested` on a report and `category_correction` on a
+  review take one of the six (`"garbage"`), and still take the older names
+  (`"FALLEN_TREE"`), so older app builds keep working. A report category is stored
+  as `ROAD_DAMAGE`, `GARBAGE` (new), `ILLEGAL_DUMPING`, `WATERLOGGING`,
+  `ROAD_OBSTRUCTION` or `OTHER`.
+- **Answers.** Incidents keep their stored `category`, and public incidents and
+  "my reports" add `report_category` (one of the six). Every older category maps to
+  one: pothole, sinkhole and infrastructure damage are `road_damage`; flood is
+  `waterlogging`; fallen tree, construction disruption and landslide are
+  `obstruction`; utility disruption is `other`.
+- **Photo AI.** Contract 2.0 predicts one of the six, in that class order. Details in
+  [`docs/photo-ai.md`](photo-ai.md).
+- **Database.** Migration `0015_garbage_category` adds `GARBAGE`. No row is changed.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

@@ -50,6 +50,10 @@ CLASS_CONDITION: dict[str, RoadCondition] = {
     "waterlogging": RoadCondition.DIFFICULT,
     "flood": RoadCondition.DANGEROUS,
     "fallen_tree": RoadCondition.IMPASSABLE,
+    # Photo AI contract 2.0 classes. Garbage, illegal dumping and other say nothing.
+    "road_damage": RoadCondition.DIFFICULT,
+    #: An obstruction may be a whole tree or a pile of sand: a photo alone says difficult.
+    "obstruction": RoadCondition.DIFFICULT,
 }
 
 

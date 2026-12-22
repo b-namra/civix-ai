@@ -586,6 +586,7 @@
           "POTHOLE",
           "ROAD_DAMAGE",
           "SINKHOLE",
+          "GARBAGE",
           "ILLEGAL_DUMPING",
           "WATERLOGGING",
           "ROAD_OBSTRUCTION",
@@ -646,6 +647,9 @@
         "properties": {
           "category_correction": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCategory"
+              },
               {
                 "$ref": "#/components/schemas/IncidentCategory"
               },
@@ -802,6 +806,9 @@
         "properties": {
           "category_suggested": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCategory"
+              },
               {
                 "$ref": "#/components/schemas/IncidentCategory"
               },
@@ -1711,6 +1718,19 @@
         ],
         "title": "ReplayRequest",
         "type": "object"
+      },
+      "ReportCategory": {
+        "description": "The six categories a citizen picks from and the photo classifier predicts.\n\nThe order is the photo classifier's class order (photo AI contract 2.0). Every\n``IncidentCategory`` maps to one of these (``app/domain/report_categories.py``),\nso older, finer-grained records stay readable and keep their own category.",
+        "enum": [
+          "road_damage",
+          "garbage",
+          "illegal_dumping",
+          "waterlogging",
+          "obstruction",
+          "other"
+        ],
+        "title": "ReportCategory",
+        "type": "string"
       },
       "ReporterAnswer": {
         "enum": [

@@ -61,6 +61,7 @@ DEFAULT_CATEGORY_OFFICES: Mapping[IncidentCategory, str] = {
     IncidentCategory.FLOOD: MUNICIPALITY,
     IncidentCategory.LANDSLIDE: MUNICIPALITY,
     IncidentCategory.INFRASTRUCTURE_DAMAGE: MUNICIPALITY,
+    IncidentCategory.GARBAGE: WARD_OFFICE,
     IncidentCategory.ILLEGAL_DUMPING: WARD_OFFICE,
     IncidentCategory.FALLEN_TREE: WARD_OFFICE,
     IncidentCategory.UTILITY_DISRUPTION: WARD_OFFICE,

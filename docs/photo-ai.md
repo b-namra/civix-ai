@@ -23,6 +23,34 @@ are in this repository (`.gitignore` refuses `models/`, `*.onnx` and `*.pt`).
   removes a road from routing.
 * Detections weaker than `PHOTO_AI_MIN_CONFIDENCE` (0.25) are dropped.
 
+## Categories and contract 2.0
+
+Citizens and the photo classifier use the same six report categories
+(`ReportCategory`, `app/domain/report_categories.py`), in this order, which is the
+classifier's class order in **photo AI contract 2.0**:
+
+| index | class | stored as (new reports) | older categories that read as it |
+| --- | --- | --- | --- |
+| 0 | `road_damage` | `ROAD_DAMAGE` | `POTHOLE`, `SINKHOLE`, `INFRASTRUCTURE_DAMAGE` |
+| 1 | `garbage` | `GARBAGE` (new) | |
+| 2 | `illegal_dumping` | `ILLEGAL_DUMPING` | |
+| 3 | `waterlogging` | `WATERLOGGING` | `FLOOD` |
+| 4 | `obstruction` | `ROAD_OBSTRUCTION` | `FALLEN_TREE`, `CONSTRUCTION_DISRUPTION`, `LANDSLIDE` |
+| 5 | `other` | `OTHER` | `UTILITY_DISRUPTION` |
+
+Stored rows are not rewritten: an incident keeps its finer category, and the API
+adds `report_category` beside it. A model made for contract 2.0 says so in its
+`best.json` (`{"contract_version": "2.0", "names": [...]}`), and its names must be
+exactly the six classes in this order, or the worker refuses to load it. A model
+without `contract_version` is read as 1.0 (any class names, such as RDD2022's), and
+its classes are mapped to report categories where they mean one (`pothole` and
+`D40` are `road_damage`, `fallen_tree` is `obstruction`). Each stored detection has
+`category` beside `class`. A `road_damage` or `obstruction` photo counts as
+"difficult" for road evidence; `garbage`, `illegal_dumping` and `other` say nothing
+about getting through. `AIAnalysisResult` (contract 2.0) takes `predicted_category`
+or `class_scores` (six scores in this order); a 1.0 result is still read with
+`read_analysis`.
+
 ## Export note for Terminal 1 (YOLO `.pt` to ONNX)
 
 Run this where the trained weights are (Ultralytics installed), with your own

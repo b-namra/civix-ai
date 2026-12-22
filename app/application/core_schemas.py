@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.domain.enums import (
     ApprovalState,
     IncidentCategory,
     PublicVisibilityState,
+    ReportCategory,
     ReviewDecision,
     RoadCondition,
 )
+from app.domain.report_categories import incident_category
+
+#: A category in a request: one of the six report categories (``"garbage"``,
+#: ``"obstruction"``, ...) or, from older clients, an incident category name.
+CategoryIn = Annotated[
+    IncidentCategory,
+    BeforeValidator(incident_category, json_schema_input_type=ReportCategory | IncidentCategory),
+]
 
 
 class ObservationCreate(BaseModel):
     source_id: str | None = Field(default=None, max_length=255)
-    category_suggested: IncidentCategory | None = None
+    category_suggested: CategoryIn | None = None
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     observed_at: datetime
@@ -39,7 +48,7 @@ class MediaUploadCreate(BaseModel):
 
 class IncidentReviewCreate(BaseModel):
     decision: ReviewDecision
-    category_correction: IncidentCategory | None = None
+    category_correction: CategoryIn | None = None
     severity_correction: float | None = Field(default=None, ge=0, le=1)
     evidence_notes: str | None = Field(default=None, max_length=8000)
     verification_result: str | None = Field(default=None, max_length=64)
