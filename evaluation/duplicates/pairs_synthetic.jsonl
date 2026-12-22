@@ -1,0 +1,60 @@
+{"id": "p01", "a": "There is a big pothole in the middle of the road near Baneshwor chowk, bikes are swerving.", "b": "Large pothole at Baneshwor junction, motorcycles keep swerving around it.", "same": true, "note": "en/en paraphrase", "synthetic": true}
+{"id": "p02", "a": "बानेश्वर चोकनजिक सडकको बीचमा ठूलो खाल्डो छ, मोटरसाइकल छल्दै हिँडिरहेका छन्।", "b": "Large pothole at Baneshwor junction, motorcycles keep swerving around it.", "same": true, "note": "ne/en same problem", "synthetic": true}
+{"id": "p03", "a": "बानेश्वर चोकमा ठूलो खाल्डो परेको छ।", "b": "बानेश्वर चोक नजिकै सडकमा गहिरो खाल्डो छ।", "same": true, "note": "ne/ne paraphrase", "synthetic": true}
+{"id": "p04", "a": "Pothole near Kalanki bus stop, water collects in it.", "b": "Pothole near Koteshwor bus stop, water collects in it.", "same": false, "note": "same wording, different place", "synthetic": true}
+{"id": "p05", "a": "A tree has fallen across the road at Maharajgunj, cars cannot pass.", "b": "Fallen tree blocking Maharajgunj road, no vehicles getting through.", "same": true, "note": "en/en paraphrase", "synthetic": true}
+{"id": "p06", "a": "महाराजगञ्जमा रुख ढलेर सडक बन्द भएको छ।", "b": "A tree has fallen across the road at Maharajgunj, cars cannot pass.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p07", "a": "Garbage has not been collected for a week on our street in Kirtipur.", "b": "Rubbish piling up for days in Kirtipur lane, nobody collected it.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p08", "a": "कीर्तिपुरमा एक हप्तादेखि फोहोर उठाइएको छैन।", "b": "Rubbish piling up for days in Kirtipur lane, nobody collected it.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p09", "a": "Water logging at Balkhu after the rain, knee-deep near the bridge.", "b": "Balkhu bridge area flooded, water up to the knees.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p10", "a": "बल्खु पुलनजिक पानी जमेको छ, घुँडासम्म पानी।", "b": "Balkhu bridge area flooded, water up to the knees.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p11", "a": "Streetlight not working on Ring Road near Chabahil for three nights.", "b": "Ring Road at Chabahil is dark, the street lamps are out.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p12", "a": "Streetlight not working on Ring Road near Chabahil for three nights.", "b": "Big pothole on Ring Road near Chabahil.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p13", "a": "चाबहिलनजिक रिङरोडमा बत्ती बलेको छैन।", "b": "चाबहिल रिङरोडमा ठूलो खाल्डो छ।", "same": false, "note": "ne same place, different problem", "synthetic": true}
+{"id": "p14", "a": "Landslide debris on the road to Nagarkot, one lane open.", "b": "Mud and rocks from a landslide partly block the Nagarkot road.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p15", "a": "नगरकोट जाने बाटोमा पहिरो खसेको छ, एउटा लेन मात्र खुला।", "b": "Mud and rocks from a landslide partly block the Nagarkot road.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p16", "a": "Sewage overflowing on the street in Thamel near the temple.", "b": "Drain water spilling onto Thamel road beside the temple.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p17", "a": "Sewage overflowing on the street in Thamel near the temple.", "b": "Garbage dumped beside the temple in Thamel.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p18", "a": "Broken manhole cover at New Baneshwor, very dangerous at night.", "b": "Open manhole near New Baneshwor, someone could fall in.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p19", "a": "नयाँ बानेश्वरमा ढलको ढकनी फुटेको छ, राति खतरनाक।", "b": "Open manhole near New Baneshwor, someone could fall in.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p20", "a": "Road construction left the road dug up in Jawalakhel with no signs.", "b": "Jawalakhel road dug up for works and not marked.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p21", "a": "Road construction left the road dug up in Jawalakhel with no signs.", "b": "Road dug up for works in Lagankhel, not marked.", "same": false, "note": "same problem type, different place", "synthetic": true}
+{"id": "p22", "a": "Water pipe burst at Patan Dhoka, water flowing on the road.", "b": "Broken water main near Patan Dhoka, the street is wet.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p23", "a": "पाटन ढोकामा पानीको पाइप फुटेको छ।", "b": "Broken water main near Patan Dhoka, the street is wet.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p24", "a": "Stray dogs attacking people near the Swayambhu stairs.", "b": "Packs of street dogs chasing walkers at Swayambhu steps.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p25", "a": "Traffic light at Thapathali not working, police not there.", "b": "Thapathali signal is off and there is no traffic police.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p26", "a": "थापाथलीमा ट्राफिक बत्ती चलेको छैन।", "b": "Thapathali signal is off and there is no traffic police.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p27", "a": "Traffic light at Thapathali not working, police not there.", "b": "Traffic light at Tripureshwor not working.", "same": false, "note": "same problem, neighbouring place", "synthetic": true}
+{"id": "p28", "a": "Footpath tiles broken at Durbar Marg, people trip.", "b": "Pavement slabs cracked on Durbar Marg, pedestrians tripping.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p29", "a": "Footpath tiles broken at Durbar Marg, people trip.", "b": "Footpath blocked by parked motorbikes at Durbar Marg.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p30", "a": "Drain blocked with plastic at Kalimati vegetable market.", "b": "Kalimati market drain clogged with plastic waste.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p31", "a": "कालीमाटी तरकारी बजारमा ढल प्लास्टिकले थुनिएको छ।", "b": "Kalimati market drain clogged with plastic waste.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p32", "a": "Bridge railing damaged at Sankhamul, one side missing.", "b": "Sankhamul bridge guardrail broken, part of it gone.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p33", "a": "Bridge railing damaged at Sankhamul, one side missing.", "b": "Flood water rising under Sankhamul bridge.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p34", "a": "Electric pole leaning dangerously over the road at Gongabu.", "b": "Gongabu: power pole tilting over the street, might fall.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p35", "a": "गोंगबुमा बिजुलीको खम्बा सडकतिर ढल्किएको छ।", "b": "Gongabu: power pole tilting over the street, might fall.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p36", "a": "Electric pole leaning dangerously over the road at Gongabu.", "b": "Electric pole leaning over the road at Samakhushi.", "same": false, "note": "same problem, different place", "synthetic": true}
+{"id": "p37", "a": "Huge crowd and loud music at night in Jhamsikhel.", "b": "Pothole near Jhamsikhel.", "same": false, "note": "unrelated", "synthetic": true}
+{"id": "p38", "a": "सडकमा ठूलो खाल्डो छ।", "b": "फोहोर उठाइएको छैन।", "same": false, "note": "ne unrelated, no place", "synthetic": true}
+{"id": "p39", "a": "Pothole.", "b": "Pothole here.", "same": false, "note": "too short to say (expected: no score)", "synthetic": true}
+{"id": "p40", "a": "Road flooded at Teku, cars stuck.", "b": "Teku road under water, vehicles stranded.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p41", "a": "टेकुमा सडक डुबेको छ, गाडी अड्किएका छन्।", "b": "Teku road under water, vehicles stranded.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p42", "a": "Road flooded at Teku, cars stuck.", "b": "Road flooded at Tinkune, cars stuck.", "same": false, "note": "same wording, different place", "synthetic": true}
+{"id": "p43", "a": "Fallen electric wire on the road at Lazimpat, sparks.", "b": "Live wire lying on Lazimpat road, sparking.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p44", "a": "Fallen electric wire on the road at Lazimpat, sparks.", "b": "Tree branch fallen on the road at Lazimpat.", "same": false, "note": "same place, different hazard", "synthetic": true}
+{"id": "p45", "a": "Public toilet at Ratnapark is locked and dirty.", "b": "Ratnapark public toilet closed and filthy.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p46", "a": "रत्नपार्कको सार्वजनिक शौचालय बन्द र फोहोर छ।", "b": "Ratnapark public toilet closed and filthy.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p47", "a": "Sinkhole opened on the road at Chobhar, about a metre wide.", "b": "A one-metre hole has suddenly appeared in the Chobhar road.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p48", "a": "Sinkhole opened on the road at Chobhar, about a metre wide.", "b": "Landslide near Chobhar gorge.", "same": false, "note": "nearby, different problem", "synthetic": true}
+{"id": "p49", "a": "Speed breaker painted badly at Kupondole, bikes crash.", "b": "Unmarked speed bump at Kupondole causing bike accidents.", "same": true, "note": "en/en", "synthetic": true}
+{"id": "p50", "a": "कुपण्डोलमा स्पिड ब्रेकर नदेखिने छ, बाइक लडिरहेका छन्।", "b": "Unmarked speed bump at Kupondole causing bike accidents.", "same": true, "note": "ne/en", "synthetic": true}
+{"id": "p51", "a": "कलंकी बसपार्कनजिक खाल्डो छ, पानी जम्छ।", "b": "कोटेश्वर बसपार्कनजिक खाल्डो छ, पानी जम्छ।", "same": false, "note": "ne same wording, different place", "synthetic": true}
+{"id": "p52", "a": "महाराजगञ्जमा रुख ढलेर सडक बन्द भएको छ।", "b": "महाराजगञ्जमा सडकबत्ती बलेको छैन।", "same": false, "note": "ne same place, different problem", "synthetic": true}
+{"id": "p53", "a": "बल्खु पुलनजिक पानी जमेको छ।", "b": "बल्खुमा फोहोर थुप्रिएको छ।", "same": false, "note": "ne same place, different problem", "synthetic": true}
+{"id": "p54", "a": "Garbage not collected in Kirtipur for a week.", "b": "Garbage not collected in Bhaktapur for a week.", "same": false, "note": "same wording, different place", "synthetic": true}
+{"id": "p55", "a": "Broken manhole cover at New Baneshwor.", "b": "Broken manhole cover at Old Baneshwor.", "same": false, "note": "neighbouring place names", "synthetic": true}
+{"id": "p56", "a": "Water pipe burst at Patan Dhoka.", "b": "Electric pole fallen at Patan Dhoka.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p57", "a": "थापाथलीमा ट्राफिक बत्ती चलेको छैन।", "b": "त्रिपुरेश्वरमा ट्राफिक बत्ती चलेको छैन।", "same": false, "note": "ne same problem, neighbouring place", "synthetic": true}
+{"id": "p58", "a": "Stray dogs near the Swayambhu stairs.", "b": "Pothole near the Swayambhu stairs.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p59", "a": "Teku road under water, vehicles stranded.", "b": "Teku road dug up for pipe works.", "same": false, "note": "same place, different problem", "synthetic": true}
+{"id": "p60", "a": "Ratnapark public toilet closed and filthy.", "b": "Ratnapark footpath tiles broken.", "same": false, "note": "same place, different problem", "synthetic": true}

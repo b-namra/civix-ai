@@ -39,6 +39,11 @@ photo-ai = [
     "numpy>=1.26",
     "pillow>=10.0",
 ]
+# Duplicate reports: a multilingual sentence model for report text (downloaded at
+# runtime into the Hugging Face cache, never into git). Pulls in PyTorch.
+duplicate-text = [
+    "sentence-transformers>=3.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

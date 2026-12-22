@@ -59,3 +59,6 @@ frontend/screenshots/
 models/
 *.onnx
 *.pt
+
+# Fetched road risk table (scripts/fetch_risk_table.py)
+data/risk/

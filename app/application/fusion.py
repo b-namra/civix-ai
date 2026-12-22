@@ -75,6 +75,10 @@ class LearnedMatcher(Protocol):
     and road, and it can stand in for a matching road or photo. It never merges on its
     own: the score threshold and the category rules still apply, and anything
     uncertain still goes to a person.
+
+    It is asked even when the pair has a photo score (``report.embedding_similarity``),
+    and should fold that score into its own; a photo score of 0.80 or more still
+    corroborates by itself, whatever the matcher says.
     """
 
     version: str
@@ -138,7 +142,11 @@ class FusionCandidate:
     longitude: float
     observed_at: datetime
     road_segment_id: str | None = None
+    #: Photo similarity of the pair, when known (the report side carries it).
     embedding_similarity: float | None = None
+    #: What the people said: the report's description, or the incident's reports'.
+    #: Only a learned matcher reads it.
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -209,16 +217,17 @@ def evaluate_fusion(
     road_match: bool | None = None
     if observation.road_segment_id and incident.road_segment_id:
         road_match = observation.road_segment_id == incident.road_segment_id
-    embedding: float | None = None
-    similarity_source: str | None = None
+    photo: float | None = None
     if observation.embedding_similarity is not None:
-        embedding = max(0.0, min(1.0, observation.embedding_similarity))
-        similarity_source = "image"
-    elif (matcher := get_matcher()) is not None:
+        photo = max(0.0, min(1.0, observation.embedding_similarity))
+    embedding, similarity_source = photo, ("image" if photo is not None else None)
+    if (matcher := get_matcher()) is not None:
         learned = matcher.similarity(observation, incident)
         if learned is not None:
             embedding = max(0.0, min(1.0, float(learned)))
-            similarity_source = f"matcher:{matcher.version}"
+            similarity_source = f"matcher:{matcher.version}" + (
+                "+image" if photo is not None else ""
+            )
 
     signals: dict[str, tuple[float, float | None]] = {
         "category": (
@@ -238,7 +247,10 @@ def evaluate_fusion(
     total_weight = sum(weight for weight, _ in available)
     score = round(sum(weight * value for weight, value in available) / total_weight, 4)
 
-    image_corroborates = embedding is not None and embedding >= config.corroborating_similarity
+    image_corroborates = any(
+        value is not None and value >= config.corroborating_similarity
+        for value in (photo, embedding)
+    )
     # Category, distance and time exist for every comparable pair, so on their
     # own they are thin evidence. Only an agreeing road or photo adds to them.
     corroborated = road_match is True or image_corroborates

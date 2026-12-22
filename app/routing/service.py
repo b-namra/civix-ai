@@ -419,7 +419,45 @@ def build_live_service() -> RoutingService:
     from app.roadevidence.rain import SqlRainSource
 
     board.rain = SqlRainSource(session, stretch_locator(service))
+    if isinstance(risk, FileRiskSource):
+        risk.ways = NetworkWayIndex(service)
     return service
+
+
+class NetworkWayIndex:
+    """OSM ways behind each routing stretch on the service's current map (and back)."""
+
+    def __init__(self, service: RoutingService) -> None:
+        self.service = service
+        self._key: int | None = None
+        self._ways: dict[str, tuple[int, ...]] = {}
+        self._stretches: dict[int, list[str]] = {}
+
+    async def _index(self) -> None:
+        try:
+            network = await self.service.network()
+        except RoutingError:
+            self._key, self._ways, self._stretches = None, {}, {}
+            return
+        if self._key == id(network):
+            return
+        ways: dict[str, set[int]] = {}
+        for edge in network.edges:
+            ways.setdefault(edge.physical_segment_id, set()).update(edge.osm_way_ids)
+        back: dict[int, list[str]] = {}
+        for stretch, ids in ways.items():
+            for way in ids:
+                back.setdefault(way, []).append(stretch)
+        self._ways = {k: tuple(sorted(v)) for k, v in ways.items()}
+        self._stretches, self._key = back, id(network)
+
+    async def ways(self, stretch_id: str) -> tuple[int, ...]:
+        await self._index()
+        return self._ways.get(stretch_id, ())
+
+    async def stretches(self, way_id: int) -> list[str]:
+        await self._index()
+        return self._stretches.get(way_id, [])
 
 
 def stretch_locator(

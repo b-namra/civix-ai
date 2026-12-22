@@ -192,11 +192,23 @@ class Settings(BaseSettings):
     rain_ingest_minutes: float = 15.0
     rain_feed_max_age_minutes: float = 90.0
     rain_request_timeout_seconds: float = 20.0
+    #: The overview's rain forecast (next 24 h, Open-Meteo, same grid). Kept this long.
+    rain_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+    rain_forecast_cache_minutes: float = 30.0
+    rain_forecast_timeout_seconds: float = 10.0
+    #: GET /overview: answers are cached this long, and its heatmap uses this cell size.
+    overview_cache_seconds: float = 60.0
+    overview_heatmap_cell_m: float = 350.0
     #: Sign-up without a municipality uses this one (e.g. "KMC" in the demo). None: required.
     default_municipality_code: str | None = None
     #: Duplicate reports: an optional learned matcher, as "package.module:attribute"
     #: (see ``LearnedMatcher`` in app/application/fusion.py). Unset: rules only.
     duplicate_matcher: str | None = None
+    #: The text matcher's sentence model (sentence-transformers name; downloaded at
+    #: runtime into the Hugging Face cache, never into git) and the raw cosine at which
+    #: report texts count as corroborating (set from scripts/eval_duplicate_matcher.py).
+    duplicate_text_model: str = "intfloat/multilingual-e5-small"
+    duplicate_text_threshold: float = 0.88
     #: Where scripts/fetch_replay_rain.py saves historical rain for replay scenarios
     #: (fetched data, not kept in git).
     replay_rain_dir: str = "data/replay-rain"
@@ -215,8 +227,16 @@ class Settings(BaseSettings):
     #: Where live alerts travel between the worker and API processes. ``redis`` (default)
     #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
     alert_stream_store: Literal["redis", "memory"] = "redis"
-    #: Phone push. ``none``: off. ``log``: write each push to the log (no provider yet).
-    alerts_push_provider: Literal["none", "log"] = "none"
+    #: Phone push. ``none``: off. ``log``: write each push to the log. ``expo``: send
+    #: through Expo's push service to the devices people registered.
+    alerts_push_provider: Literal["none", "log", "expo"] = "none"
+    #: CIVIX_PUSH=expo (or log, none) chooses the push provider too, and wins when set.
+    civix_push: Literal["none", "log", "expo"] | None = None
+    #: Expo push service. The access token is only needed when the Expo project has
+    #: "enhanced push security" on; keep it in the environment, never in git.
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    expo_access_token: str | None = None
+    expo_timeout_seconds: float = 10.0
     #: CAP feed: the sender id and name in every message (``/alerts/cap.xml``).
     cap_sender: str = "civix-ai.local"
     cap_sender_name: str = "Civix AI (official road and incident alerts)"

@@ -175,6 +175,56 @@
         "title": "DemoScenarioRequest",
         "type": "object"
       },
+      "DeviceRemoval": {
+        "properties": {
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRemoval",
+        "type": "object"
+      },
+      "DeviceRequest": {
+        "properties": {
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "ne"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "platform": {
+            "default": "unknown",
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "unknown"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRequest",
+        "type": "object"
+      },
       "EvidenceStatus": {
         "description": "Server-controlled road evidence lifecycle.",
         "enum": [
@@ -536,6 +586,7 @@
           "POTHOLE",
           "ROAD_DAMAGE",
           "SINKHOLE",
+          "GARBAGE",
           "ILLEGAL_DUMPING",
           "WATERLOGGING",
           "ROAD_OBSTRUCTION",
@@ -596,6 +647,9 @@
         "properties": {
           "category_correction": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCategory"
+              },
               {
                 "$ref": "#/components/schemas/IncidentCategory"
               },
@@ -752,6 +806,9 @@
         "properties": {
           "category_suggested": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCategory"
+              },
               {
                 "$ref": "#/components/schemas/IncidentCategory"
               },
@@ -1210,6 +1267,81 @@
         "title": "PlaceStatus",
         "type": "object"
       },
+      "PlanRequest": {
+        "description": "A trip taken at a usual time. Times are local (``DISPLAY_TIMEZONE``).",
+        "properties": {
+          "after_minutes": {
+            "default": 30,
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "After Minutes",
+            "type": "integer"
+          },
+          "before_minutes": {
+            "default": 60,
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "Before Minutes",
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "title": "Days",
+            "type": "array"
+          },
+          "departs_at": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Departs At",
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RoutingMode",
+            "default": "FASTEST"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/Vehicle",
+            "default": "CAR"
+          }
+        },
+        "required": [
+          "origin",
+          "destination",
+          "departs_at"
+        ],
+        "title": "PlanRequest",
+        "type": "object"
+      },
+      "PointIn": {
+        "properties": {
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "PointIn",
+        "type": "object"
+      },
       "PositionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1586,6 +1718,19 @@
         ],
         "title": "ReplayRequest",
         "type": "object"
+      },
+      "ReportCategory": {
+        "description": "The six categories a citizen picks from and the photo classifier predicts.\n\nThe order is the photo classifier's class order (photo AI contract 2.0). Every\n``IncidentCategory`` maps to one of these (``app/domain/report_categories.py``),\nso older, finer-grained records stay readable and keep their own category.",
+        "enum": [
+          "road_damage",
+          "garbage",
+          "illegal_dumping",
+          "waterlogging",
+          "obstruction",
+          "other"
+        ],
+        "title": "ReportCategory",
+        "type": "string"
       },
       "ReporterAnswer": {
         "enum": [
@@ -2976,7 +3121,8 @@
           "kind": {
             "enum": [
               "AREA",
-              "TRIP"
+              "TRIP",
+              "PLANNED"
             ],
             "title": "Kind",
             "type": "string"
@@ -3012,6 +3158,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "radius_m": {
             "anyOf": [
@@ -3499,6 +3655,170 @@
           }
         },
         "summary": "Cap Message",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices": {
+      "get": {
+        "operationId": "my_devices_api_v1_alerts_devices_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response My Devices Api V1 Alerts Devices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Devices",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "post": {
+        "description": "Register this phone for push alerts. A token already registered moves to you.",
+        "operationId": "register_device_api_v1_alerts_devices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Device Api V1 Alerts Devices Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Device",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices/remove": {
+      "post": {
+        "description": "Stop push alerts on this phone (sign-out). Only your own phone can be removed.",
+        "operationId": "remove_device_api_v1_alerts_devices_remove_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Device",
         "tags": [
           "alerts"
         ]
@@ -7394,6 +7714,89 @@
         ]
       }
     },
+    "/api/v1/overview": {
+      "get": {
+        "description": "The whole city at a glance, with no personal data.\n\n- **heatmap**: open public incidents counted on a fixed grid of about 350 m;\n  cells with fewer than 3 are hidden. No individual locations, ids or reporters.\n- **roads**: count and km of roads closed, restricted, likely blocked, in caution,\n  and flood-prone (relative; scaled by live rain), with a light GeoJSON layer.\n- **warnings**: official closures starting in the next 72 h, active official\n  alerts, and forecast rain above the reporting threshold in the next 24 h.\n- **areas**: the same per municipality, and per ward where wards are loaded.\n- **sources**: when each input last changed or was fetched.",
+        "operationId": "city_overview_api_v1_overview_get",
+        "parameters": [
+          {
+            "description": "Only this incident category (heatmap and area counts).",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IncidentCategory"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this incident category (heatmap and area counts).",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "Heatmap: incidents last seen within this time.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "description": "Heatmap: incidents last seen within this time.",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "title": "Window",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the GeoJSON layer of roads that are not OK.",
+            "in": "query",
+            "name": "include_layer",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include the GeoJSON layer of roads that are not OK.",
+              "title": "Include Layer",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response City Overview Api V1 Overview Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "City Overview",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
     "/api/v1/places/nearest": {
       "get": {
         "operationId": "places_nearest_api_v1_places_nearest_get",
@@ -8862,6 +9265,77 @@
         ]
       }
     },
+    "/api/v1/routing/flood-prone": {
+      "get": {
+        "description": "Map layer: stretches the risk table ranks as flood-prone (relative), with the\nlive rain scale. Assessed stretches only. GeoJSON LineStrings.",
+        "operationId": "flood_prone_roads_api_v1_routing_flood_prone_get",
+        "parameters": [
+          {
+            "description": "west,south,east,north in degrees",
+            "in": "query",
+            "name": "bbox",
+            "required": true,
+            "schema": {
+              "description": "west,south,east,north in degrees",
+              "title": "Bbox",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_percentile",
+            "required": false,
+            "schema": {
+              "default": 80,
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Min Percentile",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Flood Prone Roads Api V1 Routing Flood Prone Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flood Prone Roads",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
     "/api/v1/routing/network": {
       "get": {
         "description": "What map the router is using: source, import version, size and bounds.",
@@ -8905,6 +9379,30 @@
           }
         },
         "summary": "Rain Status",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
+    "/api/v1/routing/risk-table": {
+      "get": {
+        "description": "Which risk table is loaded (from ROAD_RISK_TABLE_FILE), how big, and how old.",
+        "operationId": "risk_table_status_api_v1_routing_risk_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Risk Table Status Api V1 Routing Risk Table Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Risk Table Status",
         "tags": [
           "routing"
         ]

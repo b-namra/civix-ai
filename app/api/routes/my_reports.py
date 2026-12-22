@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.core_models import IncidentObservation, MediaAsset, ObservationMedia
 from app.domain.enums import IncidentStatus, PublicVerificationState
 from app.domain.models import Incident, IncidentEvent, Observation
+from app.domain.report_categories import report_category
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.infrastructure.media_links import signed_download
@@ -152,6 +153,7 @@ async def my_reports(
                 "category": observation.submitter_category.value
                 if observation.submitter_category
                 else None,
+                "report_category": report_category(observation.submitter_category),
                 "description": observation.description,
                 "latitude": point.y if point else None,
                 "longitude": point.x if point else None,

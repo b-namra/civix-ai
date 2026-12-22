@@ -247,6 +247,31 @@ New: `GET /routing/rain` (public): whether live rain is in use.
 table has no effect on routes, and assessments show the reason
 `RAIN_FEED_DOWN`. Show the attribution wherever rain-based risk is shown.
 
+### Flood-prone roads (new, public)
+
+The passability model's risk table (`road_stretch_risk.csv.gz` from the public branch
+`ml/passability-public`, fetched with `scripts/fetch_risk_table.py`) is loaded at
+startup from `ROAD_RISK_TABLE_FILE`. The app shows it as **"flood-prone
+(relative)"**: a percentile ranking of how prone a road is to reported problems, not
+a probability of flooding, scaled by live rain with the rules' reporting-rate
+heuristic. Stretches the model did not assess show nothing.
+
+* `GET /routing/stretches/{id}/assessment` adds `flood_prone`: `null`, or
+  `{"label": "flood-prone (relative)", "percentile", "confidence" (at most 0.65),
+  "rain_scale" (0 to 1), "rain_available", "active" (rain scale above 0),
+  "weight_now" (what it adds to the caution score now), "note"}`.
+* `GET /routing/flood-prone?bbox=west,south,east,north&min_percentile=80&limit=2000`:
+  a GeoJSON `FeatureCollection` of LineStrings for the map, with the same properties
+  plus `road_stretch_id` and `name`; `truncated` is true past `limit`. The box is at
+  most 0.25 square degrees (`422` otherwise).
+* `GET /routing/risk-table`: what is loaded (`file`, `rows`, `assessed_rows`,
+  `id_scheme`, `static`, `loaded_at`), or `{"loaded": false}`.
+
+The table's ids are OSM way parts (`<way id>-<k>`), so each map stretch takes the
+highest-risk assessed part of the OSM ways it was built from (a way-level
+approximation; the file has no geometry). On the full Kathmandu import this matches
+78,343 of 93,382 stretches (84%).
+
 ## 4. Live trips (new)
 
 Plan a route, then follow it with its `id` as the trip id:
@@ -390,6 +415,21 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
   `merge_distance_area_m` 40), all in `rules.Params`. Point problems also need a
   matching road or photo, or a learned matcher's score (`DUPLICATE_MATCHER`, none by
   default); anything uncertain goes to `GET /duplicates`.
+* Report-text matcher (new, off by default):
+  `DUPLICATE_MATCHER=app.duplicates.text_matcher:TextMatcher` compares report texts
+  with a multilingual sentence model (`DUPLICATE_TEXT_MODEL`, default
+  `intfloat/multilingual-e5-small`, Nepali and English; needs the optional
+  `duplicate-text` extra; downloaded at runtime, never in git) and combines it with
+  the photo-similarity score when there is one. Text alone scores at most 0.79, under
+  fusion's 0.80 corroboration level, so it never stands in for a matching road or
+  photo and never merges on its own. `DUPLICATE_TEXT_THRESHOLD` (0.88, not yet
+  calibrated on the model) is the raw cosine that counts as similar;
+  `scripts/eval_duplicate_matcher.py` measures precision and recall on
+  `evaluation/duplicates/pairs_synthetic.jsonl` (60 synthetic pairs). A merge's
+  `factors.similarity_source` says `matcher:text:<model>@<threshold>` when it was used
+  (with `+image` when a photo score was folded in). The pipeline gives it the new
+  report's description and the incident's three latest report descriptions. A photo
+  score of 0.80 or more still corroborates on its own.
 * Responsible office: a ward problem names its ward (`"Ward Office, ward 5"`), from
   the ward boundary in the incident's own municipality; if the municipality's wards
   are loaded and none contains it, the municipal office takes it. An office an official
@@ -453,11 +493,14 @@ at most 6 alerts an hour are sent live or to the phone; the rest are listed with
 
 | Endpoint | Body | Answer |
 | --- | --- | --- |
-| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS` |
+| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); planned trip: `{"kind": "PLANNED", "name", "plan": {"origin", "destination", "vehicle"?, "mode"?, "departs_at": "HH:MM", "days"?, "before_minutes"?, "after_minutes"?}}`; `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS`, `422` with a routing code when the planned trip has no route |
 | `GET /alerts/subscriptions` | | the active ones |
 | `DELETE /alerts/subscriptions/{id}` | | `204` (past alerts stay listed) |
 | `GET /alerts?unread_only=&limit=&before=` | | `{"unread", "alerts": [Alert]}`, newest first |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | | the alert / `{"marked"}` |
+| `POST /alerts/devices` | `{"token": "ExponentPushToken[...]", "platform"?: "ios" \| "android" \| "web" \| "unknown", "language"?: "en" \| "ne"}` | `201` device (`id`, `token_hint` with the last 4 characters only, `platform`, `language`, times); `409 TOO_MANY_DEVICES` (10); `422` not an Expo token |
+| `GET /alerts/devices` | | `{"push_provider", "devices": [...]}` |
+| `POST /alerts/devices/remove` | `{"token"}` | `204` (only your own phone) |
 | `GET /alerts/events` | `Authorization` header | Server-Sent Events: `event: ready`, then `event: alert` (data is an `Alert`, `id` its id), keep-alives every 15 s |
 | `GET /alerts/cap.xml` | public | Atom feed of CAP 1.2 messages, **official alerts only** |
 | `GET /alerts/cap/{identifier}.xml` | public | one CAP 1.2 message (`application/cap+xml`) |
@@ -467,22 +510,109 @@ null for rain), `source` (`OFFICIAL`, `CITIZEN_REPORTS`, `RAIN_HEURISTIC`),
 `stretch_id`, `subscription_id`, `title` and `body` (each `{"en", "ne"}`), `data`,
 `delivery`, `push_status`, `created_at`, `read_at`.
 
+### Planned trips (new)
+
+A planned trip (`kind: "PLANNED"`) is a trip taken at a usual local time. Its normal
+route is planned once on save; the subscription now shows `plan` with
+`normal_duration_seconds` and `normal_distance_m` added. From `before_minutes` (60)
+before the usual departure to `after_minutes` (30) after it, a road on that route that
+is `CLOSED` or `LIKELY_BLOCKED` sends one alert per departure and status (same quiet
+period and hourly limit). Its `data` adds `trip: "PLANNED"`, `departs_at`,
+`affected_stretches`, `normal_duration_seconds`, `reroute_duration_seconds`,
+`delay_seconds` and `reroute_found`. Planned trips don't expire. Details in
+[`docs/alerts.md`](alerts.md).
+
 A trip subscription stops after 24 hours unless `expires_at` says otherwise. The
 CAP feed holds published incident alerts and official road closures in effect, with
 public fields only (no staff names or notes); citizen verdicts, photo AI and rain
-never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
-(default) or `log`; no provider is connected yet.
+never appear in it. Phone push is off by default; `CIVIX_PUSH=expo` sends through
+Expo to the phones registered with `/alerts/devices` (`log` writes to the log). An
+alert's `push_status` is then `SENT`, `NO_DEVICE` or `FAILED`.
+
+## 11. City overview (new, public)
+
+`GET /overview` is one public, read-only answer for the city map's home screen. It
+needs no sign-in, carries no personal data, and is the same for everyone, so it is
+sent with `Cache-Control: public, max-age=60` and cached on the server for 60 s per
+filter.
+
+| Query | Default | Meaning |
+| --- | --- | --- |
+| `category` | all | one incident category, for the heatmap and the area counts |
+| `window` | `7d` | `24h`, `7d` or `30d`: heatmap incidents last seen within this time |
+| `include_layer` | `true` | `false` leaves out the GeoJSON layer of roads (smaller answer) |
+
+The answer has these parts:
+
+- **`heatmap`**: open public incidents (not private, suppressed, resolved or
+  dismissed) counted on a fixed grid of about 350 m (`cell_m`). Each cell gives its
+  own centre and bounds, `count`, `by_category` and `intensity` (0 to 1, log-scaled
+  against the busiest cell). A cell with fewer than 3 incidents is left out
+  (`min_cell_count`, `hidden_cells`). No incident id, location, text or reporter is
+  ever returned, and the caller can't change the grid.
+- **`roads`**: `statuses` gives `count` and `km` for `CLOSED` (active official
+  closure), `RESTRICTED` (other active official update), `LIKELY_BLOCKED` and
+  `CAUTION` (the newest road-evidence verdict, if under 6 h old), and `FLOOD_PRONE`
+  (risk-table percentile 80 or more; a relative ranking, not a flood probability),
+  with `raining_count`, `raining_km` and `rain_weighted_km` scaled by live rain.
+  `layer` is a GeoJSON FeatureCollection of the roads that are not OK, worst first,
+  at most 2,000 lines of at most 25 points; a flood-prone road is on it only while
+  it is raining on it. Without the imported road network, `km` and `layer` are null.
+- **`warnings`**: `scheduled_closures` (official closures that start within the next
+  72 h, with road names, cause, times and geometry, and no staff note or name),
+  `official_alerts` (published, unexpired alerts), and `rain_forecast`: the next
+  24 h of Open-Meteo forecast for each rain-grid cell, listing cells at or above
+  30 mm in 3 h or 50 mm in 24 h as "forecast rain above reporting threshold". These
+  are reporting-rate thresholds, not flood predictions. When the forecast feed is
+  down, `available` is false, `message` says so, and no rain warnings are listed.
+- **`areas`**: per municipality, and per ward where wards are loaded: open incidents
+  by category, roads not OK by status, and active warnings (official alerts,
+  scheduled closures, forecast rain cells). Roads and forecast cells are placed by
+  the loaded boundaries; anything outside every boundary is in a last entry with
+  `municipality: null`.
+- **`generated_at`** and **`sources`**: when incidents, road verdicts, official road
+  updates and alerts last changed, whether live rain and the forecast are available
+  and when they were last fetched, which risk table is loaded, and the road map's
+  import version.
+
+New settings: `RAIN_FORECAST_URL`, `RAIN_FORECAST_CACHE_MINUTES` (30),
+`RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS` (60) and
+`OVERVIEW_HEATMAP_CELL_M` (350).
+
+## 12. Report categories (changed)
+
+Reports now use six categories, the same six the photo classifier predicts, in this
+order: `road_damage`, `garbage`, `illegal_dumping`, `waterlogging`, `obstruction`
+(fallen trees, construction material, debris) and `other`.
+
+- **Requests.** `category_suggested` on a report and `category_correction` on a
+  review take one of the six (`"garbage"`), and still take the older names
+  (`"FALLEN_TREE"`), so older app builds keep working. A report category is stored
+  as `ROAD_DAMAGE`, `GARBAGE` (new), `ILLEGAL_DUMPING`, `WATERLOGGING`,
+  `ROAD_OBSTRUCTION` or `OTHER`.
+- **Answers.** Incidents keep their stored `category`, and public incidents and
+  "my reports" add `report_category` (one of the six). Every older category maps to
+  one: pothole, sinkhole and infrastructure damage are `road_damage`; flood is
+  `waterlogging`; fallen tree, construction disruption and landslide are
+  `obstruction`; utility disruption is `other`.
+- **Photo AI.** Contract 2.0 predicts one of the six, in that class order. Details in
+  [`docs/photo-ai.md`](photo-ai.md).
+- **Database.** Migration `0015_garbage_category` adds `GARBAGE`. No row is changed.
 
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`, `REPLAY_RAIN_DIR`, and for live rain
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
+`DUPLICATE_TEXT_MODEL`, `DUPLICATE_TEXT_THRESHOLD`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
-`RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
+`RAIN_FEED_MAX_AGE_MINUTES`, for the overview `RAIN_FORECAST_URL`,
+`RAIN_FORECAST_CACHE_MINUTES`, `RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS`,
+`OVERVIEW_HEATMAP_CELL_M`, and for photo AI `CIVIX_DAMAGE_MODEL`,
 `PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
-`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CAP_SENDER`,
+`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CIVIX_PUSH`,
+`EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`, `EXPO_TIMEOUT_SECONDS`, `CAP_SENDER`,
 `CAP_SENDER_NAME`. The Celery worker now runs
 `celery -A app.celery_entry.celery_app worker --beat`, which adds the rain, photo AI
 and alert jobs to the existing outbox job.

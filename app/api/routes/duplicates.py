@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,7 +28,10 @@ class MergeCommand(DecisionCommand):
     target_incident_id: UUID
 
 
-async def _commit(session: AsyncSession, action: Awaitable[Any]) -> Any:
+T = TypeVar("T")
+
+
+async def _commit(session: AsyncSession, action: Awaitable[T]) -> T:
     try:
         result = await action
     except duplicate_review.ReviewError as exc:

@@ -15,6 +15,7 @@ from app.application.scoring import civic_pressure
 from app.domain.core_models import Alert, IncidentObservation, MediaAsset, ObservationMedia
 from app.domain.enums import ApprovalState, PublicVerificationState, PublicVisibilityState
 from app.domain.models import Incident, Observation
+from app.domain.report_categories import report_category
 from app.infrastructure.database import get_db
 
 router = APIRouter(tags=["public"])
@@ -48,6 +49,7 @@ async def _serialize(session: AsyncSession, incident: Incident) -> dict[str, Any
     return {
         "id": str(incident.id),
         "category": incident.canonical_category.value,
+        "report_category": report_category(incident.canonical_category),
         "subtype": incident.subtype,
         "latitude": point.latitude if point else None,
         "longitude": point.longitude if point else None,

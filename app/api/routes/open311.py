@@ -48,6 +48,7 @@ _GROUP: dict[IncidentCategory, str] = {
     IncidentCategory.ROAD_OBSTRUCTION: "roads",
     IncidentCategory.CONSTRUCTION_DISRUPTION: "roads",
     IncidentCategory.FALLEN_TREE: "roads",
+    IncidentCategory.GARBAGE: "sanitation",
     IncidentCategory.ILLEGAL_DUMPING: "sanitation",
     IncidentCategory.WATERLOGGING: "water",
     IncidentCategory.FLOOD: "water",

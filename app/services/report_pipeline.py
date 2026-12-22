@@ -21,6 +21,7 @@ from app.application.fusion import (
     FusionResult,
     FusionThresholds,
     evaluate_fusion,
+    get_matcher,
 )
 from app.application.incident_assessment import Assessment, AssessmentInputs, assess
 from app.application.photo_analysis import NoPhotoAnalyser, PhotoAnalyser
@@ -34,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 ROAD_SNAP_DISTANCE_M = 25.0
 MERGE_REVIEW = "MERGE_REVIEW"
+#: How many of an incident's latest report descriptions the text matcher compares with.
+INCIDENT_TEXT_REPORTS = 3
 _ACTOR = "report-pipeline"
 
 
@@ -205,17 +208,21 @@ async def _match_candidates(
         .with_for_update()
     )
     here = to_shape(observation.location)
+    # Report text is only read when a learned matcher is configured.
+    wants_text = get_matcher() is not None
     report = FusionCandidate(
         category=observation.event_category,
         latitude=here.y,
         longitude=here.x,
         observed_at=seen_at,
         road_segment_id=str(road.id) if road else None,
+        text=observation.description if wants_text else None,
     )
     matches = []
     for incident in result.scalars().all():
         there = to_shape(incident.location)
         candidate = FusionCandidate(
+            text=await _incident_text(session, incident.id) if wants_text else None,
             category=incident.canonical_category,
             latitude=there.y,
             longitude=there.x,
@@ -275,6 +282,18 @@ async def _analyse_photos(
         )
     )
     return {"status": "ANALYSED", "model_version": analysis.model_version}
+
+
+async def _incident_text(session: AsyncSession, incident_id: Any) -> str | None:
+    """What the incident's latest reports said, for the learned matcher."""
+    rows = await session.execute(
+        select(Observation.description)
+        .where(Observation.incident_id == incident_id, Observation.description.is_not(None))
+        .order_by(Observation.observed_at.desc())
+        .limit(INCIDENT_TEXT_REPORTS)
+    )
+    texts = [t.strip() for t in rows.scalars().all() if t and t.strip()]
+    return " ".join(texts) or None
 
 
 def _apply_assessment(incident: Incident, road: RoadSegment | None) -> Assessment:

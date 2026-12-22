@@ -108,7 +108,14 @@ async def test_a_photo_is_assessed_stored_and_passed_to_road_evidence(world: Wor
         "fake-damage-1",
         "DIFFICULT",
     )
-    assert row.detections == [{"class": "pothole", "confidence": 0.9, "box": [0.4, 0.4, 0.6, 0.6]}]
+    assert row.detections == [
+        {
+            "class": "pothole",
+            "category": "road_damage",  # its report category (photo AI contract 2.0)
+            "confidence": 0.9,
+            "box": [0.4, 0.4, 0.6, 0.6],
+        }
+    ]
 
     # It is photo evidence for that road, and the rules judge it as any photo.
     result = await board.assess(BC)
