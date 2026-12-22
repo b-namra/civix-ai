@@ -61,6 +61,34 @@ docker compose ... run --rm api python -m app.security.admin \
 Then load the road map (`scripts/import_osm.py`, see `docs/routing-architecture.md`).
 The map itself is never in git.
 
+### Demo data for a presentation (synthetic)
+
+```
+docker compose ... run --rm api python scripts/seed_deploy.py --demo-data
+```
+
+`--demo-data` adds made-up incidents so the map has something to show. There are 66,
+spread over 14 neighbourhoods of the valley at approximate coordinates, in all six
+report categories, with severity scores. Each place fills one heatmap cell. It also
+adds two kinds of road report, filed by three demo reporter accounts:
+- three roads near Kalanki, Koteshwor and Balkhu reported impassable, so the
+  road-evidence rules mark them `LIKELY_BLOCKED`;
+- two roads reported difficult once, which become `CAUTION`.
+
+Nothing is created without the flag, and every row is labelled:
+- each incident is named "demo (synthetic) ...";
+- each incident's observation has `raw_payload = {"demo": true, "synthetic": true}`;
+- each road report's note starts with "demo (synthetic)".
+
+Road reports fade within a few hours, so run the command again shortly before the
+demo. A second run moves the incidents' times back to recent and files the road
+reports again; it adds no duplicates. The road reports need the road map imported
+first. Without it, only the incidents are added.
+
+`--remove-demo-data` deletes the demo incidents and their observations. The demo
+road reports can't be deleted, because that table is append-only. They stay
+labelled and stop counting within 6 hours.
+
 ## 5. nginx and TLS
 
 `/etc/nginx/sites-available/civix`:
