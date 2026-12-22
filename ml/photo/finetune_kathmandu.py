@@ -103,6 +103,20 @@ def boxes_from_result(stem, result):
     return boxes
 
 
+_YOLO = {}
+
+
+def yolo_counts(tasks_file=None):
+    """{image stem: number of YOLO boxes} from tasks_claude.json (what was imported into Label Studio)."""
+    if not _YOLO:
+        f = Path(tasks_file) if tasks_file else DATA / "mapillary" / "labelstudio" / "tasks_claude.json"
+        for t in json.loads(f.read_text(encoding="utf-8")):
+            n = sum(len(p.get("result", [])) for p in t.get("predictions", [])
+                    if str(p.get("model_version", "")).startswith("yolo"))
+            _YOLO[image_stem(t["data"]["image"])] = n
+    return _YOLO
+
+
 def parse_ls_export(path, auto_log=None):
     """Reviewed Label Studio JSON export -> {stem: item}.
 
@@ -142,8 +156,12 @@ def parse_ls_export(path, auto_log=None):
         else:
             status = "unreviewed"
         boxes = boxes_from_result(stem, chosen["result"]) if chosen else []
-        yolo_n = sum(len(p.get("result", [])) for p in task.get("predictions", [])
-                     if str(p.get("model_version", "")).startswith("yolo"))
+        preds = task.get("predictions", [])
+        if preds and all(isinstance(p, dict) for p in preds):
+            yolo_n = sum(len(p.get("result", [])) for p in preds
+                         if str(p.get("model_version", "")).startswith("yolo"))
+        else:  # the real JSON export lists only prediction ids: take the YOLO box count from the imported tasks
+            yolo_n = yolo_counts().get(stem, 0)
         first_ai = auto.get(str(ai[0]["id"])) if ai else None
         items[stem] = {"stem": stem, "status": status, "boxes": boxes, "yolo_n": yolo_n,
                        "claude_skip": data.get("claude_tag") == "skip", "data": data, "provenance": provenance,

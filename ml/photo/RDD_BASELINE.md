@@ -63,3 +63,18 @@ How to read it:
 
 Resume or re-run: `python ml/photo/train_rdd.py --name rdd_base --resume --epochs-cap 19 --workers 1`,
 score with `python ml/photo/evaluate_rdd.py --run rdd_base`.
+
+## Mapillary labels: AI-generated, NOT audited (2026-12-22)
+
+All Kathmandu Mapillary labels used for fine-tuning and for the false-alarm test were made by an AI
+(`claude-pass-1`, an assistant looking at the photos), not by a person. The reviewer chose to skip the audit.
+In the export of 2026-12-22 no AI annotation was opened and updated by a person (0 of 336 submitted,
+0 corrected), so none of them counts as human-checked.
+
+- Train: 114 photos (27 with boxes: 15 pothole, 17 crack), all `ai_unreviewed`.
+- False-alarm set: 222 photos (8 with boxes), all `ai_unreviewed`.
+- 107 photos the AI skipped are excluded.
+
+What this means: the false-alarm number measures agreement with the AI's labels, not with the truth, and
+training on these labels can copy the AI's mistakes. Only the phone-photo test (labelled by a person) is a
+human-checked result. Report any Mapillary-based number with this caveat.
