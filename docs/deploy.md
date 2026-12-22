@@ -109,8 +109,8 @@ this can wait.
 
 The map background is one `kathmandu.pmtiles` file (about 23 MB), not in git. Build it with
 `scripts/build_basemap.sh` or copy an existing one, serve it with range requests and CORS as
-described in `docs/basemap.md`, then set `CIVIX_BASEMAP_URL` (see `.env.example`) to its public
-URL and build the web app with `NEXT_PUBLIC_MAP_PMTILES_URL="$CIVIX_BASEMAP_URL"`. Without it
+described in `docs/basemap.md`, then set `NEXT_PUBLIC_MAP_PMTILES_URL` (see `.env.example`) to its public
+URL before building the web app. Without it
 the map is blank but search and routing still work.
 
 ## 6. Running it

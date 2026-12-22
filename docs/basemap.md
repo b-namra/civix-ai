@@ -45,10 +45,10 @@ Whatever hosts the file must (1) answer `Range` requests with `206 Partial Conte
 (2) send CORS headers when the page and the file are on different origins, and (3) not
 re-compress it (tiles inside are already gzip).
 
-Point the web app at it with `CIVIX_BASEMAP_URL`, for example
-`https://files.civix.example.org/map/kathmandu.pmtiles`. The frontend reads it at build time
-as `NEXT_PUBLIC_MAP_PMTILES_URL`, so build with
-`NEXT_PUBLIC_MAP_PMTILES_URL="$CIVIX_BASEMAP_URL" npm run build`. Left unset, the app uses
+Point the web app at it with `NEXT_PUBLIC_MAP_PMTILES_URL`, for example
+`https://files.civix.example.org/map/kathmandu.pmtiles`. The frontend reads it at build time,
+so set it before `npm run build`, for example
+`NEXT_PUBLIC_MAP_PMTILES_URL=https://files.civix.example.org/map/kathmandu.pmtiles npm run build`. Left unset, the app uses
 `/map/kathmandu.pmtiles` on its own origin.
 
 ### nginx
@@ -91,7 +91,7 @@ keep the map in the public bucket, separate from private report photos.
 ### Check it
 
 ```bash
-curl -sI -H "Range: bytes=0-16383" -H "Origin: https://civix.example.org" "$CIVIX_BASEMAP_URL"
+curl -sI -H "Range: bytes=0-16383" -H "Origin: https://civix.example.org" "$NEXT_PUBLIC_MAP_PMTILES_URL"
 ```
 
 Expect `206`, `Content-Range: bytes 0-16383/...`, and an `Access-Control-Allow-Origin` that
