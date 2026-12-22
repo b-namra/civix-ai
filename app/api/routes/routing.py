@@ -37,6 +37,7 @@ from app.application.routing_schemas import (
 from app.domain.enums import EvidenceStatus, RoadEvidenceSource, RoutingMode
 from app.rain.ingest import ATTRIBUTION as RAIN_ATTRIBUTION
 from app.rain.ingest import SOURCE as RAIN_SOURCE
+from app.roadevidence.flood_prone import flood_prone_features, stretch_flood_prone
 from app.roadevidence.linking import RoadLink, current_status, link_point
 from app.roadevidence.reporting import (
     RateLimited,
@@ -47,6 +48,7 @@ from app.roadevidence.reporting import (
     get_report_limiter,
     keyed_hash,
 )
+from app.roadevidence.risk_table import FileRiskSource
 from app.roadevidence.rules import RAIN_HEURISTIC
 from app.routing.demo import DEMO_LOCATIONS
 from app.routing.engine import RoutingError
@@ -534,6 +536,9 @@ async def stretch_assessment(
         "confidence": round(result.confidence, 4),
         "reasons": result.reasons_as_dicts(),
         "computed_at": result.computed_at,
+        #: "flood-prone (relative)" from the risk table, scaled by live rain; null when
+        #: the model did not assess this stretch or the table has no row for it.
+        "flood_prone": await stretch_flood_prone(service.evidence_board, stretch_id),
     }
     if history:
         body["history"] = [
@@ -546,6 +551,47 @@ async def stretch_assessment(
             for a in await service.evidence_board.history(stretch_id, history)
         ]
     return body
+
+
+@router.get("/routing/flood-prone")
+async def flood_prone_roads(
+    bbox: str = Query(description="west,south,east,north in degrees"),
+    min_percentile: int = Query(default=80, ge=0, le=100),
+    limit: int = Query(default=2000, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Map layer: stretches the risk table ranks as flood-prone (relative), with the
+    live rain scale. Assessed stretches only. GeoJSON LineStrings."""
+    try:
+        west, south, east, north = (float(x) for x in bbox.split(","))
+    except ValueError as exc:
+        raise HTTPException(422, detail="bbox is west,south,east,north") from exc
+    if not (west < east and south < north) or (east - west) * (north - south) > 0.25:
+        raise HTTPException(422, detail="bbox must be a valid box of at most 0.25 square degrees")
+    service = get_routing_service()
+    try:
+        network = await service.network()
+    except RoutingError as exc:
+        raise _http_error(exc) from exc
+    return await flood_prone_features(
+        network,
+        service.evidence_board,
+        (west, south, east, north),
+        min_percentile=min_percentile,
+        limit=limit,
+    )
+
+
+@router.get("/routing/risk-table")
+async def risk_table_status() -> dict[str, Any]:
+    """Which risk table is loaded (from ROAD_RISK_TABLE_FILE), how big, and how old."""
+    risk = get_routing_service().evidence_board.risk
+    if not isinstance(risk, FileRiskSource):
+        return {"loaded": False, "source": type(risk).__name__}
+    try:
+        status = risk.load()
+    except (OSError, ValueError) as exc:
+        return {"loaded": False, "source": "file", "file": risk.path.name, "error": str(exc)}
+    return {"loaded": status["rows"] > 0, "source": "file", **status}
 
 
 @router.post("/routes/demo/scenario", response_model=RoadEvidenceResponse | None)

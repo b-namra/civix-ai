@@ -8862,6 +8862,77 @@
         ]
       }
     },
+    "/api/v1/routing/flood-prone": {
+      "get": {
+        "description": "Map layer: stretches the risk table ranks as flood-prone (relative), with the\nlive rain scale. Assessed stretches only. GeoJSON LineStrings.",
+        "operationId": "flood_prone_roads_api_v1_routing_flood_prone_get",
+        "parameters": [
+          {
+            "description": "west,south,east,north in degrees",
+            "in": "query",
+            "name": "bbox",
+            "required": true,
+            "schema": {
+              "description": "west,south,east,north in degrees",
+              "title": "Bbox",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_percentile",
+            "required": false,
+            "schema": {
+              "default": 80,
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Min Percentile",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Flood Prone Roads Api V1 Routing Flood Prone Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flood Prone Roads",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
     "/api/v1/routing/network": {
       "get": {
         "description": "What map the router is using: source, import version, size and bounds.",
@@ -8905,6 +8976,30 @@
           }
         },
         "summary": "Rain Status",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
+    "/api/v1/routing/risk-table": {
+      "get": {
+        "description": "Which risk table is loaded (from ROAD_RISK_TABLE_FILE), how big, and how old.",
+        "operationId": "risk_table_status_api_v1_routing_risk_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Risk Table Status Api V1 Routing Risk Table Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Risk Table Status",
         "tags": [
           "routing"
         ]
