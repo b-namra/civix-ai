@@ -10,6 +10,7 @@ from sqlalchemy.pool import NullPool
 
 from app.alerts.engine import Outcome, run
 from app.alerts.live import build_hub
+from app.alerts.planned import live_planner
 from app.alerts.push import push_delivery
 from app.infrastructure.config import settings
 from app.worker import celery_app
@@ -26,7 +27,7 @@ async def run_once() -> Outcome:
     factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     hub = build_hub()
     try:
-        return await run(factory, push=push_delivery(), publish=hub.publish)
+        return await run(factory, push=push_delivery(), publish=hub.publish, planner=live_planner())
     finally:
         if hub.client is not None:
             with contextlib.suppress(Exception):

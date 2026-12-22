@@ -8,10 +8,11 @@ The alert job (``app.alerts.worker``) calls :func:`run` every
    effect (``road_updates`` of kind CLOSED);
 2. reads the rain grid and checks each subscription's cells against the
    reporting-rate thresholds in ``rules.Params`` (a heuristic, not a flood forecast);
-3. for each person whose saved area or planned trip covers it, stores one alert with
+3. checks planned trips around their usual departure (``app.alerts.planned``);
+4. for each person whose saved area or trip covers it, stores one alert with
    English and Nepali text, unless the same news reached them within
    ``Params.alert_quiet_period`` (so a road flapping between statuses alerts once);
-4. sends at most ``Params.alert_user_hourly_limit`` alerts per person per hour live
+5. sends at most ``Params.alert_user_hourly_limit`` alerts per person per hour live
    and to the phone push interface; the rest are listed as RATE_LIMITED.
 
 A reported verdict alerts as citizen reports, never as a closure. Only official
@@ -30,7 +31,7 @@ from typing import Any
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, array
 
-from app.alerts import templates
+from app.alerts import planned, templates
 from app.alerts.models import AlertCursor, AlertSubscription, UserAlert
 from app.alerts.push import NoPush, PushDelivery, PushMessage
 from app.domain.models import RoadUpdate
@@ -69,6 +70,7 @@ class Outcome:
     rate_limited: int = 0
     repeats: int = 0
     rain: int = 0
+    planned: int = 0
     alert_ids: list[str] = field(default_factory=list)
 
 
@@ -288,6 +290,7 @@ async def _road_alerts(db: Any, writer: AlertWriter, changes: list[RoadChange]) 
                     select(AlertSubscription)
                     .where(
                         _active(writer.now),
+                        AlertSubscription.kind != planned.KIND,  # checked by planned.py
                         AlertSubscription.stretch_ids.has_any(
                             cast(array(list(change.stretch_ids)), ARRAY(Text))
                         ),
@@ -344,6 +347,8 @@ async def _rain_alerts(db: Any, writer: AlertWriter) -> None:
         .all()
     )
     for sub in subs:
+        if not planned.in_window_now(sub, writer.now):
+            continue  # a planned trip hears about rain only around its departures
         state = dict(sub.rain_state or {})
         alerted = False
         for name, column, threshold, window in windows:
@@ -375,6 +380,7 @@ async def run(
     params: Params = DEFAULT_PARAMS,
     push: PushDelivery | None = None,
     publish: Publish | None = None,
+    planner: planned.Planner | None = None,
 ) -> Outcome:
     now = now or datetime.now(UTC)
     async with factory() as db:
@@ -386,6 +392,7 @@ async def run(
         writer = AlertWriter(db, now, params, push or NoPush(), publish)
         writer.outcome.changes = len(changes)
         await _road_alerts(db, writer, changes)
+        writer.outcome.planned = await planned.planned_alerts(db, writer, planner)
         await _rain_alerts(db, writer)
         recent = sorted({c.ref for c in read if c.at > now - 2 * OVERLAP})
         if cursor is None:
