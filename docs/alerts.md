@@ -1,7 +1,42 @@
 # Alerts
 
-Citizens follow a **saved area** (a circle up to 3 km) or a **planned trip** (a route
-from `POST /routes/plan`) and get alerts in the app, live, and (later) on the phone.
+Citizens follow a **saved area** (a circle up to 3 km), a **live trip** (a route from
+`POST /routes/plan`), or a **planned trip** they take at a usual time, and get alerts in
+the app, live, and (later) on the phone.
+
+## Planned trips
+
+`POST /alerts/subscriptions` with `kind: "PLANNED"` and a `plan`:
+
+```json
+{"kind": "PLANNED", "name": "Office",
+ "plan": {"origin": {"lat": 27.7172, "lon": 85.3240},
+          "destination": {"lat": 27.6857, "lon": 85.3130},
+          "vehicle": "MOTORBIKE", "mode": "FASTEST",
+          "departs_at": "08:15", "days": [0, 1, 2, 3, 4],
+          "before_minutes": 60, "after_minutes": 30}}
+```
+
+* `departs_at` is local time (`DISPLAY_TIMEZONE`, default Asia/Kathmandu); `days` are
+  weekdays, 0 is Monday (empty: every day).
+* On save, the **normal route** (no road problems) is planned once. Its stretches,
+  rain cells, `normal_duration_seconds` and `normal_distance_m` are stored with the
+  subscription. A planned trip does not expire; remove it to stop.
+* The **trip window** runs from `before_minutes` before the usual departure to
+  `after_minutes` after it. During the window, every alert run checks the route's
+  stretches. A stretch counts as blocked when an official closure is in effect on it,
+  or its latest rules verdict is CLOSED or LIKELY_BLOCKED and is not older than
+  `trip_alert_verdict_max_age` (6 h; verdicts are only written when they change).
+  This catches a road that turned bad during the window, and one that turned bad
+  overnight, as soon as the window opens.
+* The alert says which road, the usual departure time, and how much longer the trip
+  takes on the route planned **now** around today's problems (official closures and
+  current evidence, as `POST /routes/plan` would), or that no route was found. The
+  numbers are in `data`: `normal_duration_seconds`, `reroute_duration_seconds`,
+  `delay_seconds`, `reroute_found`, `affected_stretches`, `departs_at`.
+* One alert per departure and status: one for LIKELY_BLOCKED, and one more if it
+  gets worse to CLOSED. The usual quiet period and hourly limit apply. Rain alerts
+  reach a planned trip only during its window.
 
 ## What makes an alert
 

@@ -453,7 +453,7 @@ at most 6 alerts an hour are sent live or to the phone; the rest are listed with
 
 | Endpoint | Body | Answer |
 | --- | --- | --- |
-| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS` |
+| `POST /alerts/subscriptions` | area: `{"kind": "AREA", "name", "latitude", "longitude", "radius_m"}` (50 to 3000 m); trip: `{"kind": "TRIP", "name", "trip_id"}` (the route `id`); planned trip: `{"kind": "PLANNED", "name", "plan": {"origin", "destination", "vehicle"?, "mode"?, "departs_at": "HH:MM", "days"?, "before_minutes"?, "after_minutes"?}}`; `expires_at`? | `201` subscription; `404` unknown trip, `409 TOO_MANY_SUBSCRIPTIONS` (20), `422 NO_ROADS`, `422` with a routing code when the planned trip has no route |
 | `GET /alerts/subscriptions` | | the active ones |
 | `DELETE /alerts/subscriptions/{id}` | | `204` (past alerts stay listed) |
 | `GET /alerts?unread_only=&limit=&before=` | | `{"unread", "alerts": [Alert]}`, newest first |
@@ -466,6 +466,18 @@ at most 6 alerts an hour are sent live or to the phone; the rest are listed with
 null for rain), `source` (`OFFICIAL`, `CITIZEN_REPORTS`, `RAIN_HEURISTIC`),
 `stretch_id`, `subscription_id`, `title` and `body` (each `{"en", "ne"}`), `data`,
 `delivery`, `push_status`, `created_at`, `read_at`.
+
+### Planned trips (new)
+
+A planned trip (`kind: "PLANNED"`) is a trip taken at a usual local time. Its normal
+route is planned once on save; the subscription now shows `plan` with
+`normal_duration_seconds` and `normal_distance_m` added. From `before_minutes` (60)
+before the usual departure to `after_minutes` (30) after it, a road on that route that
+is `CLOSED` or `LIKELY_BLOCKED` sends one alert per departure and status (same quiet
+period and hourly limit). Its `data` adds `trip: "PLANNED"`, `departs_at`,
+`affected_stretches`, `normal_duration_seconds`, `reroute_duration_seconds`,
+`delay_seconds` and `reroute_found`. Planned trips don't expire. Details in
+[`docs/alerts.md`](alerts.md).
 
 A trip subscription stops after 24 hours unless `expires_at` says otherwise. The
 CAP feed holds published incident alerts and official road closures in effect, with

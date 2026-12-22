@@ -29,7 +29,7 @@ class AlertText:
 
 def _scope(kind: str, name: str) -> tuple[str, str]:
     """Where it is: 'on your trip "X"' or 'in your area "X"', in both languages."""
-    if kind == "TRIP":
+    if kind in ("TRIP", "PLANNED"):
         return f"on your trip “{name}”", f"तपाईंको यात्रा “{name}” मा"
     return f"in your area “{name}”", f"तपाईंको क्षेत्र “{name}” मा"
 
@@ -77,5 +77,50 @@ def rain(*, kind: str, name: str, mm: float, hours: int, threshold_mm: float) ->
             f"पछिल्लो {nepali_digits(hours)} घण्टामा {scope_ne} {nepali_digits(amount)} मिमि "
             f"वर्षा भयो। सामान्यतया {nepali_digits(limit)} मिमिभन्दा बढी वर्षा हुँदा बाढीका "
             "रिपोर्ट बढ्छन्। यो रिपोर्ट दरमा आधारित अनुमान हो, बाढीको पूर्वानुमान होइन।"
+        ),
+    )
+
+
+def planned_trip(
+    status: str,
+    *,
+    name: str,
+    roads: list[str],
+    departs_local: str,
+    delay_minutes: int | None,
+    no_route: bool,
+) -> AlertText:
+    """A road on a planned trip is blocked around its usual departure time.
+
+    ``delay_minutes`` is how much longer the route planned around it takes now (None
+    when it couldn't be worked out); ``no_route`` means no way through was found.
+    """
+    base = road_status(status, kind="PLANNED", name=name, roads=roads)
+    time_ne = nepali_digits(departs_local)
+    if no_route:
+        extra_en = "No other route was found right now."
+        extra_ne = "अहिले अर्को बाटो भेटिएन।"
+    elif delay_minutes is None:
+        extra_en, extra_ne = "", ""
+    elif delay_minutes <= 0:
+        extra_en = "A route around it takes no longer than usual."
+        extra_ne = "यसलाई छलेर जाने बाटोमा सामान्यभन्दा बढी समय लाग्दैन।"
+    else:
+        extra_en = f"A route around it takes about {delay_minutes} min longer than usual."
+        extra_ne = (
+            f"यसलाई छलेर जाने बाटोमा सामान्यभन्दा करिब {nepali_digits(delay_minutes)} मिनेट बढी लाग्छ।"
+        )
+    return AlertText(
+        title_en=base.title_en,
+        title_ne=base.title_ne,
+        body_en=" ".join(
+            part
+            for part in (base.body_en, f"Your usual departure is {departs_local}.", extra_en)
+            if part
+        ),
+        body_ne=" ".join(
+            part
+            for part in (base.body_ne, f"तपाईं सामान्यतया {time_ne} मा निस्कनुहुन्छ।", extra_ne)
+            if part
         ),
     )

@@ -1,7 +1,8 @@
 """Alerts for signed-in citizens, and the public CAP feed of official alerts.
 
-* ``POST/GET/DELETE /alerts/subscriptions``: follow a saved area (a circle) or a
-  planned trip (a route id from ``POST /routes/plan``).
+* ``POST/GET/DELETE /alerts/subscriptions``: follow a saved area (a circle), a live
+  trip (a route id from ``POST /routes/plan``), or a planned trip taken at a usual
+  time (origin, destination, vehicle, departure; see ``app.alerts.planned``).
 * ``GET /alerts``: the signed-in person's alerts, newest first, in English and Nepali.
   ``POST /alerts/{id}/read`` and ``POST /alerts/read-all`` mark them read.
 * ``GET /alerts/events``: Server-Sent Events, an ``alert`` event as each one is sent.
@@ -27,20 +28,22 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.alerts import cap
+from app.alerts import cap, planned
 from app.alerts.coverage import area_cells, area_stretches, trip_cells, trip_stretches
 from app.alerts.engine import alert_view
 from app.alerts.live import get_hub, sse
 from app.alerts.models import AlertSubscription, UserAlert
 from app.domain.core_models import Alert, Municipality
-from app.domain.enums import ApprovalState
+from app.domain.enums import ApprovalState, RoutingMode, Vehicle
 from app.domain.models import Incident, RoadUpdate
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.roadevidence.rules import DEFAULT_PARAMS
+from app.routing.conditions import RoadConditions
 from app.routing.network import RoutingError
 from app.routing.service import get_routing_service
 from app.routing.trip_store import TripStoreError
+from app.routing.types import RoutePoint
 from app.security.auth import get_principal
 from app.security.rbac import Principal
 from app.security.sessions import resolve_token
@@ -50,14 +53,45 @@ router = APIRouter(tags=["alerts"])
 TRIP_DEFAULT_HOURS = 24
 
 
+class PointIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class PlanRequest(BaseModel):
+    """A trip taken at a usual time. Times are local (``DISPLAY_TIMEZONE``)."""
+
+    origin: PointIn
+    destination: PointIn
+    vehicle: Vehicle = Vehicle.CAR
+    mode: RoutingMode = RoutingMode.FASTEST
+    #: Usual departure, "HH:MM", 24-hour, local time.
+    departs_at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    #: Weekdays it is taken, 0 is Monday. Empty or missing: every day.
+    days: list[int] = Field(default_factory=list, max_length=7)
+    #: Alerts start this long before the usual departure...
+    before_minutes: int = Field(default=planned.DEFAULT_BEFORE_MINUTES, ge=0, le=360)
+    #: ...and stop this long after it.
+    after_minutes: int = Field(default=planned.DEFAULT_AFTER_MINUTES, ge=0, le=360)
+
+    @model_validator(mode="after")
+    def _days(self) -> PlanRequest:
+        if any(d < 0 or d > 6 for d in self.days) or len(set(self.days)) != len(self.days):
+            raise ValueError("days are distinct numbers from 0 (Monday) to 6 (Sunday)")
+        return self
+
+
 class SubscriptionRequest(BaseModel):
-    kind: Literal["AREA", "TRIP"]
+    kind: Literal["AREA", "TRIP", "PLANNED"]
     name: str = Field(min_length=1, max_length=80)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     radius_m: float | None = Field(default=None, ge=50)
     trip_id: str | None = Field(default=None, max_length=64)
-    #: When to stop. A trip stops after 24 hours unless this says otherwise.
+    #: PLANNED only.
+    plan: PlanRequest | None = None
+    #: When to stop. A trip stops after 24 hours unless this says otherwise; a planned
+    #: trip keeps going until it is removed.
     expires_at: datetime | None = None
 
     @model_validator(mode="after")
@@ -69,8 +103,12 @@ class SubscriptionRequest(BaseModel):
                 raise ValueError(
                     f"radius_m can be at most {DEFAULT_PARAMS.alert_area_max_radius_m:.0f}"
                 )
-        elif not self.trip_id:
+        elif self.kind == "TRIP" and not self.trip_id:
             raise ValueError("A trip needs trip_id (the route id from POST /routes/plan)")
+        elif self.kind == "PLANNED" and self.plan is None:
+            raise ValueError("A planned trip needs plan (origin, destination, departs_at)")
+        if self.kind != "PLANNED" and self.plan is not None:
+            raise ValueError("plan is only for kind PLANNED")
         return self
 
 
@@ -83,6 +121,7 @@ def _subscription_view(sub: AlertSubscription) -> dict[str, Any]:
         "longitude": sub.center_lon,
         "radius_m": sub.radius_m,
         "trip_id": sub.trip_id,
+        "plan": sub.plan,
         "stretches": len(sub.stretch_ids),
         "rain_cells": len(sub.rain_cells),
         "active": sub.active,
@@ -91,8 +130,13 @@ def _subscription_view(sub: AlertSubscription) -> dict[str, Any]:
     }
 
 
-async def _coverage(payload: SubscriptionRequest) -> tuple[list[str], list[str]]:
+async def _coverage(
+    payload: SubscriptionRequest,
+) -> tuple[list[str], list[str], dict[str, Any] | None]:
     service = get_routing_service()
+    if payload.kind == "PLANNED":
+        assert payload.plan is not None
+        return await _planned_coverage(service, payload.plan)
     if payload.kind == "AREA":
         assert payload.latitude is not None and payload.longitude is not None
         assert payload.radius_m is not None
@@ -103,6 +147,7 @@ async def _coverage(payload: SubscriptionRequest) -> tuple[list[str], list[str]]
         return (
             area_stretches(network, payload.latitude, payload.longitude, payload.radius_m),
             area_cells(payload.latitude, payload.longitude, payload.radius_m),
+            None,
         )
     assert payload.trip_id is not None
     try:
@@ -112,7 +157,31 @@ async def _coverage(payload: SubscriptionRequest) -> tuple[list[str], list[str]]
     route = trip.route if trip is not None else service.routes.get(payload.trip_id)
     if route is None:
         raise HTTPException(404, detail="Trip not found. Plan the route again.")
-    return trip_stretches(route), trip_cells(route)
+    return trip_stretches(route), trip_cells(route), None
+
+
+async def _planned_coverage(
+    service: Any, plan: PlanRequest
+) -> tuple[list[str], list[str], dict[str, Any]]:
+    """The normal route (no road problems): its stretches, rain cells and time."""
+    try:
+        network = await service.network()
+        route = network.route(
+            RoutePoint(plan.origin.lat, plan.origin.lon),
+            RoutePoint(plan.destination.lat, plan.destination.lon),
+            vehicle=plan.vehicle,
+            mode=plan.mode,
+            conditions=RoadConditions(network, [], version="normal"),
+            suggest_wait=False,
+        )
+    except RoutingError as exc:
+        status = 503 if exc.code == "ROAD_NETWORK_UNAVAILABLE" else 422
+        raise HTTPException(status, detail={"code": exc.code, "message": str(exc)}) from exc
+    stored = plan.model_dump(mode="json") | {
+        "normal_duration_seconds": round(route.duration_seconds, 1),
+        "normal_distance_m": round(route.distance_m, 1),
+    }
+    return trip_stretches(route), trip_cells(route), stored
 
 
 @router.post("/alerts/subscriptions", status_code=201)
@@ -139,7 +208,7 @@ async def create_subscription(
                 "message": "Remove a saved area or trip before adding another.",
             },
         )
-    stretches, cells = await _coverage(payload)
+    stretches, cells, plan = await _coverage(payload)
     if not stretches:
         raise HTTPException(
             422, detail={"code": "NO_ROADS", "message": "There are no mapped roads there."}
@@ -156,6 +225,7 @@ async def create_subscription(
         center_lon=payload.longitude,
         radius_m=payload.radius_m,
         trip_id=payload.trip_id,
+        plan=plan,
         stretch_ids=stretches,
         rain_cells=cells,
         rain_state={},
