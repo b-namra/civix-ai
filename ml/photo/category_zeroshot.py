@@ -38,8 +38,9 @@ PROMPTS = {
                         "a photo of heaps of rubbish sacks dumped at the roadside"],
     "waterlogging": ["a photo of a flooded street with standing water", "a photo of a road covered in muddy water",
                      "a photo of a waterlogged road after rain"],
-    "road_obstruction": ["a photo of a fallen tree blocking a road", "a photo of a road blocked by an obstacle",
-                         "a photo of a street blocked by debris or a barrier"],
+    "obstruction": ["a photo of a fallen tree blocking a road", "a photo of a road blocked by an obstacle",
+                         "a photo of a street blocked by debris or a barrier",
+                         "a photo of a pile of gravel, bricks or construction material on a road"],
     "other": ["a photo of a normal clear street", "a photo of a building", "a photo of a person or a vehicle",
               "a photo of a landscape"],
 }

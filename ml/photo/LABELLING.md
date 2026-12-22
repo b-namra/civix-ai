@@ -41,7 +41,7 @@ skipped in training and testing; they are never treated as "no".
 | road_damage | Pothole, broken or missing surface, wide or web-like cracks | Faded paint, a thin single crack, a patched repair |
 | garbage | A pile or heap, or 5 or more pieces of litter close together | One or two stray items, a closed bin |
 | construction | Roadworks or building materials taking road or footpath space: trench, gravel pile, barrier | A building site entirely behind a wall |
-| fallen_tree | A fallen tree or large branch on or over the road or footpath | Standing or trimmed trees, small twigs |
+| fallen_tree (v1 name; from contract v2 both this and construction are labelled `obstruction`) | A fallen tree or large branch on or over the road or footpath | Standing or trimmed trees, small twigs |
 
 `none` has no column. A photo is "none" when all five are `no`.
 

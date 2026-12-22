@@ -5,7 +5,7 @@ Categories (the report types the app knows), plus "other":
     garbage          litter or a pile of rubbish
     illegal_dumping  bulk waste dumped in a place it should not be (construction debris, sacks)
     waterlogging     standing water on or beside the road
-    road_obstruction something blocking the way (fallen tree, parked-in debris, a barrier)
+    obstruction anything blocking the way: fallen tree, construction material (gravel, bricks, a barrier), debris
     other            none of the above
 
 A photo can show more than one problem, so the trained model is multi-label (one sigmoid per
@@ -23,7 +23,7 @@ import csv
 import random
 from pathlib import Path
 
-CATEGORIES = ["road_damage", "garbage", "illegal_dumping", "waterlogging", "road_obstruction"]
+CATEGORIES = ["road_damage", "garbage", "illegal_dumping", "waterlogging", "obstruction"]
 OTHER = "other"
 ALL_LABELS = [*CATEGORIES, OTHER]
 MIN_TRAIN_POSITIVES = 10  # a category with fewer training photos is NOT trained: it stays assessed=false

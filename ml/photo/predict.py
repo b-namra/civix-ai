@@ -14,8 +14,8 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageOps
 
-CONTRACT_VERSION = "1.0.0"
-PROBLEMS = ["waterlogging", "road_damage", "garbage", "construction", "fallen_tree"]
+CONTRACT_VERSION = "2.0.0"
+PROBLEMS = ["road_damage", "garbage", "illegal_dumping", "waterlogging", "obstruction"]  # "other" is derived
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 NOT_ASSESSED = {"assessed": False, "detected": False, "confidence": None}
@@ -36,15 +36,21 @@ def load_photo(path, size):
 def to_contract(probs, meta):
     problems = {}
     for name in PROBLEMS:
-        i = meta["classes"].index(name)
-        if meta["assessed"][i]:
+        # A category the model does not have (an older model) is simply not assessed.
+        i = meta["classes"].index(name) if name in meta["classes"] else None
+        if i is not None and meta["assessed"][i]:
             p = float(probs[i])
             problems[name] = {"assessed": True, "detected": p >= meta["threshold"], "confidence": round(p, 4)}
         else:
             problems[name] = dict(NOT_ASSESSED)
-    # The model has never seen an ordinary street with no problem, so it cannot
-    # honestly say "none". Left unassessed until such photos are in the training set.
-    problems["none"] = dict(NOT_ASSESSED)
+    # "other" = none of the five. It can only be said when ALL five are assessed; otherwise an unassessed
+    # problem could be there. Confidence = 1 - the highest problem confidence (a simple, stated rule).
+    if all(problems[n]["assessed"] for n in PROBLEMS):
+        top = max(problems[n]["confidence"] for n in PROBLEMS)
+        problems["other"] = {"assessed": True, "detected": not any(problems[n]["detected"] for n in PROBLEMS),
+                             "confidence": round(1 - top, 4)}
+    else:
+        problems["other"] = dict(NOT_ASSESSED)
     return {
         "contract_version": CONTRACT_VERSION,
         "model_version": meta["model_version"],
@@ -54,10 +60,10 @@ def to_contract(probs, meta):
     }
 
 
-def predict(photo, model_dir=None):
+def predict(photo, model_dir=None, model_name="photo_category"):
     model_dir = Path(model_dir) if model_dir else default_model_dir()
-    meta = json.loads((model_dir / "problem_types.json").read_text(encoding="utf-8"))
-    session = ort.InferenceSession(str(model_dir / "problem_types.onnx"), providers=["CPUExecutionProvider"])
+    meta = json.loads((model_dir / f"{model_name}.json").read_text(encoding="utf-8"))
+    session = ort.InferenceSession(str(model_dir / f"{model_name}.onnx"), providers=["CPUExecutionProvider"])
     probs = session.run(None, {"photo": load_photo(photo, meta["input_size"])})[0][0]
     return to_contract(probs, meta)
 
@@ -66,5 +72,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("photo")
     parser.add_argument("--model-dir")
+    parser.add_argument("--model-name", default="photo_category", help="file name without extension; the old baseline is problem_types")
     args = parser.parse_args()
-    print(json.dumps(predict(args.photo, args.model_dir), indent=2))
+    print(json.dumps(predict(args.photo, args.model_dir, args.model_name), indent=2))

@@ -1,13 +1,13 @@
 # Photo category classifier (model 1)
 
-What a report photo shows: road_damage, garbage, illegal_dumping, waterlogging, road_obstruction, or other
+What a report photo shows: road_damage, garbage, illegal_dumping, waterlogging, obstruction, or other
 (no category detected). One photo can show several. Separate from the road-damage detector (model 2).
 
 ## Status (2026-12-22)
 - Zero-shot CLIP baseline: code written, runs. **No score yet**: it needs labelled photos (yours) or a public set.
 - DINOv2 head pipeline and ONNX export: code written, tested on synthetic data. **Not trained** on anything real.
 - No Kathmandu photo has been used for anything here. The three real street photos I ran through CLIP to check
-  it runs were unlabelled; two of them came out "road_obstruction" at 0.78 and 0.92, which hints that the zero-shot
+  it runs were unlabelled; two of them came out "obstruction" at 0.78 and 0.92, which hints that the zero-shot
   prompts over-call obstruction on ordinary streets. That is an anecdote, not a measurement.
 
 ## Downloads (all approved, all on D:, none in git)
@@ -44,11 +44,15 @@ python ml/photo/category_dino.py export --name v1
 
 ## ONNX
 `photo_category.onnx`: input `photo` (N,3,224,224, ImageNet-normalised), output `probabilities` (N,5) in this order:
-road_damage, garbage, illegal_dumping, waterlogging, road_obstruction (0-1, already sigmoid). Sidecar
+road_damage, garbage, illegal_dumping, waterlogging, obstruction (0-1, already sigmoid). Sidecar
 `photo_category.json` has classes, `assessed`, threshold, mean/std, model_version: the same pair layout as
 `problem_types.onnx/.json`. Checked with the real DINOv2-small: 84.4 MiB, PyTorch vs ONNX gap 7e-7 (random head).
-Note: `contract.json` v1.0.0 has a different class list (construction, fallen_tree, ...); mapping this model into
-the contract needs a contract decision with the backend owner, not done here.
+`contract.json` is now **v2.0.0** with exactly these categories in this order: road_damage, garbage, illegal_dumping,
+waterlogging, obstruction (fallen trees and construction material), other. `other` is derived (nothing detected) and is
+assessed only when all five are assessed; its confidence is 1 minus the highest of the five. `predict.py` writes v2 and
+loads `photo_category.onnx/.json` by default. The backend side (Duet) is separate and not touched here.
+The old v1 baseline model (`problem_types.*`) still loads with `--model-name problem_types`: its waterlogging,
+road_damage and garbage map across; its construction/fallen_tree outputs were never trained and are dropped.
 
 ## Limits
 Test photos from one phone and one city; "other" is only "nothing detected", so it is as good as the thresholds;

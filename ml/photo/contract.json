@@ -1,26 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://civix.ai/schemas/photo-prediction-1.0.0.json",
+  "$id": "https://civix.ai/schemas/photo-prediction-2.0.0.json",
   "title": "Civix photo prediction",
-  "description": "Output of the photo model for ONE photo. The app depends on this shape: every key is always present. Adding, removing or renaming a key or value needs a new contract_version.",
+  "description": "Output of the photo model for ONE photo. The app depends on this shape: every key is always present. Adding, removing or renaming a key or value needs a new contract_version. v2.0.0 (2026-12-22) replaces the problem list of v1: construction and fallen_tree are merged into obstruction, illegal_dumping is new, and none is renamed other.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract_version", "model_version", "problem_types", "water_depth", "passability"],
   "properties": {
-    "contract_version": { "const": "1.0.0" },
+    "contract_version": { "const": "2.0.0" },
     "model_version": { "type": "string", "minLength": 1 },
     "problem_types": {
-      "description": "Several can be detected at once. 'confidence' here is the probability that the problem IS present, so a low number with detected=false means 'probably not there'. 'none' is detected only when no assessed problem is detected; it says nothing about problems that were not assessed.",
+      "description": "Several can be detected at once. 'confidence' here is the probability that the problem IS present, so a low number with detected=false means 'probably not there'. 'other' is detected only when no assessed problem is detected, and is assessed only when ALL five problems are assessed (otherwise the model cannot say none of them is there). Its confidence is 1 minus the highest of the five problem confidences.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["waterlogging", "road_damage", "garbage", "construction", "fallen_tree", "none"],
+      "required": ["road_damage", "garbage", "illegal_dumping", "waterlogging", "obstruction", "other"],
       "properties": {
-        "waterlogging": { "$ref": "#/$defs/problem", "x-civix-category": "WATERLOGGING" },
-        "road_damage": { "$ref": "#/$defs/problem", "x-civix-category": "ROAD_DAMAGE" },
-        "garbage": { "$ref": "#/$defs/problem", "x-civix-category": "ILLEGAL_DUMPING" },
-        "construction": { "$ref": "#/$defs/problem", "x-civix-category": "CONSTRUCTION_DISRUPTION" },
-        "fallen_tree": { "$ref": "#/$defs/problem", "x-civix-category": "FALLEN_TREE" },
-        "none": { "$ref": "#/$defs/problem" }
+        "road_damage": { "$ref": "#/$defs/problem", "description": "Pothole, cracks, broken surface.", "x-civix-category": "ROAD_DAMAGE" },
+        "garbage": { "$ref": "#/$defs/problem", "description": "Litter or a pile of rubbish.", "x-civix-category": "GARBAGE" },
+        "illegal_dumping": { "$ref": "#/$defs/problem", "description": "Bulk waste dumped where it should not be.", "x-civix-category": "ILLEGAL_DUMPING" },
+        "waterlogging": { "$ref": "#/$defs/problem", "description": "Standing water on or beside the road.", "x-civix-category": "WATERLOGGING" },
+        "obstruction": { "$ref": "#/$defs/problem", "description": "Anything blocking the way, including fallen trees and construction material.", "x-civix-category": "ROAD_OBSTRUCTION" },
+        "other": { "$ref": "#/$defs/problem", "description": "None of the five above. Derived, never trained on its own." }
       }
     },
     "water_depth": {
@@ -53,7 +53,7 @@
       "if": {
         "properties": {
           "problem_types": {
-            "properties": { "none": { "properties": { "detected": { "const": true } } } }
+            "properties": { "other": { "properties": { "detected": { "const": true } } } }
           }
         }
       },
@@ -61,11 +61,11 @@
         "properties": {
           "problem_types": {
             "properties": {
-              "waterlogging": { "properties": { "detected": { "const": false } } },
               "road_damage": { "properties": { "detected": { "const": false } } },
               "garbage": { "properties": { "detected": { "const": false } } },
-              "construction": { "properties": { "detected": { "const": false } } },
-              "fallen_tree": { "properties": { "detected": { "const": false } } }
+              "illegal_dumping": { "properties": { "detected": { "const": false } } },
+              "waterlogging": { "properties": { "detected": { "const": false } } },
+              "obstruction": { "properties": { "detected": { "const": false } } }
             }
           }
         }
@@ -114,15 +114,15 @@
   },
   "examples": [
     {
-      "contract_version": "1.0.0",
+      "contract_version": "2.0.0",
       "model_version": "example-not-a-real-result",
       "problem_types": {
-        "waterlogging": { "assessed": true, "detected": true, "confidence": 0.91 },
         "road_damage": { "assessed": true, "detected": false, "confidence": 0.22 },
         "garbage": { "assessed": true, "detected": true, "confidence": 0.67 },
-        "construction": { "assessed": true, "detected": false, "confidence": 0.04 },
-        "fallen_tree": { "assessed": false, "detected": false, "confidence": null },
-        "none": { "assessed": true, "detected": false, "confidence": 0.09 }
+        "illegal_dumping": { "assessed": true, "detected": false, "confidence": 0.12 },
+        "waterlogging": { "assessed": true, "detected": true, "confidence": 0.91 },
+        "obstruction": { "assessed": false, "detected": false, "confidence": null },
+        "other": { "assessed": false, "detected": false, "confidence": null }
       },
       "water_depth": { "assessed": false, "value": "unsure", "confidence": null },
       "passability": {

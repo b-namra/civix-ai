@@ -125,6 +125,7 @@ sample, since 14% of the lowest-scored photos are labelled damaged.
 into `D:\civix-photo-data\models\` (not in git). PyTorch and ONNX agree to
 9e-7 on 16 real photos. `predict.py PHOTO` prints JSON in the shape of
 `contract.json`; `test_predict.py` validates its output against the schema.
+Contract note: written against contract v1.0.0; contract v2.0.0 (2026-12-22) merged construction and fallen tree into `obstruction`, renamed `none` to `other`. See CATEGORY.md.
 Choices: construction, fallen tree, depth and passability stay
 `assessed: false`; **`none` also stays `assessed: false`** because the model
 never saw an ordinary street without a problem (its "no" photos are RDD roads
