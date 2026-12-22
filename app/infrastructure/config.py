@@ -197,6 +197,11 @@ class Settings(BaseSettings):
     #: Duplicate reports: an optional learned matcher, as "package.module:attribute"
     #: (see ``LearnedMatcher`` in app/application/fusion.py). Unset: rules only.
     duplicate_matcher: str | None = None
+    #: The text matcher's sentence model (sentence-transformers name; downloaded at
+    #: runtime into the Hugging Face cache, never into git) and the raw cosine at which
+    #: report texts count as corroborating (set from scripts/eval_duplicate_matcher.py).
+    duplicate_text_model: str = "intfloat/multilingual-e5-small"
+    duplicate_text_threshold: float = 0.88
     #: Where scripts/fetch_replay_rain.py saves historical rain for replay scenarios
     #: (fetched data, not kept in git).
     replay_rain_dir: str = "data/replay-rain"
