@@ -1,5 +1,6 @@
 import { demoDataset } from "@/data/demo";
 import type { CivixDataset, Facility, Incident, Observation, Severity } from "@/types";
+import { assignmentFromEvents } from "./assignment";
 import { officialToken } from "./road-updates";
 
 const API_URL = process.env.NEXT_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
@@ -75,7 +76,7 @@ function fromApi(item: ApiIncident): Incident {
     severity: severityFromScore(item.severity_score), severityScore: item.severity_score ?? 0,
     priorityScore: item.priority_score ?? 0, confidence: item.confidence ?? 0,
     firstDetected: item.first_seen_at ?? item.created_at, updatedAt: item.updated_at,
-    observationCount: item.observation_count, assignedAuthority: item.assigned_authority ?? undefined,
+    observationCount: item.observation_count, assignedAuthority: item.assigned_authority ?? undefined, assignment: assignmentFromEvents(item.events),
     summary: "Persisted incident from the Civix incident correlation service.", affectedInfrastructure: [], nearbyFacilities: [], riskFactors: [],
     provenance: { provider: "Civix incident service", observedAt: item.last_seen_at ?? item.updated_at, fetchedAt: new Date().toISOString(), freshness: "fresh", confidence: item.confidence ?? undefined, transformation: "Canonical persisted incident response." },
     timeline: item.events.map((event) => ({ id: event.id, timestamp: event.timestamp, title: event.event_type.replaceAll("_", " "), detail: event.previous_state && event.new_state ? `${event.previous_state} → ${event.new_state}` : undefined, source: event.actor ?? "Civix system", kind: "derived" })),

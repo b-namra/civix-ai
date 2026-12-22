@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } from "maplibre-gl";
 import { buildMapStyle, VALLEY_CENTER, type MapTheme } from "@/features/map/style";
-import { checkTiles, createCivixMap, type TilesState } from "@/features/map/engine";
+import { basemapMessage, checkTiles, createCivixMap, type TilesState } from "@/features/map/engine";
 import type { Coordinate } from "@/types/routing";
 
 export interface MapRoute { id: string; coordinates: number[][]; selected: boolean; label?: string; blocked?: boolean }
@@ -222,8 +222,8 @@ export function RideMap(props: RideMapProps) {
     {props.pick && <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-full" aria-hidden="true">
       <div className="ride-pick-pin" />
     </div>}
-    {(tiles === "missing" || failed) && <p role="status" className="absolute left-1/2 top-20 z-10 w-[min(92%,420px)] -translate-x-1/2 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:top-4 md:left-auto md:right-4 md:translate-x-0">
-      {failed ? `The map picture can't load here (${failed}). Search and routes still work.` : "The map tiles aren't installed yet, so the background is blank. Search and routes still work. See docs/map-experience.md."}
+    {(basemapMessage(tiles) || failed) && <p role="status" className="absolute left-1/2 top-20 z-10 w-[min(92%,420px)] -translate-x-1/2 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:top-4 md:left-auto md:right-4 md:translate-x-0">
+      {failed ? `The map picture can't load here (${failed}). Search and routes still work.` : basemapMessage(tiles)}
     </p>}
   </div>;
 }

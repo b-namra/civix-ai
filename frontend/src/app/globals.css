@@ -66,7 +66,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .product-header nav a { display: flex; align-items: center; padding: 0 14px; color: #52656d; font-size: 13px; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
 .product-header nav a:hover, .product-header nav a.active { color: #0e6569; border-bottom-color: #16868a; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
-.header-actions > button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; color: #52656d; background: transparent; }
+.header-actions > button, .header-actions > a.notification-button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; color: #52656d; background: transparent; }
 .header-actions svg { width: 18px; }
 .notification-button { position: relative; }
 .notification-button i { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: #d75831; border: 2px solid #fff; }

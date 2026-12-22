@@ -1,6 +1,8 @@
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
-import { buildMapStyle, MAP_ATTRIBUTION, PMTILES_PATH, VALLEY_BOUNDS, VALLEY_CENTER, type MapTheme } from "./style";
+import { buildMapStyle, MAP_ATTRIBUTION, PMTILES_PATH, VALLEY_BOUNDS, VALLEY_CENTER, type MapTheme, type TilesState } from "./style";
+
+export { basemapMessage, type TilesState } from "./style";
 
 let protocolAdded = false;
 
@@ -12,15 +14,19 @@ export function ensurePmtilesProtocol() {
   protocolAdded = true;
 }
 
-export type TilesState = "checking" | "ok" | "missing";
-
-/** Is the tile file installed? A one-byte range request, so nothing big is downloaded. */
+/**
+ * Is the tile file there? A one-byte range request. `missing` is an answer from the server
+ * that the file is not there; `unreachable` is no answer at all (offline, or a hosted file
+ * whose server does not allow this site to read it).
+ */
 export async function checkTiles(url = PMTILES_PATH): Promise<TilesState> {
+  const controller = new AbortController();
   try {
-    const response = await fetch(url, { headers: { Range: "bytes=0-0" } });
+    const response = await fetch(url, { headers: { Range: "bytes=0-0" }, signal: controller.signal });
+    controller.abort(); // a server that ignores Range would otherwise send the whole file
     return response.ok ? "ok" : "missing";
   } catch {
-    return "missing";
+    return "unreachable";
   }
 }
 

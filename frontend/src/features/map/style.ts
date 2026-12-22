@@ -114,3 +114,14 @@ export function buildMapStyle(options: { theme: MapTheme; origin: string; pmtile
     layers: base,
   };
 }
+
+export type TilesState = "checking" | "ok" | "missing" | "unreachable";
+
+/** What to tell the person when the basemap file is not usable, and what to do about it. */
+export function basemapMessage(state: TilesState, url = PMTILES_PATH): string | null {
+  if (state === "missing")
+    return `The map background file was not found (${url}). Search and routes still work. Copy kathmandu.pmtiles to frontend/public/map/, or set NEXT_PUBLIC_MAP_PMTILES_URL to where it is hosted (docs/map-experience.md).`;
+  if (state === "unreachable")
+    return `The map background could not be loaded from ${url}. If it is hosted on another site, that site must allow this one (CORS, and Range requests). Search and routes still work.`;
+  return null;
+}

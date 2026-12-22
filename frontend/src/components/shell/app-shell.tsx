@@ -8,7 +8,7 @@ import { useWorkspace } from "@/app/providers";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { routePageIsDemo } from "@/lib/api/routing";
 
-const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["Road updates", "/official"], ["City overview", "/analytics"]] as const;
+const navigation = [["Command centre", "/"], ["Live map", "/map"], ["Incidents", "/incidents"], ["Safe routing", "/route"], ["Road updates", "/official"], ["Alerts", "/alerts"], ["City overview", "/analytics"]] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -20,7 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <header className="product-header">
       <Link href="/" className="product-brand"><span><MapPinned /></span><strong>Civix</strong><small>Municipal operations</small></Link>
       <nav aria-label="Primary navigation">{navigation.map(([label, href]) => <Link key={href} href={href} className={href === "/" ? pathname === "/" ? "active" : "" : pathname.startsWith(href) ? "active" : ""}>{label}</Link>)}</nav>
-      <div className="header-actions"><button onClick={() => setCommandOpen(true)} aria-label="Open command search"><Search /></button><button aria-label="Notifications" className="notification-button"><Bell /><i /></button><label className="role-select"><CircleUserRound /><select aria-label="Preview operator role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option>MUNICIPAL_ADMIN</option><option>REVIEWER</option><option>OPERATOR</option><option>VIEWER</option></select><ChevronDown /></label></div>
+      <div className="header-actions"><button onClick={() => setCommandOpen(true)} aria-label="Open command search"><Search /></button><Link href="/alerts" aria-label="Your alerts" className="notification-button"><Bell /></Link><label className="role-select"><CircleUserRound /><select aria-label="Preview operator role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option>MUNICIPAL_ADMIN</option><option>REVIEWER</option><option>OPERATOR</option><option>VIEWER</option></select><ChevronDown /></label></div>
     </header>
     <main>{children}</main>
     <CommandPalette />
