@@ -55,6 +55,11 @@ def test_the_defaults_come_from_params() -> None:
     assert FusionThresholds().max_time_hours == 48
     assert FusionThresholds().max_distance_m == DEFAULT_PARAMS.merge_search_radius_m
     assert IncidentCategory.OTHER not in rules  # never merges on its own
+    # Garbage merges like dumping: an object, one bin or heap.
+    assert rules[IncidentCategory.GARBAGE] == rules[IncidentCategory.ILLEGAL_DUMPING]
+    assert rules[IncidentCategory.GARBAGE].auto_merge_distance_m == (
+        DEFAULT_PARAMS.merge_distance_object_m
+    )
 
 
 def test_changing_params_changes_what_merges() -> None:
