@@ -1,0 +1,91 @@
+import { apiRequest } from "./http";
+import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, uploadMediaAsset } from "./client";
+import { officialToken } from "./road-updates";
+
+/**
+ * What a person can report. The first column is what they see; the second is the
+ * category the backend understands (`IncidentCategory`). "Garbage" and "Illegal dumping"
+ * both land on ILLEGAL_DUMPING; the picked tile is kept in `raw_metadata.picked`.
+ */
+export const REPORT_CATEGORIES = [
+  { id: "road_damage", api: "ROAD_DAMAGE", en: "Road damage", ne: "सडक बिग्रेको" },
+  { id: "garbage", api: "ILLEGAL_DUMPING", en: "Garbage", ne: "फोहोर" },
+  { id: "illegal_dumping", api: "ILLEGAL_DUMPING", en: "Illegal dumping", ne: "अवैध फोहोर फाल्ने" },
+  { id: "waterlogging", api: "WATERLOGGING", en: "Waterlogging", ne: "जलभराव" },
+  { id: "obstruction", api: "ROAD_OBSTRUCTION", en: "Road blocked", ne: "बाटो अवरुद्ध" },
+  { id: "other", api: "OTHER", en: "Something else", ne: "अन्य" },
+] as const;
+export type ReportCategoryId = (typeof REPORT_CATEGORIES)[number]["id"];
+
+export interface ReportInput {
+  category: ReportCategoryId;
+  latitude: number;
+  longitude: number;
+  description: string;
+  photo: File | null;
+  /** Lets the server drop a repeat if the person taps Send twice. */
+  clientId?: string;
+}
+
+export interface ReportResult {
+  observationId: string;
+  duplicate: boolean;
+  /** What the server says about the road under the report, if it found one. */
+  roadMessage: string | null;
+  roadStatus: string | null;
+}
+
+export class ReportError extends Error {
+  constructor(message: string, readonly kind: "sign_in" | "photo" | "other") {
+    super(message);
+    this.name = "ReportError";
+  }
+}
+
+/** Why a photo can't be used, or null if it is fine. Checked before anything is sent. */
+export function photoProblem(file: File): string | null {
+  if (!UPLOAD_TYPES.includes(file.type)) return "Choose a JPEG or PNG photo.";
+  if (file.size > MAX_UPLOAD_BYTES) return "That photo is too large (25 MB at most).";
+  return null;
+}
+
+interface ObservationAnswer {
+  observation_id: string;
+  duplicate: boolean;
+  road_status: string | null;
+  road_link?: { message?: string };
+}
+
+/** Upload the photo (if any), then send the report. Needs a signed-in account. */
+export async function submitReport(input: ReportInput): Promise<ReportResult> {
+  const token = officialToken.get();
+  if (!token) throw new ReportError("Sign in to send a report.", "sign_in");
+  const category = REPORT_CATEGORIES.find((c) => c.id === input.category) ?? REPORT_CATEGORIES[5];
+  let mediaId: string | undefined;
+  if (input.photo) {
+    try { mediaId = await uploadMediaAsset(input.photo); }
+    catch (error) { throw new ReportError(error instanceof Error ? error.message : "The photo could not be uploaded.", "photo"); }
+  }
+  try {
+    const answer = await apiRequest<ObservationAnswer>("/observations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        source_id: input.clientId ?? crypto.randomUUID(),
+        category_suggested: category.api,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        observed_at: new Date().toISOString(),
+        description: input.description.trim() || null,
+        media_asset_ids: mediaId ? [mediaId] : [],
+        raw_metadata: { client: "civix-web", picked: category.id },
+      }),
+    });
+    return { observationId: answer.observation_id, duplicate: answer.duplicate, roadMessage: answer.road_link?.message ?? null, roadStatus: answer.road_status };
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 401) { officialToken.clear(); throw new ReportError("Your sign-in has ended. Sign in again to send the report.", "sign_in"); }
+    if ((error as { code?: string }).code === "UPLOAD_REJECTED") throw new ReportError("The photo was rejected. Take it again.", "photo");
+    throw new ReportError(error instanceof Error ? error.message : "The report could not be sent.", "other");
+  }
+}

@@ -20,7 +20,7 @@ type Props = {
   /** Points an official clicked while selecting. */
   pins?: Coordinate[];
   ariaLabel?: string;
-  /** Draw on the self-hosted Kathmandu vector tiles (dark style) instead of the old raster tiles. */
+  /** Draw on the self-hosted Kathmandu vector tiles (light style) instead of the old raster tiles. */
   vectorTiles?: boolean;
 };
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -31,7 +31,7 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
   useEffect(() => {
     if (!host.current || mapRef.current) return;
     const map = vectorTiles
-      ? createCivixMap(host.current, { theme: "dark", center: [85.305, 27.691], zoom: 13 })
+      ? createCivixMap(host.current, { theme: "light", center: [85.305, 27.691], zoom: 13 })
       : new maplibregl.Map({ container: host.current, center: [85.305, 27.691], zoom: 13, attributionControl: false, style: { version: 8, sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" } }, layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.75, "raster-brightness-max": .45, "raster-contrast": .25 } }] } });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     if (!vectorTiles) map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");

@@ -63,10 +63,10 @@ export function RouteChoice({ dark, from, to, vehicle, fastest, safer, kind, dep
         const plan = fastest[v];
         const on = v === vehicle;
         return <button key={v} type="button" role="radio" aria-checked={on} onClick={() => onVehicle(v)}
-          className={`flex min-h-16 items-center gap-3 rounded-2xl px-3 text-left ${on ? "bg-blue-600 text-white" : card}`}>
+          className={`flex min-h-16 items-center gap-3 rounded-2xl px-3 text-left ${on ? "bg-brand-600 text-white" : card}`}>
           <Icon size={24} className="shrink-0" />
           <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{label}</span>
-            <span className={`block truncate text-xs ${on ? "text-blue-100" : muted}`}>
+            <span className={`block truncate text-xs ${on ? "text-brand-100" : muted}`}>
               {plan.data ? `${formatKm(plan.data.distance_m)}${plan.data.arrive_at ? ` · arrive ${formatClock(plan.data.arrive_at)}` : ""}` : loading(plan) ? "Finding a route…" : plan.error ? "No route" : ""}
             </span></span>
           <span className="shrink-0 text-lg font-black">{plan.data ? formatMin(plan.data.duration_seconds) : ""}</span>
@@ -82,7 +82,7 @@ export function RouteChoice({ dark, from, to, vehicle, fastest, safer, kind, dep
     {fast.data && <section aria-label="Route choice" className="flex flex-col gap-2">
       {distinct
         ? <div role="radiogroup" aria-label="Which route?" className="grid grid-cols-2 gap-2">
-            <button type="button" role="radio" aria-checked={kind === "fastest"} onClick={() => onKind("fastest")} className={`min-h-16 rounded-2xl p-3 text-left ${kind === "fastest" ? "ring-2 ring-blue-500" : ""} ${card}`}>
+            <button type="button" role="radio" aria-checked={kind === "fastest"} onClick={() => onKind("fastest")} className={`min-h-16 rounded-2xl p-3 text-left ${kind === "fastest" ? "ring-2 ring-brand-500" : ""} ${card}`}>
               <span className="flex items-center gap-1 text-sm font-bold"><Zap size={15} />Fastest</span>
               <span className={`block text-xs ${muted}`}>{formatMin(fast.data.duration_seconds)} · {formatKm(fast.data.distance_m)}</span>
             </button>
@@ -106,10 +106,10 @@ export function RouteChoice({ dark, from, to, vehicle, fastest, safer, kind, dep
 
     <label className={`flex min-h-11 items-center gap-2 text-sm ${muted}`}><Clock size={16} />Leave at
       <input type="datetime-local" aria-label="Departure time (Kathmandu time)" value={departInput} onChange={(e) => onDepart(e.target.value)} className={`h-10 min-w-0 flex-1 rounded-lg px-2 text-sm ${card} ${dark ? "text-slate-100" : "text-slate-900"}`} />
-      {departInput ? <button type="button" onClick={() => onDepart("")} className="h-10 px-2 font-semibold text-blue-600">Now</button> : <span>now</span>}
+      {departInput ? <button type="button" onClick={() => onDepart("")} className="h-10 px-2 font-semibold text-brand-600">Now</button> : <span>now</span>}
     </label>
 
-    <button type="button" disabled={!chosen} onClick={onContinue} className="h-14 rounded-2xl bg-blue-600 text-base font-bold text-white disabled:opacity-40">
+    <button type="button" disabled={!chosen} onClick={onContinue} className="h-14 rounded-2xl bg-brand-600 text-base font-bold text-white disabled:opacity-40">
       {chosen ? `Choose ${VEHICLE_INFO[vehicle].label.toLowerCase()} route` : "Choose a route"}
     </button>
   </div>;

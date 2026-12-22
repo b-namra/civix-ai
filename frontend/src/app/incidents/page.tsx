@@ -1,2 +1,2 @@
-import { IncidentsPage } from "@/components/incidents/incidents-page";
-export default function Page() { return <IncidentsPage />; }
+import { IncidentQueue } from "@/features/staff/incident-queue";
+export default function Page() { return <IncidentQueue />; }

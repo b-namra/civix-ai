@@ -28,6 +28,14 @@ export interface RideMapProps {
   pick: boolean;
   onPickMove?: (center: Coordinate) => void;
   onSelectRoute?: (id: string) => void;
+  /** Show the coloured official road updates. On by default. */
+  showRoadStatus?: boolean;
+  /** The person tapped a coloured road update. */
+  onTapUpdate?: (id: string) => void;
+  /** The person tapped the chosen route, at this point. */
+  onTapRoute?: (at: [number, number]) => void;
+  /** The person tapped empty map. */
+  onTapEmpty?: () => void;
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -39,7 +47,7 @@ function addOverlays(map: MapLibreMap, theme: MapTheme) {
   map.addSource("closure-lines", { type: "geojson", data: EMPTY });
   map.addSource("routes", { type: "geojson", data: EMPTY });
   map.addSource("proposed", { type: "geojson", data: EMPTY });
-  map.addLayer({ id: "closure-lines", type: "line", source: "closure-lines", layout: { "line-cap": "round" }, paint: { "line-color": "#e5484d", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 6], "line-dasharray": [1.5, 1], "line-opacity": 0.9 } });
+  map.addLayer({ id: "closure-lines", type: "line", source: "closure-lines", layout: { "line-cap": "round" }, paint: { "line-color": ["match", ["get", "tone"], "CLOSED", "#d92d3a", "FLOOD", "#1c7ed6", "LIKELY_BLOCKED", "#e8590c", "#d19a00"], "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3, 16, 8], "line-opacity": ["case", ["==", ["get", "status"], "PLANNED"], 0.6, 0.95] } });
   // Unselected routes sit underneath in grey; the chosen one is thick and blue with an outline.
   map.addLayer({ id: "route-alt", type: "line", source: "routes", filter: ["!", ["get", "selected"]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#5b6b78" : "#9aa7b1", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 9], "line-opacity": 0.9 } });
   map.addLayer({ id: "route-casing", type: "line", source: "routes", filter: ["get", "selected"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#0b1a2a" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 15] } });
@@ -87,19 +95,33 @@ export function RideMap(props: RideMapProps) {
       return;
     }
     mapRef.current = map;
+    // Lets the browser tests and screenshots find roads on screen. Not in production builds.
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __civixMap?: MapLibreMap }).__civixMap = map;
     const install = () => {
       if (!map.getSource("routes")) addOverlays(map, themeRef.current);
       setReady((n) => n + 1);
     };
     map.on("style.load", install);
-    for (const layer of ["route-alt", "route-line"]) {
-      map.on("click", layer, (event) => {
-        const id = event.features?.[0]?.properties?.id;
-        if (typeof id === "string") latest.current.onSelectRoute?.(id);
-      });
-      map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
-    }
+    // One click handler for everything tappable. A finger is wider than a line, so look in a small box.
+    map.on("click", (event) => {
+      const { x, y } = event.point;
+      const layers = ["closure-lines", "route-alt", "route-line"].filter((id) => map.getLayer(id));
+      const hits = layers.length ? map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers }) : [];
+      const on = (id: string) => hits.find((f) => f.layer.id === id);
+      const alt = on("route-alt");
+      const here = on("route-line");
+      const update = on("closure-lines");
+      if (alt && typeof alt.properties?.id === "string") latest.current.onSelectRoute?.(alt.properties.id);
+      else if (update && typeof update.properties?.id === "string") latest.current.onTapUpdate?.(update.properties.id);
+      else if (here) latest.current.onTapRoute?.([event.lngLat.lng, event.lngLat.lat]);
+      else latest.current.onTapEmpty?.();
+    });
+    map.on("mousemove", (event) => {
+      const { x, y } = event.point;
+      const layers = ["closure-lines", "route-alt", "route-line"].filter((id) => map.getLayer(id));
+      const over = layers.length > 0 && map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers }).length > 0;
+      map.getCanvas().style.cursor = over ? "pointer" : "";
+    });
     map.on("moveend", () => {
       if (!latest.current.pick) return;
       const c = map.getCenter();
@@ -132,6 +154,13 @@ export function RideMap(props: RideMapProps) {
     (map.getSource("proposed") as GeoJSONSource).setData(props.proposed ? { type: "FeatureCollection", features: [line(props.proposed, {})] } : EMPTY);
     (map.getSource("closure-lines") as GeoJSONSource).setData(props.closureLines ?? EMPTY);
   }, [ready, props.routes, props.proposed, props.closureLines]);
+
+  // The road-status layer can be switched off.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !map.getLayer("closure-lines")) return;
+    map.setLayoutProperty("closure-lines", "visibility", props.showRoadStatus === false ? "none" : "visible");
+  }, [ready, props.showRoadStatus]);
 
   // Start, end and closure icons.
   useEffect(() => {
@@ -222,7 +251,7 @@ export function RideMap(props: RideMapProps) {
     {props.pick && <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-full" aria-hidden="true">
       <div className="ride-pick-pin" />
     </div>}
-    {(basemapMessage(tiles) || failed) && <p role="status" className="absolute left-1/2 top-20 z-10 w-[min(92%,420px)] -translate-x-1/2 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:top-4 md:left-auto md:right-4 md:translate-x-0">
+    {(basemapMessage(tiles) || failed) && <p role="status" className="absolute bottom-24 left-3 right-3 z-10 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:bottom-4 md:left-auto md:right-20 md:w-96">
       {failed ? `The map picture can't load here (${failed}). Search and routes still work.` : basemapMessage(tiles)}
     </p>}
   </div>;

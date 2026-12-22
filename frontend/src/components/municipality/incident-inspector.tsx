@@ -1,16 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Brain, Check, ChevronDown, Clock, Eye, FileImage, MapPin, Navigation, ShieldCheck, Users, X } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
-import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, isDemoData, resolveIncident, reviewIncident, uploadMediaAsset } from "@/lib/api/client";
-import type { Incident } from "@/types";
+import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, isDemoData, resolveIncident, reviewIncident, startIncidentWork, uploadMediaAsset } from "@/lib/api/client";
+import { reasonOk, splitReport } from "@/lib/api/duplicates";
+import type { Incident, Observation } from "@/types";
 
+const TEAMS = ["Ward rapid response", "Road repair crew", "Drainage crew", "Sanitation team"];
 const writeRoles = new Set(["SYSTEM_ADMIN", "MUNICIPAL_ADMIN", "REVIEWER", "OPERATOR"]);
 const publishRoles = new Set(["SYSTEM_ADMIN", "MUNICIPAL_ADMIN", "REVIEWER"]);
 
-export function IncidentInspector({ incident }: { incident: Incident }) {
+export function IncidentInspector({ incident, reports = [] }: { incident: Incident; reports?: Observation[] }) {
   const { setSelectedIncidentId, role } = useWorkspace();
+  const queries = useQueryClient();
   const [reviewState, setReviewState] = useState(incident.verificationState ?? "AI_PROVISIONAL");
   const [publicState, setPublicState] = useState(incident.publicState ?? "PRIVATE_REVIEW");
   const [notice, setNotice] = useState("");
@@ -24,10 +28,14 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
   const [afterPhoto, setAfterPhoto] = useState<File | null>(null);
   const [photoProblem, setPhotoProblem] = useState("");
   const [resolving, setResolving] = useState(false);
+  const [team, setTeam] = useState(TEAMS[0]);
+  const [splitId, setSplitId] = useState<string>();
+  const [splitReason, setSplitReason] = useState("");
+  const [splitting, setSplitting] = useState(false);
   const canWrite = writeRoles.has(role);
   const canPublish = publishRoles.has(role);
   const act = (message: string) => { setNotice(message); window.setTimeout(() => setNotice(""), 4000); };
-  const execute = async (operation: Promise<unknown>, message: string): Promise<boolean> => { try { await operation; act(message); return true; } catch (error) { act(error instanceof Error ? error.message : "The operation could not be completed."); return false; } };
+  const execute = async (operation: Promise<unknown>, message: string): Promise<boolean> => { try { await operation; act(message); void queries.invalidateQueries({ queryKey: ["civix"] }); return true; } catch (error) { act(error instanceof Error ? error.message : "The operation could not be completed."); return false; } };
   const verify = async () => { await execute(reviewIncident(incident.id, "CONFIRMED", "Confirmed from displayed evidence"), "Verification recorded with an immutable review event."); setReviewState("VERIFIED"); };
   const suppress = async () => { if (!reason || explanation.trim().length < 8) return; await execute(changeIncidentVisibility(incident.id, "SUPPRESSED", reason, explanation), "Suppression recorded with reason, explanation and reviewer identity."); setPublicState("SUPPRESSED"); setSuppressOpen(false); };
   const needsPhoto = !isDemoData;
@@ -47,6 +55,14 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
     if (done) { setResolvedOpen(false); setPublicState("RESOLVED"); setAfterPhoto(null); }
   };
 
+  const split = async (observationId: string) => {
+    if (!reasonOk(splitReason)) return;
+    setSplitting(true);
+    const done = await execute(splitReport(observationId, splitReason.trim()), "Split done: that report is now an incident of its own.");
+    setSplitting(false);
+    if (done) { setSplitId(undefined); setSplitReason(""); }
+  };
+
   return <aside className="inspector" aria-label="Incident inspector">
     <header><div><div className="flex flex-wrap gap-2"><StatePill label={incident.severity} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={reviewState} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} />{incident.locationName} · {incident.ward}</p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector"><X /></button></header>
     {notice && <div className="action-notice" role="status"><Check size={16} />{notice}</div>}
@@ -58,6 +74,15 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
       <InspectorSection title="Evidence" icon={FileImage}>
         <div className="evidence-grid">{incident.evidence?.map((evidence) => <article key={evidence.id} className="evidence-card"><div className="evidence-thumb"><FileImage /><span>{evidence.kind}</span></div><strong>{evidence.source}</strong><small>{evidence.verification}</small><time>{new Date(evidence.timestamp).toLocaleString()}</time></article>)}</div>
       </InspectorSection>
+      {!isDemoData && reports.length > 1 && <InspectorSection title={`Reports in this incident (${reports.length})`} icon={FileImage}>
+        <p className="policy-note" style={{ marginTop: 0, marginBottom: 8 }}>If a report was merged into this incident by mistake, split it off. It becomes an incident of its own.</p>
+        {reports.map((report) => <div key={report.id} className="workflow-card" style={{ gridTemplateColumns: "1fr" }}>
+          <div><strong>{report.indicator}</strong><small style={{ display: "block" }}>{new Date(report.timestamp).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" })} · {report.locationName}</small></div>
+          {splitId === report.id
+            ? <div className="form-panel"><label>Reason (kept in the audit log)<textarea value={splitReason} onChange={(event) => setSplitReason(event.target.value)} /></label><button disabled={!reasonOk(splitReason) || splitting} onClick={() => split(report.id)}>Split off this report</button></div>
+            : <button disabled={!canWrite} onClick={() => { setSplitId(report.id); setSplitReason(""); }}>Split off…</button>}
+        </div>)}
+      </InspectorSection>}
       <InspectorSection title="AI assessment" icon={Brain}>
         <div className="ai-card"><div><strong>{incident.aiAssessment?.classification.replaceAll("_", " ")}</strong><span>{Math.round((incident.aiAssessment?.confidence ?? 0) * 100)}% confidence</span></div><p>{incident.aiAssessment?.characteristics.join(" · ")}</p><p className="uncertainty"><AlertTriangle size={14} />Uncertainty: {incident.aiAssessment?.uncertainty}</p><small>Original inference preserved · model {incident.aiAssessment?.modelVersion}</small></div>
       </InspectorSection>
@@ -82,10 +107,10 @@ export function IncidentInspector({ incident }: { incident: Incident }) {
       <InspectorSection title="Alert, access & response" icon={Navigation}>
         <div className="workflow-card"><AlertTriangle /><div><strong>Draft public alert</strong><p>Severe {incident.title.toLowerCase()} near {incident.locationName}. Avoid affected access routes and follow municipal guidance.</p><small>Target: affected ward · expiry: 2 hours · linked evidence: {incident.observationCount}</small></div><button disabled={!canPublish || reviewState !== "VERIFIED"} onClick={() => execute(draftApproveAndPublishAlert(incident.id, `Severe ${incident.title.toLowerCase()} near ${incident.locationName}. Avoid affected access routes and follow municipal guidance.`, incident.severityScore), "Alert approved and queued for geographically relevant publication.")}>Approve & publish</button></div>
         {incident.roadImpact && <div className="workflow-card"><Navigation /><div><strong>{incident.roadImpact.state} · {incident.roadImpact.segments.join(", ")}</strong><p>Alternative adds approximately {incident.roadImpact.addedMinutes} minutes. Proposed state remains non-authoritative until approval.</p></div><button disabled={!canPublish || reviewState !== "VERIFIED"} onClick={() => act("Authoritative road restriction approved and published.")}>Approve restriction</button></div>}
-        <div className="workflow-card"><Users /><div><strong>{incident.assignment?.team ?? "Unassigned"}</strong><p>{incident.assignment ? (incident.assignment.notes || (incident.assignment.dueAt ? `Due ${new Date(incident.assignment.dueAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" })} (Kathmandu time)` : "Assigned")) : "Assign a focused response team and due time."}{incident.assignedAuthority ? ` Responsible office: ${incident.assignedAuthority}.` : ""}</p></div><button disabled={!canWrite} onClick={() => execute(assignIncident(incident.id, "Ward rapid response", "Confirm access and update within 30 minutes"), "Incident assigned to Ward rapid response with a 30 minute SLA.")}>Assign team</button></div>
+        <div className="workflow-card"><Users /><div><strong>{incident.assignment?.team ?? "Unassigned"}</strong><p>{incident.assignment ? (incident.assignment.notes || (incident.assignment.dueAt ? `Due ${new Date(incident.assignment.dueAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" })} (Kathmandu time)` : "Assigned")) : "Assign a focused response team and due time."}{incident.assignedAuthority ? ` Responsible office: ${incident.assignedAuthority}.` : ""}</p></div><label style={{ gridColumn: "2", display: "flex", flexDirection: "column", gap: 4, fontSize: 10 }}>Team<select value={team} disabled={!canWrite} onChange={(event) => setTeam(event.target.value)} style={{ minHeight: 34, border: "1px solid #ccd7d8", borderRadius: 7, padding: "0 6px" }}>{TEAMS.map((name) => <option key={name}>{name}</option>)}</select></label>{incident.status === "ASSIGNED" && <button disabled={!canWrite} onClick={() => execute(startIncidentWork(incident.id, "Crew started work on site"), "Work started. The incident can now be resolved with an after-photo.")}>Start work</button>}<button disabled={!canWrite} onClick={() => execute(assignIncident(incident.id, team, "Confirm access and update within 30 minutes"), `Incident assigned to ${team}, due in 30 minutes.`)}>Assign team</button></div>
       </InspectorSection>
       <InspectorSection title="Resolution" icon={Clock}>
-        <button disabled={!canWrite} onClick={() => setResolvedOpen(!resolvedOpen)} className="resolve-button">Mark resolved <ChevronDown size={15} /></button>
+        <button disabled={!canWrite} onClick={() => setResolvedOpen(!resolvedOpen)} className="resolve-button">Mark resolved <ChevronDown size={15} /></button>{!isDemoData && incident.status !== "IN_PROGRESS" && <p className="policy-note">Only an incident that is in progress can be resolved. Verify it, assign a team, then start work.</p>}
         {resolvedOpen && <div className="form-panel"><label>Resolution type<select value={resolutionType} onChange={(event) => setResolutionType(event.target.value)}><option value="">Select resolution</option><option>CLEARED</option><option>REPAIRED</option><option>FALSE_REPORT</option><option>NATURALLY_SUBSIDED</option></select></label><label>Resolution notes<textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="What changed and how was it confirmed?" /></label><label>After-photo {needsPhoto ? "(required)" : "(optional in demo mode)"}<input type="file" accept={UPLOAD_TYPES.join(",")} onChange={(event) => choosePhoto(event.target.files?.[0] ?? null)} /></label>{afterPhoto && <p role="status">{afterPhoto.name} will be uploaded.</p>}{photoProblem && <p role="alert">{photoProblem}</p>}<button disabled={!canResolve} onClick={resolve}>Resolve & request community confirmation</button></div>}
       </InspectorSection>
     </div>

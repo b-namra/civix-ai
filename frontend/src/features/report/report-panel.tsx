@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Camera, Check, Construction, Droplets, LocateFixed, MapPin, Recycle, Trash2, TriangleAlert, Waves, X } from "lucide-react";
+import { Button } from "@/components/ui/kit";
+import { inputClass, SignInPanel } from "@/features/account/sign-in-panel";
+import { nearestPlace } from "@/lib/api/places";
+import { whoAmI } from "@/lib/api/alerts";
+import { photoProblem, REPORT_CATEGORIES, ReportError, submitReport, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
+import { officialToken } from "@/lib/api/road-updates";
+import { useT } from "@/lib/i18n";
+import type { Coordinate } from "@/types/routing";
+
+const ICONS: Record<ReportCategoryId, typeof Construction> = {
+  road_damage: Construction, garbage: Trash2, illegal_dumping: Recycle, waterlogging: Waves, obstruction: TriangleAlert, other: Droplets,
+};
+
+export interface ReportPanelProps {
+  dark: boolean;
+  /** Where the report goes: the GPS fix or a point picked on the map. */
+  at?: Coordinate;
+  onUseMyLocation: () => void;
+  onPickOnMap: () => void;
+  onClose: () => void;
+  /** Called after a report is sent, so the map can show it. */
+  onSent?: (result: ReportResult) => void;
+}
+
+/** The report form: category, photo, where, a few words. Needs a signed-in account. */
+export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, onSent }: ReportPanelProps) {
+  const { t, lang } = useT();
+  const [stored, setToken] = useState(() => officialToken.get());
+  const account = useQuery({ queryKey: ["account", stored], queryFn: whoAmI, enabled: !!stored, retry: false });
+  // A token the server no longer accepts means "sign in again".
+  const token = stored && !account.isError ? stored : null;
+  const signedIn = !!token && account.isSuccess;
+  const [category, setCategory] = useState<ReportCategoryId | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoIssue, setPhotoIssue] = useState<string>();
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [sent, setSent] = useState<ReportResult>();
+  const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : undefined), [photo]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => { if (stored && account.isError) officialToken.clear(); }, [stored, account.isError]);
+
+  const near = useQuery({
+    queryKey: ["nearest-place", at ? `${at.lat.toFixed(4)},${at.lon.toFixed(4)}` : ""],
+    queryFn: ({ signal }) => nearestPlace(at!, signal),
+    enabled: !!at, retry: false, staleTime: 60_000,
+  });
+
+  const choosePhoto = (file: File | null) => {
+    if (!file) return;
+    const issue = photoProblem(file);
+    setPhotoIssue(issue ?? undefined);
+    setPhoto(issue ? null : file);
+  };
+  const ready = !!category && !!at && !busy;
+  const send = async () => {
+    if (!category || !at) return;
+    setBusy(true); setProblem(undefined);
+    try {
+      const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo });
+      setSent(result); onSent?.(result);
+    } catch (error) {
+      if (error instanceof ReportError && error.kind === "sign_in") setToken(null);
+      setProblem(error instanceof Error ? error.message : "The report could not be sent.");
+    } finally { setBusy(false); }
+  };
+
+  const muted = dark ? "text-slate-400" : "text-ink-muted";
+  const header = <div className="flex items-center gap-2">
+    <button type="button" onClick={onClose} aria-label={t("close")} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-black/5"><ArrowLeft size={22} /></button>
+    <h2 className="text-lg font-black">{t("reportTitle")}</h2>
+  </div>;
+
+  if (sent) return <div className="flex flex-col gap-3">
+    {header}
+    <div role="status" className="flex flex-col items-center gap-2 rounded-2xl bg-brand-50 p-6 text-center text-ink">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white"><Check size={24} /></span>
+      <p className="text-lg font-bold">{t("thanks")}</p>
+      {sent.duplicate && <p className="text-sm">We already had this report.</p>}
+      {sent.roadMessage && <p className="text-sm text-ink-muted">{sent.roadMessage}</p>}
+      <p className="text-sm text-ink-muted">You can follow it under My reports in the Civix phone app.</p>
+    </div>
+    <Button size="lg" onClick={onClose}>{t("close")}</Button>
+  </div>;
+
+  if (!signedIn && !(token && account.isPending)) return <div className="flex flex-col gap-3">
+    {header}
+    <SignInPanel title={t("signInToReport")} reason="Reports are tied to an account so the municipality can ask you a question about it. A new account here is always a citizen account." onDone={() => setToken(officialToken.get())} />
+  </div>;
+
+  return <div className="flex flex-col gap-4">
+    {header}
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-bold">{t("whatHappened")}</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {REPORT_CATEGORIES.map((c) => { const Icon = ICONS[c.id]; const on = category === c.id; return <button key={c.id} type="button" aria-pressed={on} onClick={() => setCategory(c.id)}
+          className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl p-2 text-center text-sm font-semibold ring-1 transition-colors ${on ? "bg-brand-600 text-white ring-brand-600" : dark ? "bg-slate-800 text-slate-100 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+          <Icon size={22} aria-hidden />{c[lang]}</button>; })}
+      </div>
+    </fieldset>
+
+    <section aria-label={t("photo")} className="flex flex-col gap-2">
+      <h3 className="text-sm font-bold">{t("photo")}</h3>
+      {preview && <div className="relative overflow-hidden rounded-2xl">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={preview} alt="Your photo of the problem" className="max-h-44 w-full object-cover" />
+        <button type="button" onClick={() => setPhoto(null)} aria-label="Remove photo" className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><X size={18} /></button></div>}
+      <label className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold ring-1 ${dark ? "bg-slate-800 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+        <Camera size={18} aria-hidden />{photo ? t("changePhoto") : t("addPhoto")}
+        <input type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" onChange={(e) => { choosePhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      </label>
+      {photoIssue && <p role="alert" className="text-sm font-semibold text-status-closed">{photoIssue}</p>}
+    </section>
+
+    <section aria-label={t("location")} className="flex flex-col gap-2">
+      <h3 className="text-sm font-bold">{t("location")}</h3>
+      <p className={`flex items-center gap-1.5 text-sm ${at ? "" : muted}`}><MapPin size={16} className="shrink-0 text-brand-600" aria-hidden />
+        {at ? (near.data ? `Near ${near.data.name}` : `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`) : t("movePin")}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" onClick={onUseMyLocation}><LocateFixed size={16} aria-hidden />{t("useMyLocation")}</Button>
+        <Button variant="secondary" onClick={onPickOnMap}><MapPin size={16} aria-hidden />{t("pickOnMap")}</Button>
+      </div>
+    </section>
+
+    <label className="flex flex-col gap-1 text-sm font-bold">{t("detailsOptional")}
+      <textarea className={`${inputClass} min-h-20 py-2 font-normal`} maxLength={500} value={details} onChange={(e) => setDetails(e.target.value)} />
+    </label>
+    {problem && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-status-closed">{problem}</p>}
+    <Button size="lg" busy={busy} disabled={!ready} onClick={send}>{busy ? t("sending") : t("send")}</Button>
+  </div>;
+}

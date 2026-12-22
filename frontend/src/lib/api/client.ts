@@ -1,6 +1,7 @@
 import { demoDataset } from "@/data/demo";
 import type { CivixDataset, Facility, Incident, Observation, Severity } from "@/types";
 import { assignmentFromEvents } from "./assignment";
+import { toApiError } from "./http";
 import { officialToken } from "./road-updates";
 
 const API_URL = process.env.NEXT_PUBLIC_CIVIX_API_URL ?? "http://localhost:8000/api/v1";
@@ -131,7 +132,8 @@ function bearer(): Record<string, string> {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...init?.headers } });
-  if (!response.ok) throw new Error(`Civix API ${response.status}: ${response.statusText}`);
+  // Keep the server's own words ("Incident is not ready for assignment"), not just "409 Conflict".
+  if (!response.ok) throw toApiError(response.status, await response.text());
   return response.json() as Promise<T>;
 }
 
@@ -164,6 +166,11 @@ export function reviewIncident(id: string, decision: "CONFIRMED" | "CORRECTED" |
 
 export function changeIncidentVisibility(id: string, state: string, reasonCode?: string, explanation?: string) {
   return command(`/incidents/${id}/visibility`, { state, reason_code: reasonCode, explanation });
+}
+
+/** ASSIGNED -> IN_PROGRESS. The server only lets an in-progress incident be resolved. */
+export function startIncidentWork(id: string, notes: string) {
+  return command(`/incidents/${id}/start-work`, { notes });
 }
 
 export function assignIncident(id: string, team: string, notes: string) {
