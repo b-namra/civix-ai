@@ -12,7 +12,7 @@ the app, live, and (later) on the phone.
 {"kind": "PLANNED", "name": "Office",
  "plan": {"origin": {"lat": 27.7172, "lon": 85.3240},
           "destination": {"lat": 27.6857, "lon": 85.3130},
-          "vehicle": "MOTORBIKE", "mode": "FASTEST",
+          "vehicle": "MOTORCYCLE", "mode": "FASTEST",
           "departs_at": "08:15", "days": [0, 1, 2, 3, 4],
           "before_minutes": 60, "after_minutes": 30}}
 ```
