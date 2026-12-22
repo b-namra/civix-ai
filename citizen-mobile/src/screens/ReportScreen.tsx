@@ -7,7 +7,7 @@ import { readDeviceFix } from "../report/deviceLocation";
 import { isLowAccuracy, type Fix, type FixResult } from "../report/location";
 import type { SendResult } from "../useReports";
 import type { StoredReport } from "../report/queue";
-import { categoryKeys, shared, SignInPrompt, t } from "./shared";
+import { reportCategories, shared, SignInPrompt, t } from "./shared";
 
 type Step = "form" | "sending" | "done";
 
@@ -40,7 +40,7 @@ export function ReportScreen({
   const [capturedAt, setCapturedAt] = useState<string>();
   const [photoProblem, setPhotoProblem] = useState<TranslationKey>();
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("POTHOLE");
+  const [category, setCategory] = useState("ROAD_DAMAGE");
   const [fix, setFix] = useState<FixResult | "finding">("finding");
   const [result, setResult] = useState<SendResult>();
 
@@ -176,7 +176,7 @@ export function ReportScreen({
 
       <Text style={shared.label}>{say("categoryLabel")}</Text>
       <View style={styles.chips}>
-        {categoryKeys.map(([code, key]) => (
+        {reportCategories.map(([code, key]) => (
           <Pressable
             key={code}
             onPress={() => setCategory(code)}

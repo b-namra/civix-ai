@@ -93,7 +93,7 @@ export function RouteChoice({ dark, from, to, vehicle, fastest, safer, kind, dep
           </div>
         : null}
       {reason
-        ? <p className={`rounded-xl p-3 text-xs ${dark ? "bg-emerald-950 text-emerald-100" : "bg-emerald-50 text-emerald-900"}`}>
+        ? <p className={`rounded-xl p-3 text-xs ${dark ? "bg-brand-700 text-brand-50" : "bg-brand-50 text-brand-700"}`}>
             <b>Why the safer route is safer:</b> {reason.summary} It takes {formatMin(Math.abs(safe!.duration_seconds - fast.data.duration_seconds))} {safe!.duration_seconds >= fast.data.duration_seconds ? "longer" : "less"}.
             {reason.details.map((d) => <span key={d} className="mt-1 block">{d}</span>)}
           </p>

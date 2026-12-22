@@ -39,6 +39,52 @@ const WORDS = {
   why: { en: "Why", ne: "किन" },
   until: { en: "Expected to end", ne: "अन्त्य हुने अनुमान" },
   close: { en: "Close", ne: "बन्द गर्नुहोस्" },
+  // overview
+  overview: { en: "City overview", ne: "सहरको अवस्था" },
+  kathmanduNow: { en: "Kathmandu now", ne: "काठमाडौं अहिले" },
+  roadsClosed: { en: "Roads closed", ne: "बन्द सडक" },
+  roadsLikely: { en: "Likely blocked", ne: "अवरुद्ध हुन सक्ने" },
+  roadsCaution: { en: "Caution", ne: "सावधानी" },
+  activeAlerts: { en: "Active alerts", ne: "सक्रिय सूचना" },
+  rainStatus: { en: "Rain", ne: "वर्षा" },
+  rainNoWarnings: { en: "No heavy rain forecast in the next 24 hours.", ne: "आगामी २४ घण्टामा भारी वर्षाको पूर्वानुमान छैन।" },
+  rainWarnings: { en: "Heavy rain forecast in {n} places in the next 24 hours.", ne: "आगामी २४ घण्टामा {n} ठाउँमा भारी वर्षाको पूर्वानुमान छ।" },
+  rainForecastDown: { en: "The rain forecast is unavailable right now.", ne: "वर्षाको पूर्वानुमान अहिले उपलब्ध छैन।" },
+  liveRain: { en: "Live rain readings", ne: "प्रत्यक्ष वर्षा मापन" },
+  forecastRain: { en: "Rain forecast", ne: "वर्षा पूर्वानुमान" },
+  available: { en: "available", ne: "उपलब्ध" },
+  notAvailable: { en: "not available", ne: "उपलब्ध छैन" },
+  updated: { en: "Updated", ne: "अद्यावधिक" },
+  planRoute: { en: "Plan a route", ne: "यात्रा योजना बनाउनुहोस्" },
+  upcoming: { en: "Upcoming", ne: "आउँदै गरेका" },
+  upcomingEmpty: { en: "No closures are scheduled in the next 3 days and no heavy rain is forecast.", ne: "आगामी ३ दिनमा कुनै बन्द तोकिएको छैन र भारी वर्षाको पूर्वानुमान छैन।" },
+  scheduledClosure: { en: "Scheduled closure", ne: "तोकिएको बन्द" },
+  rainWarning: { en: "Heavy rain forecast", ne: "भारी वर्षाको पूर्वानुमान" },
+  showOnMap: { en: "Show on map", ne: "नक्सामा हेर्नुहोस्" },
+  areas: { en: "Areas", ne: "क्षेत्रहरू" },
+  areasEmpty: { en: "No area has anything to report.", ne: "कुनै क्षेत्रमा जानकारी छैन।" },
+  openIncidents: { en: "open reports", ne: "खुला रिपोर्ट" },
+  roadsNotOk: { en: "roads affected", ne: "प्रभावित सडक" },
+  warningsWord: { en: "warnings", ne: "चेतावनी" },
+  basedOn: { en: "Based on citizen and official reports", ne: "नागरिक र आधिकारिक रिपोर्टमा आधारित" },
+  heatmapLayer: { en: "Reports heatmap", ne: "रिपोर्टको घनत्व" },
+  roadsLayer: { en: "Roads", ne: "सडक" },
+  allCategories: { en: "All", ne: "सबै" },
+  last24h: { en: "24 h", ne: "२४ घण्टा" },
+  last7d: { en: "7 days", ne: "७ दिन" },
+  last30d: { en: "30 days", ne: "३० दिन" },
+  fewReports: { en: "Few reports", ne: "थोरै रिपोर्ट" },
+  manyReports: { en: "Many reports", ne: "धेरै रिपोर्ट" },
+  restricted: { en: "Caution or restricted", ne: "सावधानी वा प्रतिबन्ध" },
+  floodWhileRain: { en: "Flood-prone (shown while raining)", ne: "बाढी जोखिम (वर्षा हुँदा)" },
+  scheduledLine: { en: "Scheduled closure", ne: "तोकिएको बन्द" },
+  overviewLoading: { en: "Loading the city overview. The first load can take a few seconds.", ne: "सहरको अवस्था लोड हुँदैछ। पहिलो पटक केही सेकेन्ड लाग्न सक्छ।" },
+  overviewUnavailable: { en: "The city overview is unavailable right now", ne: "सहरको अवस्था अहिले उपलब्ध छैन" },
+  overviewUnavailableHelp: { en: "The map and routes still work. Try again in a moment.", ne: "नक्सा र यात्रा योजना चलिरहेका छन्। केही बेरमा फेरि प्रयास गर्नुहोस्।" },
+  tryAgain: { en: "Try again", ne: "फेरि प्रयास गर्नुहोस्" },
+  quietCity: { en: "No problems reported right now", ne: "अहिले कुनै समस्या रिपोर्ट भएको छैन" },
+  quietCityHelp: { en: "No closed or blocked roads, and no open reports in view.", ne: "कुनै बन्द वा अवरुद्ध सडक र खुला रिपोर्ट छैन।" },
+  noAreaLocation: { en: "This area has no place on the map yet.", ne: "यो क्षेत्रको स्थान नक्सामा भेटिएन।" },
   // report
   reportTitle: { en: "Report a problem", ne: "समस्या रिपोर्ट गर्नुहोस्" },
   whatHappened: { en: "What is the problem?", ne: "समस्या के हो?" },
@@ -74,5 +120,9 @@ const WORDS = {
 } as const;
 export type WordKey = keyof typeof WORDS;
 
-export const tr = (lang: Lang, key: WordKey): string => WORDS[key][lang];
-export function useT() { const lang = useLang(); return { lang, t: (key: WordKey) => tr(lang, key) }; }
+export const tr = (lang: Lang, key: WordKey, vars?: Record<string, string | number>): string => {
+  let text: string = WORDS[key][lang];
+  for (const [name, value] of Object.entries(vars ?? {})) text = text.replaceAll(`{${name}}`, String(value));
+  return text;
+};
+export function useT() { const lang = useLang(); return { lang, t: (key: WordKey, vars?: Record<string, string | number>) => tr(lang, key, vars) }; }

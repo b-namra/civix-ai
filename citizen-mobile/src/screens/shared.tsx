@@ -6,15 +6,22 @@ import { roadStatusKey, wasNotCounted, type RoadStatus } from "../report/status"
 export const t = (locale: Locale) => (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate(locale, key, vars);
 
-export const categoryKeys: [string, TranslationKey][] = [
-  ["POTHOLE", "catPothole"],
+/** The six things a person can report (the backend's report categories), in this order. */
+export const reportCategories: [string, TranslationKey][] = [
   ["ROAD_DAMAGE", "catRoadDamage"],
-  ["WATERLOGGING", "catWaterlogging"],
-  ["FLOOD", "catFlood"],
+  ["GARBAGE", "catGarbage"],
   ["ILLEGAL_DUMPING", "catDumping"],
+  ["WATERLOGGING", "catWaterlogging"],
   ["ROAD_OBSTRUCTION", "catObstruction"],
-  ["FALLEN_TREE", "catTree"],
   ["OTHER", "catOther"],
+];
+
+/** Labels for every category a report can come back with, including the older names. */
+export const categoryKeys: [string, TranslationKey][] = [
+  ...reportCategories,
+  ["POTHOLE", "catPothole"],
+  ["FLOOD", "catFlood"],
+  ["FALLEN_TREE", "catTree"],
 ];
 
 export function categoryLabel(locale: Locale, category: string | null): string {

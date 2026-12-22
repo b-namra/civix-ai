@@ -1,2 +1,2 @@
-import { CommandCenter } from "@/components/dashboard/command-center";
-export default function Home() { return <CommandCenter />; }
+import { OverviewPage } from "@/features/overview/overview-page";
+export default function Home() { return <OverviewPage />; }

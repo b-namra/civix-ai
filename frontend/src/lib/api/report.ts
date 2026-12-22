@@ -4,12 +4,12 @@ import { officialToken } from "./road-updates";
 
 /**
  * What a person can report. The first column is what they see; the second is the
- * category the backend understands (`IncidentCategory`). "Garbage" and "Illegal dumping"
- * both land on ILLEGAL_DUMPING; the picked tile is kept in `raw_metadata.picked`.
+ * category the backend understands (`IncidentCategory`). The picked tile is also kept
+ * in `raw_metadata.picked`.
  */
 export const REPORT_CATEGORIES = [
   { id: "road_damage", api: "ROAD_DAMAGE", en: "Road damage", ne: "सडक बिग्रेको" },
-  { id: "garbage", api: "ILLEGAL_DUMPING", en: "Garbage", ne: "फोहोर" },
+  { id: "garbage", api: "GARBAGE", en: "Garbage", ne: "फोहोर" },
   { id: "illegal_dumping", api: "ILLEGAL_DUMPING", en: "Illegal dumping", ne: "अवैध फोहोर फाल्ने" },
   { id: "waterlogging", api: "WATERLOGGING", en: "Waterlogging", ne: "जलभराव" },
   { id: "obstruction", api: "ROAD_OBSTRUCTION", en: "Road blocked", ne: "बाटो अवरुद्ध" },

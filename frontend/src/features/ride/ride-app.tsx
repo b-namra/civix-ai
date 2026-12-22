@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { ArrowLeft, Bell, Check, Construction, Flag, Layers, LocateFixed, MapPin, Moon, Radio, Search, Sun, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, Construction, Flag, Globe2, Layers, LocateFixed, MapPin, Moon, Radio, Search, Sun, X } from "lucide-react";
 import { LangToggle } from "@/components/ui/lang-toggle";
 import { ReportPanel } from "@/features/report/report-panel";
 import { useT } from "@/lib/i18n";
+import { getOverview } from "@/lib/api/overview";
 import { getPublicRoadUpdates, postTripPosition } from "@/lib/api/road-updates";
 import { nearestPlace } from "@/lib/api/places";
 import { CAUSE_LABELS, KIND_LABELS, type PublicRoadUpdate } from "@/types/road-updates";
@@ -17,7 +18,7 @@ import { formatClock, formatWhen, localInputToIso, updatesToFeatures } from "@/f
 import { useLiveTrip } from "@/features/routing/use-live-trip";
 import { bearing, cumulative, pointAt, type LonLat } from "./geo";
 import { RoadLegend, RoadStatusCard, type RoadPick } from "./road-status-ui";
-import { segmentAtTap } from "./road-tone";
+import { segmentAtTap, updateTone } from "./road-tone";
 import { TurnBanner, TurnList } from "./navigation-ui";
 import { routeProgress } from "./progress";
 import { RerouteBanner } from "./reroute-banner";
@@ -48,7 +49,8 @@ export function RideApp() {
   const dark = theme === "dark";
   const gps = useGeolocation();
   const { recent, remember } = useRecentPlaces();
-  const [screen, setScreen] = useState<Screen>("home");
+  // "/route?report=1" (from the city overview) opens straight on the report form.
+  const [screen, setScreen] = useState<Screen>(() => (new URLSearchParams(window.location.search).get("report") === "1" ? "report" : "home"));
   const [field, setField] = useState<Field>("to");
   const [from, setFrom] = useState<Stop>();
   const [to, setTo] = useState<Stop>();
@@ -67,6 +69,10 @@ export function RideApp() {
   const departAt = localInputToIso(departInput) ?? undefined;
 
   const updates = useQuery({ queryKey: ["public-road-updates"], queryFn: getPublicRoadUpdates, refetchInterval: 60_000, retry: false });
+  // Every road that is not OK, from the city overview (the heatmap and areas are not needed here).
+  const overview = useQuery({ queryKey: ["overview", null, "7d"], queryFn: ({ signal }) => getOverview({ window: "7d" }, signal), refetchInterval: 120_000, staleTime: 60_000, retry: false });
+  const statusLines = useMemo<GeoJSON.FeatureCollection | undefined>(() => overview.data?.roads?.layer ?? undefined, [overview.data]);
+  const statusCount = (overview.data?.roads?.layer?.features.length ?? 0);
   const options = useRouteOptions(toCoord(from), toCoord(to), vehicle, departAt, screen === "choose" || screen === "preview");
   const fast = options.fastest[vehicle].data;
   const safe = options.safer.data;
@@ -162,7 +168,7 @@ export function RideApp() {
   const closureLines = useMemo(() => updatesToFeatures(activeUpdates), [activeUpdates]);
   const closureIcons = useMemo<MapClosure[]>(() => activeUpdates.flatMap((u) => {
     const at = closureIconPoint(u);
-    return at ? [{ id: u.id, at, label: updateLabel(u), planned: u.status === "PLANNED" }] : [];
+    return at ? [{ id: u.id, at, label: updateLabel(u), planned: u.status === "PLANNED", tone: ((t) => (t === "FLOOD" || t === "CAUTION" ? t : "CLOSED"))(updateTone(u)) }] : [];
   }), [activeUpdates]);
   const onRoute = useMemo(() => (screen === "preview" && chosen ? closuresOnRoute(chosen, activeUpdates) : []), [screen, chosen, activeUpdates]);
   const proposal = live.status?.proposal ?? null;
@@ -209,7 +215,8 @@ export function RideApp() {
       origin={showStops ? toCoord(screen === "navigate" ? undefined : from) : undefined}
       destination={showStops ? toCoord(to) : undefined}
       user={user} camera={camera} inset={inset} recenter={recenter} pick={screen === "pick" || screen === "report-pick"} onPickMove={setPickAt}
-      showRoadStatus={showStatus}
+      showRoadStatus={showStatus} statusLines={statusLines}
+      onTapStatusRoad={(road) => setRoadPick({ kind: "segment", segment: { id: road.id, physical_segment_id: road.id, name: road.name ?? "", length_m: 0 } })}
       onTapUpdate={(id) => { const update = activeUpdates.find((u) => u.id === id); if (update) setRoadPick({ kind: "update", update }); }}
       onTapRoute={(at) => { const r = screen === "navigate" ? route : chosen; const hit = r ? segmentAtTap(r.geometry.coordinates, r.road_segments, at) : null; if (hit) setRoadPick({ kind: "segment", segment: hit }); }}
       onTapEmpty={() => setRoadPick(undefined)}
@@ -218,13 +225,14 @@ export function RideApp() {
     {/* Map buttons */}
     <div className={`absolute right-3 z-10 flex flex-col items-end gap-2 ${screen === "navigate" && !desktop ? "top-36" : screen === "home" && !desktop ? "top-20" : "top-3"}`}>
       {screen === "home" && !desktop && <LangToggle />}
+      {screen === "home" && !desktop && <Link href="/" aria-label={t("overview")} className={round}><Globe2 size={20} /></Link>}
       {screen === "home" && !desktop && <Link href="/alerts" aria-label={t("yourAlerts")} className={round}><Bell size={20} /></Link>}
       <button type="button" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Use the light map" : "Use the dark map"} className={round}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
       <button type="button" onClick={() => setLegendOpen((v) => !v)} aria-pressed={legendOpen} aria-label={t("layers")} className={round}><Layers size={20} /></button>
       {(screen === "home" || screen === "navigate") && <button type="button" onClick={() => { gps.start(); setRecenter((n) => n + 1); }} aria-label="Show my location" className={round}><LocateFixed size={20} /></button>}
     </div>
     {legendOpen && <div className={`absolute z-20 flex flex-col gap-2 ${desktop ? "right-20 top-3" : "right-[4.5rem] top-[8.5rem]"}`}>
-      <RoadLegend dark={dark} count={activeUpdates.length} />
+      <RoadLegend dark={dark} count={activeUpdates.length + statusCount} />
       <label className={`flex h-11 items-center gap-2 rounded-2xl px-3 text-sm font-semibold shadow-lg ${dark ? "bg-slate-900" : "bg-white ring-1 ring-line"}`}>
         <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={showStatus} onChange={(e) => setShowStatus(e.target.checked)} />Show on map</label>
     </div>}
@@ -235,6 +243,7 @@ export function RideApp() {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white"><MapPin size={20} aria-hidden /></span>
           <h1 className="text-xl font-black tracking-tight">Civix</h1>
           <LangToggle className="ml-auto" />
+          <Link href="/" aria-label={t("overview")} className="flex h-11 w-11 items-center justify-center rounded-full ring-1 ring-line hover:bg-black/5"><Globe2 size={19} /></Link>
           <Link href="/alerts" aria-label={t("yourAlerts")} className="flex h-11 w-11 items-center justify-center rounded-full ring-1 ring-line hover:bg-black/5"><Bell size={19} /></Link>
         </div>}>
           <div className="flex flex-col gap-4">{whereTo}
@@ -326,13 +335,13 @@ export function RideApp() {
       <Sheet desktop={desktop} dark={dark} label="Trip" snap={snap} onSnapChange={setSnap} onInset={setSheetInset}
         header={<div className="flex items-center gap-3 pb-2">
           <div className="min-w-0 flex-1" aria-label="Trip summary">
-            <p className="text-2xl font-black text-emerald-600">{formatMin(live.status?.remaining_s ?? progress.remainingS)}</p>
+            <p className="text-2xl font-black text-brand-600">{formatMin(live.status?.remaining_s ?? progress.remainingS)}</p>
             <p className={`text-sm ${muted}`}>{formatKm(progress.remainingM)} · arrive {formatClock(live.status?.eta ?? route.arrive_at)}</p>
           </div>
           <button type="button" onClick={end} aria-label="End trip" className="flex h-12 items-center gap-1 rounded-2xl bg-rose-600 px-4 font-bold text-white"><X size={18} />End</button>
         </div>}>
         <div className="flex flex-col gap-2">
-          {progress.remainingM < 30 && <p className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">You have arrived at {to?.name}.</p>}
+          {progress.remainingM < 30 && <p className="rounded-xl bg-brand-50 p-3 text-sm font-semibold text-brand-700">You have arrived at {to?.name}.</p>}
           {position?.estimated && <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-900">No GPS, so your position is estimated from the trip clock. Turn on location for real directions.</p>}
           <p className={`flex items-center gap-1 text-xs ${muted}`}><Radio size={12} />{live.channel === "stream" ? "Watching the roads ahead live." : "Checking the roads ahead every 15 seconds."}</p>
           {live.error && <p className="text-xs text-rose-500">{live.error}</p>}

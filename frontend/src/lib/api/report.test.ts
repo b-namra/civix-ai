@@ -8,6 +8,8 @@ describe("report categories", () => {
   it("offers the six categories, each mapped to a backend category", () => {
     expect(REPORT_CATEGORIES.map((c) => c.id)).toEqual(["road_damage", "garbage", "illegal_dumping", "waterlogging", "obstruction", "other"]);
     expect(REPORT_CATEGORIES.find((c) => c.id === "obstruction")?.api).toBe("ROAD_OBSTRUCTION");
+    expect(REPORT_CATEGORIES.find((c) => c.id === "garbage")?.api).toBe("GARBAGE");
+    expect(REPORT_CATEGORIES.find((c) => c.id === "illegal_dumping")?.api).toBe("ILLEGAL_DUMPING");
   });
 });
 
@@ -38,7 +40,7 @@ describe("submitReport", () => {
     expect(result).toMatchObject({ observationId: "o1", roadMessage: "Linked to the road 4 m from the report." });
     const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body).toMatchObject({ category_suggested: "ILLEGAL_DUMPING", description: "bags", media_asset_ids: [], raw_metadata: { picked: "garbage" } });
+    expect(body).toMatchObject({ category_suggested: "GARBAGE", description: "bags", media_asset_ids: [], raw_metadata: { picked: "garbage" } });
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
 
