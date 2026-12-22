@@ -192,6 +192,13 @@ class Settings(BaseSettings):
     rain_ingest_minutes: float = 15.0
     rain_feed_max_age_minutes: float = 90.0
     rain_request_timeout_seconds: float = 20.0
+    #: The overview's rain forecast (next 24 h, Open-Meteo, same grid). Kept this long.
+    rain_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+    rain_forecast_cache_minutes: float = 30.0
+    rain_forecast_timeout_seconds: float = 10.0
+    #: GET /overview: answers are cached this long, and its heatmap uses this cell size.
+    overview_cache_seconds: float = 60.0
+    overview_heatmap_cell_m: float = 350.0
     #: Sign-up without a municipality uses this one (e.g. "KMC" in the demo). None: required.
     default_municipality_code: str | None = None
     #: Duplicate reports: an optional learned matcher, as "package.module:attribute"
