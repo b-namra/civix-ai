@@ -2,12 +2,20 @@
 
     python scripts/seed_deploy.py                 # municipalities and offices only
     python scripts/seed_deploy.py --demo-accounts  # also demo staff and a demo citizen
+    python scripts/seed_deploy.py --demo-data      # also synthetic demo incidents and roads
+    python scripts/seed_deploy.py --remove-demo-data
 
 Running it again changes nothing that already exists. Staff accounts are made with
 the admin command's own function (``app.security.admin.create_official``), the only
 way official accounts are created; the demo citizen goes through citizen sign-up.
 Demo passwords are generated, printed once on this terminal, and never stored in
 plain text. Change or remove the demo accounts before real use.
+
+``--demo-data`` adds synthetic incidents across the valley in all six report
+categories and a few roads that demo reporters say are blocked
+(``app/demo_data.py``). Every row is marked "demo (synthetic)". Run it again shortly
+before a demo to make the times recent. ``--remove-demo-data`` deletes the demo
+incidents; the demo road reports can't be deleted (append-only) and fade within 6 h.
 """
 
 from __future__ import annotations
@@ -24,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import select  # noqa: E402
 
+from app import demo_data  # noqa: E402
 from app.domain.core_models import Municipality  # noqa: E402
 from app.domain.enums import UserRole  # noqa: E402
 from app.infrastructure.database import dispose_engine, get_session_factory  # noqa: E402
@@ -131,12 +140,61 @@ async def seed_demo_accounts(factory: Any) -> list[tuple[str, str, str]]:
     return made
 
 
-async def run(demo_accounts: bool) -> None:
+async def _live_roads() -> tuple[Any, Any] | None:
+    """The live road network and evidence board, or None if no map is imported."""
+    from app.routing.network import RoutingError
+    from app.routing.service import build_live_service
+
+    service = build_live_service()
+    try:
+        return await service.network(), service.evidence_board
+    except RoutingError as exc:
+        print(f"no road reports: {exc}")
+        return None
+
+
+async def seed_demo_data(factory: Any) -> None:
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    async with factory() as db:
+        added, refreshed = await demo_data.seed_incidents(db, now)
+    print(
+        f"demo incidents: {added} added, {refreshed} moved to recent times ({demo_data.DEMO_LABEL})"
+    )
+    async with factory() as db:
+        await demo_data.seed_reporters(db, now)
+    roads = await _live_roads()
+    if roads is None:
+        return
+    network, board = roads
+    for place, stretch, status in await demo_data.seed_road_reports(board, network, now):
+        print(f"demo road report near {place}: {stretch} is now {status}")
+    print("Road reports fade within a few hours: run this again shortly before the demo.")
+
+
+async def remove_demo_data(factory: Any) -> None:
+    async with factory() as db:
+        counts, stretches = await demo_data.remove(db)
+    print("removed " + ", ".join(f"{n} {kind}" for kind, n in counts.items()))
+    roads = await _live_roads() if stretches else None
+    if roads is not None:
+        _, board = roads
+        for stretch in stretches:
+            verdict = await board.assess(stretch)
+            print(f"{stretch} is now {verdict.status.value}")
+
+
+async def run(demo_accounts: bool, demo: bool = False, remove_demo: bool = False) -> None:
     factory = get_session_factory()
     try:
         async with factory() as db:
             for line in await seed_municipalities(db) or ["municipalities already seeded"]:
                 print(line)
+        if remove_demo:
+            await remove_demo_data(factory)
+        elif demo:
+            await seed_demo_data(factory)
         if demo_accounts:
             made = await seed_demo_accounts(factory)
             if not made:
@@ -152,8 +210,16 @@ async def run(demo_accounts: bool) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--demo-accounts", action="store_true")
+    parser.add_argument(
+        "--demo-data",
+        action="store_true",
+        help="add synthetic demo incidents and road reports, marked 'demo (synthetic)'",
+    )
+    parser.add_argument(
+        "--remove-demo-data", action="store_true", help="delete everything --demo-data made"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.demo_accounts))
+    asyncio.run(run(args.demo_accounts, args.demo_data, args.remove_demo_data))
     return 0
 
 
