@@ -22,6 +22,8 @@ class IncidentCategory(StrEnum):
     POTHOLE = "POTHOLE"
     ROAD_DAMAGE = "ROAD_DAMAGE"
     SINKHOLE = "SINKHOLE"
+    #: Uncollected or overflowing household waste (``ReportCategory.GARBAGE``).
+    GARBAGE = "GARBAGE"
     ILLEGAL_DUMPING = "ILLEGAL_DUMPING"
     WATERLOGGING = "WATERLOGGING"
     ROAD_OBSTRUCTION = "ROAD_OBSTRUCTION"
@@ -36,6 +38,23 @@ class IncidentCategory(StrEnum):
     @classmethod
     def values(cls) -> list[str]:
         return [member.value for member in cls]
+
+
+class ReportCategory(StrEnum):
+    """The six categories a citizen picks from and the photo classifier predicts.
+
+    The order is the photo classifier's class order (photo AI contract 2.0). Every
+    ``IncidentCategory`` maps to one of these (``app/domain/report_categories.py``),
+    so older, finer-grained records stay readable and keep their own category.
+    """
+
+    ROAD_DAMAGE = "road_damage"
+    GARBAGE = "garbage"
+    ILLEGAL_DUMPING = "illegal_dumping"
+    WATERLOGGING = "waterlogging"
+    #: Anything in the way: fallen trees, construction material, debris.
+    OBSTRUCTION = "obstruction"
+    OTHER = "other"
 
 
 class ObservationSourceType(StrEnum):

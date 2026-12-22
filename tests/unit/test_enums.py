@@ -18,6 +18,7 @@ def test_incident_category_values_are_stable() -> None:
         "POTHOLE",
         "ROAD_DAMAGE",
         "SINKHOLE",
+        "GARBAGE",  # added with the six report categories (migration 0015)
         "ILLEGAL_DUMPING",
         "WATERLOGGING",
         "ROAD_OBSTRUCTION",
