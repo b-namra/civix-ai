@@ -104,8 +104,16 @@ def test_a_learned_matcher_counts_as_one_signal_and_never_merges_alone() -> None
     set_matcher(FakeMatcher(1.0))
     other = evaluate_fusion(_at(3, IncidentCategory.FLOOD), incident)
     assert other.decision is not FusionDecision.SAME_INCIDENT
-    # A photo similarity on the report itself wins over the matcher.
+    # With a photo score too, the matcher is still asked and folds the photo in...
     with_photo = replace(report, embedding_similarity=0.2)
+    assert evaluate_fusion(with_photo, incident).factors["similarity_source"] == (
+        "matcher:fake-1+image"
+    )
+    # ...and a strong photo still corroborates on its own, whatever the matcher says.
+    set_matcher(FakeMatcher(0.1))
+    strong_photo = evaluate_fusion(replace(report, embedding_similarity=0.9), incident)
+    assert strong_photo.factors["corroborated"] is True
+    set_matcher(None)
     assert evaluate_fusion(with_photo, incident).factors["similarity_source"] == "image"
 
 

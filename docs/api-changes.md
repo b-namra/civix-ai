@@ -415,6 +415,21 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
   `merge_distance_area_m` 40), all in `rules.Params`. Point problems also need a
   matching road or photo, or a learned matcher's score (`DUPLICATE_MATCHER`, none by
   default); anything uncertain goes to `GET /duplicates`.
+* Report-text matcher (new, off by default):
+  `DUPLICATE_MATCHER=app.duplicates.text_matcher:TextMatcher` compares report texts
+  with a multilingual sentence model (`DUPLICATE_TEXT_MODEL`, default
+  `intfloat/multilingual-e5-small`, Nepali and English; needs the optional
+  `duplicate-text` extra; downloaded at runtime, never in git) and combines it with
+  the photo-similarity score when there is one. Text alone scores at most 0.79, under
+  fusion's 0.80 corroboration level, so it never stands in for a matching road or
+  photo and never merges on its own. `DUPLICATE_TEXT_THRESHOLD` (0.88, not yet
+  calibrated on the model) is the raw cosine that counts as similar;
+  `scripts/eval_duplicate_matcher.py` measures precision and recall on
+  `evaluation/duplicates/pairs_synthetic.jsonl` (60 synthetic pairs). A merge's
+  `factors.similarity_source` says `matcher:text:<model>@<threshold>` when it was used
+  (with `+image` when a photo score was folded in). The pipeline gives it the new
+  report's description and the incident's three latest report descriptions. A photo
+  score of 0.80 or more still corroborates on its own.
 * Responsible office: a ward problem names its ward (`"Ward Office, ward 5"`), from
   the ward boundary in the incident's own municipality; if the municipality's wards
   are loaded and none contains it, the municipal office takes it. An office an official
@@ -519,7 +534,8 @@ alert's `push_status` is then `SENT`, `NO_DEVICE` or `FAILED`.
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`, `REPLAY_RAIN_DIR`, and for live rain
+`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
+`DUPLICATE_TEXT_MODEL`, `DUPLICATE_TEXT_THRESHOLD`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
 `PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
