@@ -98,7 +98,13 @@ services:
     profiles: [prod]
     image: civix-ai:prod
     restart: unless-stopped
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # Inside the container the replay rain lives at /replay-rain (host side: REPLAY_RAIN_DIR).
+      REPLAY_RAIN_DIR: /replay-rain
+    volumes:
+      # Historical rain for /replay, fetched once on the host (docs/demo-replay.md). Read-only.
+      - ${REPLAY_RAIN_DIR:-../data/replay-rain}:/replay-rain:ro
     depends_on:
       migrate: {condition: service_completed_successfully}
       buckets: {condition: service_completed_successfully}
