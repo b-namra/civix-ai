@@ -458,6 +458,9 @@ at most 6 alerts an hour are sent live or to the phone; the rest are listed with
 | `DELETE /alerts/subscriptions/{id}` | | `204` (past alerts stay listed) |
 | `GET /alerts?unread_only=&limit=&before=` | | `{"unread", "alerts": [Alert]}`, newest first |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | | the alert / `{"marked"}` |
+| `POST /alerts/devices` | `{"token": "ExponentPushToken[...]", "platform"?: "ios" \| "android" \| "web" \| "unknown", "language"?: "en" \| "ne"}` | `201` device (`id`, `token_hint` with the last 4 characters only, `platform`, `language`, times); `409 TOO_MANY_DEVICES` (10); `422` not an Expo token |
+| `GET /alerts/devices` | | `{"push_provider", "devices": [...]}` |
+| `POST /alerts/devices/remove` | `{"token"}` | `204` (only your own phone) |
 | `GET /alerts/events` | `Authorization` header | Server-Sent Events: `event: ready`, then `event: alert` (data is an `Alert`, `id` its id), keep-alives every 15 s |
 | `GET /alerts/cap.xml` | public | Atom feed of CAP 1.2 messages, **official alerts only** |
 | `GET /alerts/cap/{identifier}.xml` | public | one CAP 1.2 message (`application/cap+xml`) |
@@ -482,8 +485,9 @@ period and hourly limit). Its `data` adds `trip: "PLANNED"`, `departs_at`,
 A trip subscription stops after 24 hours unless `expires_at` says otherwise. The
 CAP feed holds published incident alerts and official road closures in effect, with
 public fields only (no staff names or notes); citizen verdicts, photo AI and rain
-never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
-(default) or `log`; no provider is connected yet.
+never appear in it. Phone push is off by default; `CIVIX_PUSH=expo` sends through
+Expo to the phones registered with `/alerts/devices` (`log` writes to the log). An
+alert's `push_status` is then `SENT`, `NO_DEVICE` or `FAILED`.
 
 ## Server settings the apps may notice
 
@@ -494,7 +498,8 @@ never appear in it. Phone push is an interface only: `ALERTS_PUSH_PROVIDER=none`
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`, and for photo AI `CIVIX_DAMAGE_MODEL`,
 `PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
-`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CAP_SENDER`,
+`ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CIVIX_PUSH`,
+`EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`, `EXPO_TIMEOUT_SECONDS`, `CAP_SENDER`,
 `CAP_SENDER_NAME`. The Celery worker now runs
 `celery -A app.celery_entry.celery_app worker --beat`, which adds the rain, photo AI
 and alert jobs to the existing outbox job.

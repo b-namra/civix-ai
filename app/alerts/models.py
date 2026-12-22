@@ -97,3 +97,22 @@ class AlertCursor(Base):
     #: Changes already handled that the next run re-reads (it starts a little before
     #: ``position``), so a change held back by the quiet period is never sent later.
     seen: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+
+
+class PushDevice(Base):
+    """A phone that gets push alerts: an Expo push token, registered by its owner."""
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    #: The Expo push token. Never logged; answers show only its last four characters.
+    token: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    #: Which language the alert text is sent in: en or ne.
+    language: Mapped[str] = mapped_column(String(2), nullable=False, default="en")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

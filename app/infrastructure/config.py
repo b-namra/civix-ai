@@ -215,8 +215,16 @@ class Settings(BaseSettings):
     #: Where live alerts travel between the worker and API processes. ``redis`` (default)
     #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
     alert_stream_store: Literal["redis", "memory"] = "redis"
-    #: Phone push. ``none``: off. ``log``: write each push to the log (no provider yet).
-    alerts_push_provider: Literal["none", "log"] = "none"
+    #: Phone push. ``none``: off. ``log``: write each push to the log. ``expo``: send
+    #: through Expo's push service to the devices people registered.
+    alerts_push_provider: Literal["none", "log", "expo"] = "none"
+    #: CIVIX_PUSH=expo (or log, none) chooses the push provider too, and wins when set.
+    civix_push: Literal["none", "log", "expo"] | None = None
+    #: Expo push service. The access token is only needed when the Expo project has
+    #: "enhanced push security" on; keep it in the environment, never in git.
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    expo_access_token: str | None = None
+    expo_timeout_seconds: float = 10.0
     #: CAP feed: the sender id and name in every message (``/alerts/cap.xml``).
     cap_sender: str = "civix-ai.local"
     cap_sender_name: str = "Civix AI (official road and incident alerts)"
