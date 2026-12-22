@@ -175,6 +175,56 @@
         "title": "DemoScenarioRequest",
         "type": "object"
       },
+      "DeviceRemoval": {
+        "properties": {
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRemoval",
+        "type": "object"
+      },
+      "DeviceRequest": {
+        "properties": {
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "ne"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "platform": {
+            "default": "unknown",
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "unknown"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 255,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceRequest",
+        "type": "object"
+      },
       "EvidenceStatus": {
         "description": "Server-controlled road evidence lifecycle.",
         "enum": [
@@ -3585,6 +3635,170 @@
           }
         },
         "summary": "Cap Message",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices": {
+      "get": {
+        "operationId": "my_devices_api_v1_alerts_devices_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response My Devices Api V1 Alerts Devices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Devices",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "post": {
+        "description": "Register this phone for push alerts. A token already registered moves to you.",
+        "operationId": "register_device_api_v1_alerts_devices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Device Api V1 Alerts Devices Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Device",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/devices/remove": {
+      "post": {
+        "description": "Stop push alerts on this phone (sign-out). Only your own phone can be removed.",
+        "operationId": "remove_device_api_v1_alerts_devices_remove_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Device",
         "tags": [
           "alerts"
         ]

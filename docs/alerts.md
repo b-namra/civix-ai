@@ -77,10 +77,22 @@ project and should be checked by a native speaker before release.
 * **Live:** the job publishes each sent alert on Redis (`civix:alerts`), like trip
   changes. `GET /alerts/events` streams the person's alerts; the existing trip
   stream `GET /routes/{trip_id}/events` adds `event: alert` for that trip.
-* **Phone push:** `app/alerts/push.py` defines `PushDelivery`. `ALERTS_PUSH_PROVIDER`
-  is `none` (default) or `log` (writes to the log). No Expo, FCM or APNs code exists
-  yet; a provider would implement `PushDelivery.send` and be chosen in
-  `push_delivery()`.
+* **Phone push:** `app/alerts/push.py` defines `PushDelivery`. Choose the provider
+  with `CIVIX_PUSH` (or the older `ALERTS_PUSH_PROVIDER`): `none` (default, off),
+  `log` (writes to the log) or `expo`.
+  * **Expo:** the app registers each phone's Expo push token with
+    `POST /alerts/devices` (`{"token", "platform", "language": "en" | "ne"}`) and
+    removes it on sign-out with `POST /alerts/devices/remove`. Each delivered alert is
+    sent to every registered phone of that person, in the phone's language, through
+    `EXPO_PUSH_URL` (Expo's service by default; `EXPO_ACCESS_TOKEN` only if the Expo
+    project requires it). The alert's `push_status` becomes `SENT`, `NO_DEVICE` or
+    `FAILED`. A phone Expo answers `DeviceNotRegistered` for is deleted. A phone
+    registered again by another account moves to that account. At most 10 phones per
+    person.
+  * Tokens are secrets of a kind: they are never written to the log, and answers
+    show only the last four characters (`token_hint`).
+  * Not done yet: Expo's later delivery receipts are not read, so a phone that stops
+    working after Expo accepted a message is removed on the next send instead.
 
 ## CAP 1.2 feed (official only)
 

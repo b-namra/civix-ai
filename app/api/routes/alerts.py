@@ -5,6 +5,8 @@
   time (origin, destination, vehicle, departure; see ``app.alerts.planned``).
 * ``GET /alerts``: the signed-in person's alerts, newest first, in English and Nepali.
   ``POST /alerts/{id}/read`` and ``POST /alerts/read-all`` mark them read.
+* ``POST /alerts/devices``, ``GET /alerts/devices``, ``POST /alerts/devices/remove``:
+  the phones that get push alerts (Expo push tokens; never shown whole or logged).
 * ``GET /alerts/events``: Server-Sent Events, an ``alert`` event as each one is sent.
   The trip stream ``GET /routes/{trip_id}/events`` also carries ``alert`` events for
   alerts about that trip.
@@ -25,14 +27,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.alerts import cap, planned
 from app.alerts.coverage import area_cells, area_stretches, trip_cells, trip_stretches
 from app.alerts.engine import alert_view
 from app.alerts.live import get_hub, sse
-from app.alerts.models import AlertSubscription, UserAlert
+from app.alerts.models import AlertSubscription, PushDevice, UserAlert
+from app.alerts.push import EXPO_TOKEN, mask, provider_name
 from app.domain.core_models import Alert, Municipality
 from app.domain.enums import ApprovalState, RoutingMode, Vehicle
 from app.domain.models import Incident, RoadUpdate
@@ -51,6 +54,8 @@ from app.security.sessions import resolve_token
 router = APIRouter(tags=["alerts"])
 
 TRIP_DEFAULT_HOURS = 24
+#: Phones one person can register for push alerts.
+MAX_DEVICES = 10
 
 
 class PointIn(BaseModel):
@@ -270,6 +275,101 @@ async def delete_subscription(
     if sub is None or sub.user_id != principal.user_id:
         raise HTTPException(404, detail="Subscription not found")
     sub.active = False  # past alerts keep pointing at it
+    await db.commit()
+    return Response(status_code=204)
+
+
+class DeviceRequest(BaseModel):
+    #: The Expo push token from the app (``ExponentPushToken[...]``).
+    token: str = Field(min_length=20, max_length=255)
+    platform: Literal["ios", "android", "web", "unknown"] = "unknown"
+    #: The language alerts are sent in on this phone.
+    language: Literal["en", "ne"] = "en"
+
+    @model_validator(mode="after")
+    def _token(self) -> DeviceRequest:
+        if not EXPO_TOKEN.match(self.token):
+            raise ValueError("token must be an Expo push token")
+        return self
+
+
+class DeviceRemoval(BaseModel):
+    token: str = Field(min_length=20, max_length=255)
+
+
+def _device_view(device: PushDevice) -> dict[str, Any]:
+    return {
+        "id": str(device.id),
+        "token_hint": mask(device.token),  # never the whole token
+        "platform": device.platform,
+        "language": device.language,
+        "created_at": device.created_at.isoformat(),
+        "last_seen_at": device.last_seen_at.isoformat(),
+        "last_sent_at": device.last_sent_at.isoformat() if device.last_sent_at else None,
+    }
+
+
+@router.post("/alerts/devices", status_code=201)
+async def register_device(
+    payload: DeviceRequest,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """Register this phone for push alerts. A token already registered moves to you."""
+    now = datetime.now(UTC)
+    device = await db.scalar(select(PushDevice).where(PushDevice.token == payload.token))
+    if device is None:
+        count = await db.scalar(
+            select(func.count())
+            .select_from(PushDevice)
+            .where(PushDevice.user_id == principal.user_id)
+        )
+        if (count or 0) >= MAX_DEVICES:
+            raise HTTPException(
+                409,
+                detail={"code": "TOO_MANY_DEVICES", "message": "Remove a phone first."},
+            )
+        device = PushDevice(id=uuid.uuid4(), token=payload.token, created_at=now)
+        db.add(device)
+    device.user_id = principal.user_id  # a phone signed in to another account moves over
+    device.platform = payload.platform
+    device.language = payload.language
+    device.last_seen_at = now
+    await db.commit()
+    return _device_view(device)
+
+
+@router.get("/alerts/devices")
+async def my_devices(
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    rows = (
+        (
+            await db.execute(
+                select(PushDevice)
+                .where(PushDevice.user_id == principal.user_id)
+                .order_by(PushDevice.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {"push_provider": provider_name(), "devices": [_device_view(d) for d in rows]}
+
+
+@router.post("/alerts/devices/remove", status_code=204)
+async def remove_device(
+    payload: DeviceRemoval,
+    principal: Principal = Depends(get_principal),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> Response:
+    """Stop push alerts on this phone (sign-out). Only your own phone can be removed."""
+    await db.execute(
+        delete(PushDevice).where(
+            PushDevice.token == payload.token, PushDevice.user_id == principal.user_id
+        )
+    )
     await db.commit()
     return Response(status_code=204)
 

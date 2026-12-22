@@ -27,7 +27,9 @@ async def run_once() -> Outcome:
     factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     hub = build_hub()
     try:
-        return await run(factory, push=push_delivery(), publish=hub.publish, planner=live_planner())
+        return await run(
+            factory, push=push_delivery(factory), publish=hub.publish, planner=live_planner()
+        )
     finally:
         if hub.client is not None:
             with contextlib.suppress(Exception):
