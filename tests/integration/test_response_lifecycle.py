@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from app.domain.core_models import AuditLog
+from app.domain.core_models import AuditLog, DomainEvent
 from app.domain.enums import IncidentStatus, PublicVerificationState, UserRole
 from app.domain.models import IncidentEvent
 from tests.integration.response_helpers import DUE, Response
@@ -110,3 +110,29 @@ async def test_reassigning_keeps_the_assigned_status(flow: Response) -> None:
     assert again.status_code == 200
     row = await flow.current(incident)
     assert (row.status, row.assigned_entity) == (IncidentStatus.ASSIGNED, "Another crew")
+
+
+async def test_the_assignment_notes_reach_the_event_the_inspector_reads(flow: Response) -> None:
+    incident = await flow.assigned()
+    notes = "Bring the cold-mix truck; the shop at the corner has keys to the yard."
+    again = await flow.post(
+        UserRole.MUNICIPAL_OPERATOR,
+        f"/incidents/{incident.id}/assignment",
+        {"team": "Ward 5 road crew", "due_at": DUE, "notes": notes},
+    )
+    assert again.status_code == 200, again.text
+
+    flow.city.act_as(UserRole.MUNICIPAL_SUPERVISOR)  # the actions timeline needs audit rights
+    actions = await flow.city.client.get(f"/api/v1/incidents/{incident.id}/actions")
+    assert actions.status_code == 200, actions.text
+    assigned = [a for a in actions.json() if a["event_type"] == "incident_assigned"][-1]
+    assert assigned["explanation"] == notes
+    assert assigned["metadata"]["notes"] == notes
+    assert assigned["metadata"]["team"] == "Ward 5 road crew"
+
+    outbox = await flow.city.rows(
+        DomainEvent,
+        DomainEvent.aggregate_id == incident.id,
+        DomainEvent.event_type == "incident.assigned",
+    )
+    assert notes in [event.payload.get("notes") for event in outbox]
