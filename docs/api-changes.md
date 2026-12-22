@@ -401,7 +401,10 @@ After:  {"resolution_type": "CLEARED", "notes": "Drain cleared",
   calibrated on the model) is the raw cosine that counts as similar;
   `scripts/eval_duplicate_matcher.py` measures precision and recall on
   `evaluation/duplicates/pairs_synthetic.jsonl` (60 synthetic pairs). A merge's
-  `factors.similarity_source` says `matcher:text:<model>@<threshold>` when it was used.
+  `factors.similarity_source` says `matcher:text:<model>@<threshold>` when it was used
+  (with `+image` when a photo score was folded in). The pipeline gives it the new
+  report's description and the incident's three latest report descriptions. A photo
+  score of 0.80 or more still corroborates on its own.
 * Responsible office: a ward problem names its ward (`"Ward Office, ward 5"`), from
   the ward boundary in the incident's own municipality; if the municipality's wards
   are loaded and none contains it, the municipal office takes it. An office an official

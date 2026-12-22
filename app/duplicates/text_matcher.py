@@ -23,8 +23,9 @@ incident, it returns a score from 0 to 1, or None when there is nothing to compa
 It is one weighted signal among category, distance, time and road. It never merges
 on its own: fusion's score threshold, category rules and human review still apply.
 
-Text reaches the matcher on the candidates' ``text`` attribute (the report's
-description, and the descriptions already on the incident).
+Text reaches the matcher on ``FusionCandidate.text``: the report pipeline
+(``app/services/report_pipeline.py``) fills it with the new report's description and
+the incident's three latest report descriptions, only when a matcher is configured.
 """
 
 from __future__ import annotations
