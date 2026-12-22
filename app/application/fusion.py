@@ -48,6 +48,7 @@ def merge_rules(params: Params = DEFAULT_PARAMS) -> Mapping[IncidentCategory, Me
         IncidentCategory.ROAD_DAMAGE: MergeRule(point, is_point=True),
         IncidentCategory.SINKHOLE: MergeRule(point, is_point=True),
         IncidentCategory.INFRASTRUCTURE_DAMAGE: MergeRule(point, is_point=True),
+        IncidentCategory.GARBAGE: MergeRule(thing, is_point=True),
         IncidentCategory.ILLEGAL_DUMPING: MergeRule(thing, is_point=True),
         IncidentCategory.FALLEN_TREE: MergeRule(thing, is_point=True),
         IncidentCategory.UTILITY_DISRUPTION: MergeRule(thing, is_point=True),
