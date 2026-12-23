@@ -36,6 +36,7 @@ async def get_incidents(
         limit=limit,
         offset=offset,
         municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
+        ward_ids=principal.ward_ids,
     )
     return [incident.model_dump(mode="json") for incident in incidents]
 
@@ -51,6 +52,7 @@ async def get_incident_by_id(
         session,
         incident_id,
         municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
+        ward_ids=principal.ward_ids,
     )
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")

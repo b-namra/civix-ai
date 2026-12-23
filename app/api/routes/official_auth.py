@@ -86,6 +86,7 @@ def _official(identity: OfficialIdentity) -> OfficialResponse:
         municipality_id=identity.principal.municipality_id,
         municipality_name=identity.municipality_name,
         session_expires_at=identity.expires_at,
+        ward_codes=list(identity.ward_codes),
     )
 
 

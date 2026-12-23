@@ -21,6 +21,7 @@ from app.domain.report_categories import incident_category, report_category
 from app.infrastructure.database import get_db
 from app.security.auth import require_permission
 from app.security.rbac import Permission, Principal
+from app.security.ward_scope import require_ward
 from app.staff import analytics
 
 router = APIRouter(tags=["staff-analytics"])
@@ -66,6 +67,7 @@ async def staff_analytics(
         place = (await db.scalars(query)).first()
         if place is None:
             raise HTTPException(status_code=404, detail="Unknown ward")
+        require_ward(principal, place)
         ward_id = place.id
     if format == "csv" and section not in analytics.CSV_SECTIONS:
         raise HTTPException(
@@ -81,7 +83,7 @@ async def staff_analytics(
         window=analytics.Window(start, end, bucket),
         now=now,
         kinds=kinds,
-        ward_id=ward_id,
+        ward_ids=frozenset({ward_id}) if ward_id else principal.ward_ids or None,
         top_roads=top_roads,
     )
     if format == "json":

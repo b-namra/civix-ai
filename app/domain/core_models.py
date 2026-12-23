@@ -108,6 +108,20 @@ class User(Base):
     )
 
 
+class StaffWard(Base):
+    """A staff account limited to some wards of its municipality; none means all of it."""
+
+    __tablename__ = "staff_wards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    ward_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wards.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class MediaAsset(Base):
     __tablename__ = "media_assets"
 

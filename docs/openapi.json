@@ -1803,6 +1803,13 @@
           "username": {
             "title": "Username",
             "type": "string"
+          },
+          "ward_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ward Codes",
+            "type": "array"
           }
         },
         "required": [
@@ -4188,6 +4195,21 @@
             "minLength": 3,
             "title": "Username",
             "type": "string"
+          },
+          "ward_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Codes"
           }
         },
         "required": [
@@ -4255,6 +4277,21 @@
                 "type": "null"
               }
             ]
+          },
+          "ward_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Codes"
           }
         },
         "title": "StaffEdit",

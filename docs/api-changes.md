@@ -1069,6 +1069,36 @@ answer adds `"placement": {"status", "municipality_code", "ward"}`:
 `IF NOT EXISTS`: on a new database `0004` builds those tables from the current models,
 and `0022` failed there before.
 
+## 25. Staff limited to wards (new)
+
+An administrator can limit a staff account to some wards of its municipality:
+`POST /admin/staff` and `PATCH /admin/staff/{id}` take `"ward_codes": ["1", "4"]`
+(`[]` clears it; codes must be wards of the account's municipality, else `422` with
+`{"message", "wards": [unknown codes]}`). The staff view adds
+`"wards": [{"code", "name", "name_ne"}]`, and the staff sign-in and session answer add
+`official.ward_codes`. Moving an account to another municipality clears its wards;
+administrators can't be limited. A change applies on the next request, with no new
+sign-in. Every change is in the audit log.
+
+An account with no wards works as before, across its municipality. One with wards:
+
+- `GET /staff/queue`, `/staff/dashboard`, `GET /incidents`, `/incidents/{id}` and
+  `/map/incidents` hold only incidents in its wards (`/incidents/{id}` answers 404 for
+  others).
+- Opening or acting on another incident (inspector, assignment, start, resolve, reject,
+  notes, photos, area alert from an incident, and every other route that loads one
+  incident) answers `403` "This is outside the wards your account covers".
+- `?ward=` on the queue, analytics and live events must be one of its wards (`403`
+  otherwise). Analytics and `/staff/events` keep to its wards without `?ward=`.
+- Area alerts: a `WARD` area must be one of its wards, and a circle or drawn area must
+  have its centre in one of them. It can only edit, send or end alerts centred there.
+- An incident in no ward (Kathmandu wards 24 and 25) is left to municipality-wide staff.
+- Road updates, heatmaps and observations stay municipality-wide: roads cross wards.
+
+An incident's ward is now the ward saved on it or, as the pipeline doesn't save one, the
+ward its point lies in. That also fixes `ward` in the queue and inspector and `by_ward`
+in analytics, which were always empty or "unplaced". Migration `0024_staff_wards`.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

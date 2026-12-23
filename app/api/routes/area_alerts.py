@@ -45,6 +45,7 @@ from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.roadevidence.linking import link_point
 from app.routing.service import get_routing_service
+from app.security import ward_scope
 from app.security.auth import get_principal
 from app.security.rbac import Permission, Principal
 
@@ -159,6 +160,7 @@ async def _shape(
 
         circle = shapely_wkb.loads(bytes(wkb))
         name = spec.name or f"Within {round(spec.radius_m)} m of {spec.lat:.4f}, {spec.lon:.4f}"
+        await ward_scope.require_area(db, principal, from_shape(circle, srid=4326))
         return from_shape(circle, srid=4326), name, None
     if spec.kind == "WARD":
         query = select(Ward).where(Ward.code == spec.ward)
@@ -167,6 +169,7 @@ async def _shape(
         ward = (await db.scalars(query)).first()
         if ward is None:
             raise HTTPException(status_code=404, detail="Unknown ward")
+        ward_scope.require_ward(principal, ward)
         return ward.geometry, spec.name or ward.name or f"Ward {ward.code}", ward
     points = [(float(x), float(y)) for x, y in spec.coordinates or []]
     if len(points) > MAX_POLYGON_POINTS or len(points) < 3:
@@ -181,6 +184,7 @@ async def _shape(
     )
     if km2 is not None and float(km2) > MAX_AREA_KM2:
         raise HTTPException(status_code=422, detail=f"The area is larger than {MAX_AREA_KM2} km²")
+    await ward_scope.require_area(db, principal, from_shape(polygon, srid=4326))
     return from_shape(polygon, srid=4326), spec.name or "Drawn area", None
 
 
@@ -379,6 +383,7 @@ async def edit_area_alert(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     alert = await _get(db, principal, alert_id)
+    await ward_scope.require_area(db, principal, alert.geometry)
     if alert.status not in area.EDITABLE or (
         alert.status == "SENT" and not area.is_live(alert, now)
     ):
@@ -440,6 +445,7 @@ async def send_area_alert(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     alert = await _get(db, principal, alert_id)
+    await ward_scope.require_area(db, principal, alert.geometry)
     if alert.status not in {"DRAFT", "SCHEDULED"}:
         raise HTTPException(status_code=409, detail=f"This alert is {alert.status.lower()}")
     when = payload.send_at or alert.send_at
@@ -470,6 +476,7 @@ async def end_area_alert(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     alert = await _get(db, principal, alert_id)
+    await ward_scope.require_area(db, principal, alert.geometry)
     if alert.status == "SCHEDULED":
         alert.status = "CANCELLED"
     elif area.is_live(alert, now):

@@ -7,6 +7,7 @@ route handlers contain no business or persistence logic, only orchestration.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import func, select
@@ -19,6 +20,7 @@ from app.application.schemas import (
     ObservationSchema,
 )
 from app.domain.models import Incident, Observation
+from app.security.ward_scope import in_wards
 
 
 async def list_incidents(
@@ -29,11 +31,14 @@ async def list_incidents(
     limit: int = 100,
     offset: int = 0,
     municipality_id: str | None = None,
+    ward_ids: frozenset[uuid.UUID] | None = None,
 ) -> list[IncidentSchema]:
     """Return a page of incidents, optionally filtered by status/category."""
     stmt = select(Incident).order_by(Incident.updated_at.desc())
     if municipality_id is not None:
         stmt = stmt.where(Incident.municipality_id == municipality_id)
+    if ward_ids:
+        stmt = stmt.where(in_wards(ward_ids))
     if status is not None:
         stmt = stmt.where(Incident.status == status)
     if category is not None:
@@ -50,12 +55,18 @@ async def list_incidents(
 
 
 async def get_incident(
-    session: AsyncSession, incident_id: str, *, municipality_id: str | None = None
+    session: AsyncSession,
+    incident_id: str,
+    *,
+    municipality_id: str | None = None,
+    ward_ids: frozenset[uuid.UUID] | None = None,
 ) -> IncidentSchema | None:
     """Return a single incident (with its event history) or ``None``."""
     stmt = select(Incident).where(Incident.id == incident_id)
     if municipality_id is not None:
         stmt = stmt.where(Incident.municipality_id == municipality_id)
+    if ward_ids:
+        stmt = stmt.where(in_wards(ward_ids))
     result = await session.execute(stmt)
     incident = result.scalars().first()
     if incident is None:

@@ -35,7 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.core_models import Municipality, User
+from app.domain.core_models import Municipality, StaffWard, User, Ward
 from app.domain.enums import UserRole
 from app.domain.models import OfficialCredential, OfficialSession
 from app.infrastructure.config import settings
@@ -63,6 +63,7 @@ class OfficialIdentity:
     display_name: str | None
     municipality_name: str | None
     expires_at: datetime
+    ward_codes: tuple[str, ...] = ()
 
 
 def token_hash(token: str) -> str:
@@ -141,6 +142,20 @@ async def resolve_token(
         return None
     if not user.is_active:
         return None
+    wards: list[tuple[uuid.UUID, str]] = []
+    if user.role is not UserRole.CITIZEN and user.role is not UserRole.SYSTEM_ADMIN:
+        wards = list(
+            (
+                await db.execute(
+                    select(Ward.id, Ward.code)
+                    .join(StaffWard, StaffWard.ward_id == Ward.id)
+                    .where(StaffWard.user_id == user.id)
+                )
+            )
+            .tuples()
+            .all()
+        )
+    ward_ids = frozenset(ward_id for ward_id, _ in wards)
     return OfficialIdentity(
         principal=Principal(
             user_id=user.id,
@@ -148,12 +163,14 @@ async def resolve_token(
             municipality_id=user.municipality_id,
             external_subject=user.external_subject,
             account_created_at=user.created_at,
+            ward_ids=ward_ids,
         ),
         session_id=session.id,
         username=credential.username,
         display_name=user.display_name,
         municipality_name=municipality.name if municipality else None,
         expires_at=session.expires_at,
+        ward_codes=tuple(sorted((code for _, code in wards), key=lambda c: (len(c), c))),
     )
 
 
