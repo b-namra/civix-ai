@@ -328,6 +328,7 @@ async def list_municipalities(
             "id": str(m.id),
             "code": m.code,
             "name": m.name,
+            "name_ne": m.name_ne,
             "boundary_loaded": m.boundary is not None,
             "wards": int(counts.get(m.id, 0)),
         }
@@ -451,6 +452,7 @@ async def list_wards(
             "id": str(w.id),
             "code": w.code,
             "name": w.name,
+            "name_ne": w.name_ne,
             "area_km2": round(float(km2), 3) if km2 is not None else None,
             "source_version": w.source_version,
         }

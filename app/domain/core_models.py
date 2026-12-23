@@ -56,6 +56,7 @@ class Municipality(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     boundary: Mapped[object | None] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False)
     )
@@ -75,6 +76,7 @@ class Ward(Base):
     )
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     geometry: Mapped[object] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False), nullable=False
     )
