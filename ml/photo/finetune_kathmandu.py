@@ -14,7 +14,7 @@ Roles of the data (decided with the project owner):
   test   = phone photos from TEST blocks. The MAIN accuracy test: scored once, never used to choose anything.
   fa     = the Mapillary validation photos (held-out areas). A FALSE-ALARM test: false boxes per 100 photos.
 Everything is split by AREA (blocks of 2 x 2 cells, as in mapillary_sample.py), never by photo.
-No image, label or weight is ever committed: data lives under D:\\civix-photo-data.
+No image, label or weight is ever committed: data lives under CIVIX_PHOTO_DATA.
 """
 
 import argparse

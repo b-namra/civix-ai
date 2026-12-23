@@ -12,3 +12,4 @@ jsonschema
 remotezip
 psutil
 ultralytics
+transformers

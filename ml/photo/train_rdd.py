@@ -4,7 +4,7 @@
     python ml/photo/train_rdd.py --name trial --fraction 0.05 --epochs 1   speed check
     python ml/photo/train_rdd.py --name rdd_base --resume           continue after an interruption
 
-Everything stays under D:\\civix-photo-data (runs, weights, settings).
+Everything stays under CIVIX_PHOTO_DATA (runs, weights, settings).
 A checkpoint (last.pt) is saved after every epoch (save_period=1 also keeps each epoch's file).
 """
 

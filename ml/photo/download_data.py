@@ -1,4 +1,4 @@
-"""Download the approved public data into D:\\civix-photo-data\\raw.
+"""Download the approved public data into <CIVIX_PHOTO_DATA>/raw.
 
     python ml/photo/download_data.py [sturm] [roadflood] [rdd] [plitter]
 

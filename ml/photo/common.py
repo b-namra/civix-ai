@@ -8,7 +8,17 @@ from PIL import Image, ImageOps
 # Order matches the model's outputs. "none" is not an output: it is derived.
 CLASSES = ["waterlogging", "road_damage", "garbage", "construction", "fallen_tree"]
 
-DATA = Path(os.environ.get("CIVIX_PHOTO_DATA", r"D:\civix-photo-data"))
+def data_root():
+    """The data folder. There is NO default on purpose: a default would send data to a drive that
+    may not exist on another laptop. Set CIVIX_PHOTO_DATA to an empty folder you own."""
+    value = os.environ.get("CIVIX_PHOTO_DATA")
+    if not value:
+        raise SystemExit("CIVIX_PHOTO_DATA is not set. Point it at your data folder, e.g. "
+                         "export CIVIX_PHOTO_DATA=/path/to/civix-photo-data (see ml/photo/HANDOVER.md)")
+    return Path(value)
+
+
+DATA = data_root()
 RAW = DATA / "raw"
 CACHE = DATA / "cache" / "images"
 KATHMANDU = DATA / "kathmandu"

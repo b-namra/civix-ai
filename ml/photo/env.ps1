@@ -1,6 +1,7 @@
 # Dot-source before working:  . .\ml\photo\env.ps1
 # Keeps the environment, caches, weights and datasets off the C: drive.
-$root = if ($env:CIVIX_PHOTO_DATA) { $env:CIVIX_PHOTO_DATA } else { 'D:\civix-photo-data' }
+if (-not $env:CIVIX_PHOTO_DATA) { throw 'Set $env:CIVIX_PHOTO_DATA to your data folder first (see ml/photo/HANDOVER.md).' }
+$root = $env:CIVIX_PHOTO_DATA
 $env:CIVIX_PHOTO_DATA = $root
 $env:PIP_CACHE_DIR = "$root\cache\pip"
 $env:TORCH_HOME = "$root\cache\torch"

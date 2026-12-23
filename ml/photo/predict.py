@@ -23,7 +23,10 @@ UNSURE = {"assessed": False, "value": "unsure", "confidence": None}
 
 
 def default_model_dir():
-    return Path(os.environ.get("CIVIX_PHOTO_DATA", r"D:\civix-photo-data")) / "models"
+    root = os.environ.get("CIVIX_PHOTO_DATA")
+    if not root:
+        raise SystemExit("set CIVIX_PHOTO_DATA to your data folder, or pass --model-dir")
+    return Path(root) / "models"
 
 
 def load_photo(path, size):
