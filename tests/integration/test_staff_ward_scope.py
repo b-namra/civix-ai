@@ -50,6 +50,7 @@ async def _ward_staff(world: World, *codes: str) -> dict[str, str]:  # noqa: F81
         user = (
             await db.execute(select(User).where(User.external_subject == f"test:{username}"))
         ).scalar_one()
+        user.ward_limited = True  # wards limit an account only when it is marked limited
         for code in codes:
             ward = (
                 await db.execute(

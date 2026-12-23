@@ -42,7 +42,7 @@ from app.domain.models import OfficialCredential, OfficialSession
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.security.passwords import DUMMY_HASH, hash_password, verify_password
-from app.security.rbac import Permission, Principal
+from app.security.rbac import NO_WARDS_DETAIL, Permission, Principal
 
 LOGIN_FAILED = "Wrong username or password, or the account is locked. Try again later."
 OFFICIAL_ROLES = frozenset(UserRole) - {UserRole.CITIZEN}
@@ -65,6 +65,8 @@ class OfficialIdentity:
     municipality_name: str | None
     expires_at: datetime
     ward_codes: tuple[str, ...] = ()
+    #: Limited to ``ward_codes`` (which may be empty: then it needs new wards).
+    ward_limited: bool = False
 
 
 def token_hash(token: str) -> str:
@@ -157,6 +159,10 @@ async def resolve_token(
             .all()
         )
     ward_ids = frozenset(ward_id for ward_id, _ in wards)
+    ward_limited = bool(user.ward_limited) and user.role not in (
+        UserRole.CITIZEN,
+        UserRole.SYSTEM_ADMIN,
+    )
     return OfficialIdentity(
         principal=Principal(
             user_id=user.id,
@@ -165,6 +171,7 @@ async def resolve_token(
             external_subject=user.external_subject,
             account_created_at=user.created_at,
             ward_ids=ward_ids,
+            ward_limited=ward_limited,
         ),
         session_id=session.id,
         username=credential.username,
@@ -172,6 +179,7 @@ async def resolve_token(
         municipality_name=municipality.name if municipality else None,
         expires_at=session.expires_at,
         ward_codes=tuple(sorted((code for _, code in wards), key=lambda c: (len(c), c))),
+        ward_limited=ward_limited,
     )
 
 
@@ -278,6 +286,8 @@ def require_official(permission: Permission) -> Callable[..., Awaitable[Official
     async def dependency(
         identity: OfficialIdentity = Depends(get_official),  # noqa: B008
     ) -> OfficialIdentity:
+        if identity.principal.wards_missing:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_WARDS_DETAIL)
         if not identity.principal.can(permission):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

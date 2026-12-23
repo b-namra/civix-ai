@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -102,6 +103,12 @@ class User(Base):
     email_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     mfa_enrolled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: A staff account limited to the wards in ``staff_wards``. Stored, so an account
+    #: whose wards are all deleted keeps no access rather than gaining its whole
+    #: municipality; only an administrator can make an account municipality-wide.
+    ward_limited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -109,7 +116,7 @@ class User(Base):
 
 
 class StaffWard(Base):
-    """A staff account limited to some wards of its municipality; none means all of it."""
+    """A ward of a ward-limited staff account (``users.ward_limited``)."""
 
     __tablename__ = "staff_wards"
 

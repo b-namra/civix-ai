@@ -135,6 +135,81 @@ async def _set_staff_wards(db: AsyncSession, user: User, codes: list[str]) -> li
     return [w.code for w in sorted(found, key=_ward_order)]
 
 
+#: How an account's access is limited: to its wards, or its whole municipality.
+WardAccess = Literal["WARDS", "MUNICIPALITY"]
+
+
+def _access(user: User) -> WardAccess:
+    return "WARDS" if user.ward_limited else "MUNICIPALITY"
+
+
+def _resolve_access(
+    user: User, requested: WardAccess | None, codes: list[str] | None
+) -> WardAccess:
+    """The access the account ends with. Wards imply WARDS; MUNICIPALITY takes none."""
+    if requested == "MUNICIPALITY" and codes:
+        raise HTTPException(
+            status_code=422, detail="A municipality-wide account can't also have wards"
+        )
+    if user.role is UserRole.SYSTEM_ADMIN:
+        if requested == "WARDS" or codes:
+            raise HTTPException(status_code=422, detail="Administrators can't be limited to wards")
+        return "MUNICIPALITY"  # administrators see everything
+    if requested is not None:
+        return requested
+    if codes:
+        return "WARDS"
+    return _access(user)
+
+
+def _audit_access_change(
+    db: AsyncSession,
+    principal: Principal,
+    user: User,
+    before: WardAccess,
+    after: WardAccess,
+    reason: str | None,
+) -> None:
+    """Widening an account to its whole municipality is logged on its own line."""
+    if before == "WARDS" and after == "MUNICIPALITY":
+        _audit(
+            db,
+            principal,
+            "admin.staff.make_municipality_wide",
+            "user",
+            str(user.id),
+            previous={"ward_access": before},
+            new={"ward_access": after},
+            reason=reason,
+            municipality_id=user.municipality_id,
+        )
+
+
+async def _review_note(db: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """The migration's note on an account it couldn't classify, until an admin edits it."""
+    latest = (
+        await db.execute(
+            select(AuditLog.action, AuditLog.new_value)
+            .where(
+                AuditLog.resource_type == "user",
+                AuditLog.resource_id == str(user_id),
+                AuditLog.action.in_(
+                    (
+                        "migration.ward_access.review",
+                        "admin.staff.create",
+                        "admin.staff.edit",
+                    )
+                ),
+            )
+            .order_by(AuditLog.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if latest is None or latest.action != "migration.ward_access.review":
+        return None
+    return str((latest.new_value or {}).get("reason") or "UNKNOWN")
+
+
 # ------------------------------------------------------------------ staff
 
 
@@ -143,16 +218,24 @@ class StaffCreate(BaseModel):
     role: UserRole
     municipality_code: str | None = Field(default=None, max_length=64)
     display_name: str | None = Field(default=None, max_length=120)
-    #: Limit the account to these wards (codes) of its municipality; [] or none = all.
+    #: Limit the account to these wards (codes) of its municipality.
     ward_codes: list[str] | None = Field(default=None, max_length=64)
+    #: ``WARDS`` or ``MUNICIPALITY``. Defaults to ``WARDS`` when ward codes are given,
+    #: else ``MUNICIPALITY``. ``WARDS`` with no codes makes an account that can't act
+    #: until its wards are set.
+    ward_access: WardAccess | None = None
 
 
 class StaffEdit(BaseModel):
     role: UserRole | None = None
     municipality_code: str | None = Field(default=None, max_length=64)
     display_name: str | None = Field(default=None, max_length=120)
-    #: Limit the account to these wards (codes) of its municipality; [] or none = all.
+    #: Replace the account's wards. Giving wards makes the account ward-limited. ``[]``
+    #: removes them but keeps a ward-limited account limited (it then can't act).
     ward_codes: list[str] | None = Field(default=None, max_length=64)
+    #: ``MUNICIPALITY`` makes the account cover its whole municipality (logged as
+    #: ``admin.staff.make_municipality_wide``); ``WARDS`` limits it to its wards.
+    ward_access: WardAccess | None = None
     active: bool | None = None
     reason: str | None = Field(default=None, max_length=500)
 
@@ -167,6 +250,7 @@ async def _staff_view(
         select(func.max(OfficialSession.created_at)).where(OfficialSession.user_id == user.id)
     )
     wards = await _staff_wards(db, user.id)
+    limited = bool(user.ward_limited) and user.role is not UserRole.SYSTEM_ADMIN
     return {
         "id": str(user.id),
         "username": credential.username if credential else None,
@@ -177,6 +261,12 @@ async def _staff_view(
         else None,
         "active": user.is_active,
         "wards": [{"code": w.code, "name": w.name, "name_ne": w.name_ne} for w in wards],
+        "ward_access": "WARDS" if limited else "MUNICIPALITY",
+        #: Limited to wards with none left: it can't act until an admin sets wards.
+        "needs_wards": limited and not wards,
+        #: Set when the ward-access migration couldn't classify the account; cleared by
+        #: the next edit.
+        "ward_access_review": await _review_note(db, user.id),
         "locked_until": credential.locked_until if credential else None,
         "last_sign_in_at": last,
         "created_at": user.created_at,
@@ -231,7 +321,9 @@ async def create_staff(
     user = await db.get(User, user_id)
     credential = await db.get(OfficialCredential, user_id)
     assert user is not None
+    access = _resolve_access(user, payload.ward_access, payload.ward_codes)
     ward_codes = await _set_staff_wards(db, user, payload.ward_codes or [])
+    user.ward_limited = access == "WARDS"
     _audit(
         db,
         principal,
@@ -242,6 +334,7 @@ async def create_staff(
             "role": payload.role.value,
             "municipality_code": payload.municipality_code,
             "ward_codes": ward_codes,
+            "ward_access": access,
         },
         municipality_id=user.municipality_id,
     )
@@ -267,12 +360,14 @@ async def edit_staff(
             status_code=409, detail="You can't change your own role or deactivate yourself"
         )
     ward_codes_before = [w.code for w in await _staff_wards(db, user.id)]
+    access_before = _access(user)
     before = {
         "role": user.role.value,
         "municipality_id": str(user.municipality_id) if user.municipality_id else None,
         "active": user.is_active,
         "display_name": user.display_name,
         "ward_codes": ward_codes_before,
+        "ward_access": access_before,
     }
     if payload.role is not None:
         if payload.role is UserRole.CITIZEN:
@@ -291,19 +386,24 @@ async def edit_staff(
         user.is_active = payload.active
         if not payload.active and credential is not None:
             credential.password_changed_at = datetime.now(UTC)  # ends every session
+    access = _resolve_access(user, payload.ward_access, payload.ward_codes)
     if payload.ward_codes is not None:
         ward_codes = await _set_staff_wards(db, user, payload.ward_codes)
-    elif moved or user.role is UserRole.SYSTEM_ADMIN:
-        # Wards belong to one municipality, and administrators see everything.
+    elif moved or access == "MUNICIPALITY":
+        # Wards belong to one municipality; a moved ward-limited account stays limited
+        # and needs new wards. A municipality-wide account keeps no ward rows.
         ward_codes = await _set_staff_wards(db, user, [])
     else:
         ward_codes = ward_codes_before
+    user.ward_limited = access == "WARDS"
+    _audit_access_change(db, principal, user, access_before, access, payload.reason)
     after = {
         "role": user.role.value,
         "municipality_id": str(user.municipality_id) if user.municipality_id else None,
         "active": user.is_active,
         "display_name": user.display_name,
         "ward_codes": ward_codes,
+        "ward_access": access,
     }
     _audit(
         db,

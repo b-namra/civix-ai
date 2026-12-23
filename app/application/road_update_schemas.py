@@ -46,8 +46,13 @@ class OfficialResponse(BaseModel):
     municipality_id: UUID | None
     municipality_name: str | None
     session_expires_at: datetime
-    #: Ward codes the account is limited to; empty means its whole municipality.
+    #: Ward codes the account is limited to (when ``ward_access`` is ``WARDS``).
     ward_codes: list[str] = Field(default_factory=list)
+    #: ``WARDS``: limited to ``ward_codes``. ``MUNICIPALITY``: its whole municipality.
+    ward_access: str = "MUNICIPALITY"
+    #: Limited to wards with none left: it can sign in but not act until an admin
+    #: sets new wards.
+    needs_wards: bool = False
 
 
 class LoginResponse(BaseModel):

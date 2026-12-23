@@ -1143,9 +1143,40 @@ What the apps see:
 - **Sign-up and `PATCH /me`:** once boundaries are loaded, a municipality outside the
   service area answers like an unknown code (422).
 
+## 28. Review follow-ups: ward access, place lookups, road map copy (changed)
+
+- **Ward access is stored** (`users.ward_limited`, migration `0025_ward_access`). An
+  account limited to wards stays limited when its wards are deleted: it can still sign
+  in, but every staff action answers
+  `403 {"code": "NO_WARDS", "message": "Your account is limited to wards and has none now. Ask an administrator to set your wards."}`.
+- **`/auth/official/me`** adds `ward_access` (`WARDS` or `MUNICIPALITY`) and
+  `needs_wards` (limited with no wards left).
+- **Admin `GET /admin/staff`, `POST /admin/staff`, `PATCH /admin/staff/{id}`:** each
+  account adds `ward_access`, `needs_wards` and `ward_access_review` (the migration's
+  reason when it couldn't classify the account: `WARDS_REMOVED`, `ROLE_IGNORES_WARDS` or
+  `WARDS_IN_OTHER_MUNICIPALITY`; `null` once an admin edits it). The request bodies take
+  `ward_access`:
+  - Giving `ward_codes` makes the account `WARDS`.
+  - `"ward_codes": []` removes the wards but keeps a `WARDS` account limited (it then
+    needs wards). Moving it to another municipality does the same.
+  - Only `"ward_access": "MUNICIPALITY"` makes it municipality-wide (422 together with
+    ward codes). That is logged as `admin.staff.make_municipality_wide`, with `reason`.
+  - Creating an account with no wards makes it municipality-wide, as before;
+    `"ward_access": "WARDS"` with no codes makes one that waits for its wards.
+- **`POST /places/describe`:** at most 100 points a call (422 past it). Points are
+  counted per signed-in account (2,000 in 10 minutes) or, signed out, per network
+  address (4,000). Past it: `429 {"code": "RATE_LIMITED"}` with `Retry-After`. If the
+  counter can't be reached: `503 {"code": "PLACES_UNAVAILABLE"}`. The staff list's full
+  page of 100 is one call.
+- **Road map copy:** refreshed when any code that loads or builds the graph, or any
+  routing setting it reads, changes. A folder that can't be written logs a warning and
+  the API carries on without the copy. A copy other users could write is ignored.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
+`PLACES_DESCRIBE_POINTS_PER_ACCOUNT`, `PLACES_DESCRIBE_POINTS_PER_ADDRESS`,
+`PLACES_DESCRIBE_WINDOW_SECONDS`, `ROUTING_NETWORK_CACHE_DIR`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
 `DEFAULT_MUNICIPALITY_CODE`, `SERVICE_AREA_BBOX`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
