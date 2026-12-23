@@ -735,6 +735,39 @@ told. The incident becomes `DISMISSED`, is hidden from the public map
 timeline shows a `rejected` step with `note` and `reason_code`. Audit-logged.
 `409` if it is already resolved, dismissed or merged.
 
+## 17. Staff live stream (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /staff/events` | staff (viewer and up) | Server-Sent Events |
+| `GET /staff/events/recent` | staff | `{"cursor", "events": [{"event", "data"}]}` |
+
+Query: `ward` (a ward code) or `bbox` (`west,south,east,north`) to narrow the area;
+`max_seconds` (1 to 3600, default 3600) ends the stream, and the client reconnects.
+Staff see their own municipality; an administrator with none sees all. The stream
+starts with `ready` (`{"cursor"}`), sends `: keep-alive` comments when quiet, and
+sets each event's `id` to a cursor: reconnect with `Last-Event-ID` to carry on
+without gaps. `recent` takes `after=<cursor>` (without it, the last 15 minutes) and
+returns the next cursor, for a client that polls instead.
+
+Events and their `data`:
+
+- `incident.created`, `incident.reported` (another report joined), `incident.status`
+  (verified, acknowledged, assigned, work started, reopened, confirmed),
+  `incident.merged`, `incident.closed` (resolved or rejected), `incident.updated`
+  (anything else): `{"event_id", "type", "at", "previous_state", "new_state",
+  "details": {"target_incident_id", "source_incident_id", "reason_code", "team",
+  "due_at", "outcome"} (when present), "incident": {"id", "category",
+  "report_category", "status", "operational_status", "public_state", "severity",
+  "priority", "report_count", "latitude", "longitude", "ward_id", "team"}}`. No staff
+  names, notes or reporter details; open the inspector for those.
+- `closure.created`, `closure.edited`, `closure.ended_early`, `closure.extended`:
+  `{"road_event_id", "action", "at", "road_update": {"id", "kind", "cause",
+  "road_names", "starts_at", "expected_end_at", "ended_at"}}`.
+
+The stream reads the incident and closure history tables every 2 seconds, so every
+change shows up whichever screen made it.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
