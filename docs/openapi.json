@@ -10346,7 +10346,7 @@
     },
     "/api/v1/municipalities": {
       "get": {
-        "description": "Every municipality, by name: its code (what sign-up takes), whether its boundary\nis loaded, and how many wards are loaded.",
+        "description": "Every municipality, by name: its code (what sign-up takes), its Nepali name,\nwhether its boundary is loaded, and how many wards are loaded.",
         "operationId": "list_municipalities_api_v1_municipalities_get",
         "responses": {
           "200": {

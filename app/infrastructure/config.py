@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     #: confidence, assessed). When unset the road_stretch_risk table is read instead.
     road_risk_table_file: str | None = None
 
+    #: Where reports are accepted, as (west, south, east, north) in degrees: the
+    #: Kathmandu Valley box the boundaries were fetched for. Once boundaries are
+    #: loaded, a report outside this box or outside every municipality is refused.
+    #: Set as JSON, e.g. SERVICE_AREA_BBOX='[85.18, 27.57, 85.56, 27.83]'.
+    service_area_bbox: tuple[float, float, float, float] = (85.18, 27.57, 85.56, 27.83)
+
     #: Upload/object storage and background processing.
     max_upload_bytes: int = 25 * 1024 * 1024
     allowed_upload_mime_types: list[str] = Field(
