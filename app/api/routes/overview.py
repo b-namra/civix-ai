@@ -44,5 +44,11 @@ async def city_overview(
     body = await overview_cache.get(
         key, lambda: build(db, category=category, window=window, include_layer=include_layer)
     )
-    response.headers["Cache-Control"] = f"public, max-age={round(settings.overview_cache_seconds)}"
+    if body.get("roads", {}).get("loading"):
+        # Not final: a browser or proxy must ask again, or the page would keep showing it.
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        response.headers["Cache-Control"] = (
+            f"public, max-age={round(settings.overview_cache_seconds)}"
+        )
     return body
