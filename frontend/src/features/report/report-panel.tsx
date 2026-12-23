@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Camera, Check, Construction, Droplets, LocateFixed, MapPin, Recycle, Trash2, TriangleAlert, Waves, X } from "lucide-react";
 import { Button } from "@/components/ui/kit";
 import { inputClass, SignInPanel } from "@/features/account/sign-in-panel";
 import { nearestPlace } from "@/lib/api/places";
 import { whoAmI } from "@/lib/api/alerts";
-import { photoProblem, REPORT_CATEGORIES, ReportError, submitReport, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
+import { photoProblem, REPORT_CATEGORIES, ReportError, submitReport, uploadReportPhoto, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
 import { officialToken } from "@/lib/api/road-updates";
 import { useT } from "@/lib/i18n";
+import type { GpsStatus } from "@/features/ride/use-geolocation";
 import type { Coordinate } from "@/types/routing";
 
 const ICONS: Record<ReportCategoryId, typeof Construction> = {
@@ -20,6 +21,8 @@ export interface ReportPanelProps {
   dark: boolean;
   /** Where the report goes: the GPS fix or a point picked on the map. */
   at?: Coordinate;
+  /** The browser's location state, so a refused or failed location is explained. */
+  gpsStatus?: GpsStatus;
   onUseMyLocation: () => void;
   onPickOnMap: () => void;
   onClose: () => void;
@@ -28,7 +31,7 @@ export interface ReportPanelProps {
 }
 
 /** The report form: category, photo, where, a few words. Needs a signed-in account. */
-export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, onSent }: ReportPanelProps) {
+export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap, onClose, onSent }: ReportPanelProps) {
   const { t, lang } = useT();
   const [stored, setToken] = useState(() => officialToken.get());
   const account = useQuery({ queryKey: ["account", stored], queryFn: whoAmI, enabled: !!stored, retry: false });
@@ -37,6 +40,9 @@ export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, o
   const signedIn = !!token && account.isSuccess;
   const [category, setCategory] = useState<ReportCategoryId | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  // The photo uploads as soon as it is chosen, so a problem shows now and Send does not wait on it.
+  const [upload, setUpload] = useState<{ status: "idle" | "uploading" | "ready" | "failed"; id?: string; error?: string }>({ status: "idle" });
+  const uploadRun = useRef(0);
   const [photoIssue, setPhotoIssue] = useState<string>();
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,18 +58,38 @@ export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, o
     enabled: !!at, retry: false, staleTime: 60_000,
   });
 
+  const startUpload = useCallback(async (file: File) => {
+    const run = ++uploadRun.current;
+    setUpload({ status: "uploading" });
+    try {
+      const id = await uploadReportPhoto(file);
+      if (run === uploadRun.current) setUpload({ status: "ready", id });
+    } catch (error) {
+      if (run === uploadRun.current) setUpload({ status: "failed", error: error instanceof Error ? error.message : "The photo could not be uploaded." });
+    }
+  }, []);
   const choosePhoto = (file: File | null) => {
     if (!file) return;
     const issue = photoProblem(file);
     setPhotoIssue(issue ?? undefined);
     setPhoto(issue ? null : file);
+    if (issue) { uploadRun.current++; setUpload({ status: "idle" }); } else void startUpload(file);
   };
-  const ready = !!category && !!at && !busy;
+  const removePhoto = () => { uploadRun.current++; setPhoto(null); setUpload({ status: "idle" }); };
+  // What is still missing, in the order a person would fix it; null means Send is ready.
+  const hint = busy ? null
+    : !signedIn ? (account.isPending ? null : t("hintSignIn"))
+    : !category ? t("hintChooseCategory")
+    : !at ? (gpsStatus === "locating" ? t("locating") : t("hintSetLocation"))
+    : upload.status === "uploading" ? t("hintPhotoUploading")
+    : upload.status === "failed" ? t("hintPhotoFailed")
+    : null;
+  const ready = !busy && signedIn && hint === null;
   const send = async () => {
     if (!category || !at) return;
     setBusy(true); setProblem(undefined);
     try {
-      const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo });
+      const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo, mediaAssetId: upload.id });
       setSent(result); onSent?.(result);
     } catch (error) {
       if (error instanceof ReportError && error.kind === "sign_in") setToken(null);
@@ -108,18 +134,25 @@ export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, o
     <section aria-label={t("photo")} className="flex flex-col gap-2">
       <h3 className="text-sm font-bold">{t("photo")}</h3>
       {preview && <div className="relative overflow-hidden rounded-2xl">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={preview} alt="Your photo of the problem" className="max-h-44 w-full object-cover" />
-        <button type="button" onClick={() => setPhoto(null)} aria-label="Remove photo" className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><X size={18} /></button></div>}
+        <button type="button" onClick={removePhoto} aria-label="Remove photo" className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><X size={18} /></button></div>}
       <label className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold ring-1 ${dark ? "bg-slate-800 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
         <Camera size={18} aria-hidden />{photo ? t("changePhoto") : t("addPhoto")}
         <input type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" onChange={(e) => { choosePhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
       </label>
+      {upload.status === "uploading" && <p role="status" className={`text-sm font-semibold ${muted}`}>{t("photoUploading")}</p>}
+      {upload.status === "ready" && <p role="status" className="text-sm font-semibold text-brand-700">{t("photoUploaded")}</p>}
+      {upload.status === "failed" && <div role="alert" className="flex flex-col gap-2 rounded-xl bg-red-50 p-3 text-sm font-semibold text-status-closed">
+        <p>{upload.error}</p>
+        {photo && <Button variant="secondary" onClick={() => void startUpload(photo)}>{t("photoRetry")}</Button>}
+      </div>}
       {photoIssue && <p role="alert" className="text-sm font-semibold text-status-closed">{photoIssue}</p>}
     </section>
 
     <section aria-label={t("location")} className="flex flex-col gap-2">
       <h3 className="text-sm font-bold">{t("location")}</h3>
       <p className={`flex items-center gap-1.5 text-sm ${at ? "" : muted}`}><MapPin size={16} className="shrink-0 text-brand-600" aria-hidden />
-        {at ? (near.data ? `Near ${near.data.name}` : `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`) : t("movePin")}</p>
+        {at ? (near.data ? `Near ${near.data.name}` : `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`) : gpsStatus === "locating" ? t("locating") : t("movePin")}</p>
+      {!at && (gpsStatus === "denied" || gpsStatus === "unavailable" || gpsStatus === "unsupported") && <p role="alert" className="text-sm font-semibold text-status-closed">{t(gpsStatus === "denied" ? "gpsDenied" : gpsStatus === "unsupported" ? "gpsUnsupported" : "gpsUnavailable")}</p>}
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={onUseMyLocation}><LocateFixed size={16} aria-hidden />{t("useMyLocation")}</Button>
         <Button variant="secondary" onClick={onPickOnMap}><MapPin size={16} aria-hidden />{t("pickOnMap")}</Button>
@@ -130,6 +163,7 @@ export function ReportPanel({ dark, at, onUseMyLocation, onPickOnMap, onClose, o
       <textarea className={`${inputClass} min-h-20 py-2 font-normal`} maxLength={500} value={details} onChange={(e) => setDetails(e.target.value)} />
     </label>
     {problem && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-status-closed">{problem}</p>}
-    <Button size="lg" busy={busy} disabled={!ready} onClick={send}>{busy ? t("sending") : t("send")}</Button>
+    {hint && <p id="send-hint" role="status" className={`rounded-xl px-3 py-2 text-sm font-semibold ${dark ? "bg-slate-800 text-slate-200" : "bg-amber-50 text-amber-900"}`}>{hint}</p>}
+    <Button size="lg" busy={busy} disabled={!ready} aria-describedby={hint ? "send-hint" : undefined} onClick={send}>{busy ? t("sending") : t("send")}</Button>
   </div>;
 }

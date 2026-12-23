@@ -214,7 +214,7 @@ export function RideApp() {
       closureLines={closureLines} closures={closureIcons}
       origin={showStops ? toCoord(screen === "navigate" ? undefined : from) : undefined}
       destination={showStops ? toCoord(to) : undefined}
-      user={user} camera={camera} inset={inset} recenter={recenter} pick={screen === "pick" || screen === "report-pick"} onPickMove={setPickAt}
+      user={user} camera={camera} inset={inset} recenter={recenter} pick={screen === "pick" || screen === "report-pick"} onPickMove={(p) => { setPickAt(p); if (screen === "report-pick") setReportAt(p); }}
       showRoadStatus={showStatus} statusLines={statusLines}
       onTapStatusRoad={(road) => setRoadPick({ kind: "segment", segment: { id: road.id, physical_segment_id: road.id, name: road.name ?? "", length_m: 0 } })}
       onTapUpdate={(id) => { const update = activeUpdates.find((u) => u.id === id); if (update) setRoadPick({ kind: "update", update }); }}
@@ -279,7 +279,7 @@ export function RideApp() {
 
     {/* Kept mounted while the pin is moved, so the category and photo are not lost. */}
     {(screen === "report" || screen === "report-pick") && <div className={screen === "report-pick" ? "hidden" : undefined}><Sheet desktop={desktop} dark={dark} label={t("reportTitle")} snap="full" onSnapChange={setSnap} onInset={setSheetInset}>
-      <ReportPanel dark={dark} at={reportPoint}
+      <ReportPanel dark={dark} at={reportPoint} gpsStatus={gps.status}
         onUseMyLocation={() => { gps.start(); setReportAt(undefined); }}
         onPickOnMap={() => setScreen("report-pick")} onClose={() => { setReportAt(undefined); go("home"); }} />
     </Sheet></div>}

@@ -41,7 +41,7 @@ it("does not allow sending without a place", async () => {
   setup(undefined);
   await user.click(await screen.findByRole("button", { name: "Garbage" }));
   expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
-  expect(screen.getByText(/Move the map to put the pin/)).toBeInTheDocument();
+  expect(screen.getByText(/Set the location/)).toBeInTheDocument();
 });
 
 it("sends the report and thanks the person", async () => {
@@ -67,4 +67,40 @@ it("a refused photo type is explained and not attached", async () => {
   await screen.findByRole("button", { name: "Garbage" });
   await user.upload(document.querySelector("input[type=file]") as HTMLInputElement, new File(["x"], "doc.gif", { type: "image/gif" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Choose a JPEG or PNG photo.");
+});
+
+const me = () => new Response(JSON.stringify({ username: "a", display_name: null, role: "CITIZEN", municipality_name: null }), { status: 200 });
+
+it("says what is missing instead of leaving Send disabled with no reason", async () => {
+  officialToken.set("tok");
+  api({ "/auth/me": me });
+  const user = userEvent.setup();
+  setup(undefined);
+  await screen.findByRole("button", { name: "Garbage" });
+  expect(await screen.findByText("Choose what happened.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Garbage" }));
+  expect(screen.getByText(/Set the location/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
+});
+
+it("explains a blocked location", async () => {
+  officialToken.set("tok");
+  api({ "/auth/me": me });
+  render(<QueryClientProvider client={new QueryClient()}><ReportPanel dark={false} gpsStatus="denied" onUseMyLocation={vi.fn()} onPickOnMap={vi.fn()} onClose={vi.fn()} /></QueryClientProvider>);
+  expect(await screen.findByText(/Location is blocked for this site/)).toBeInTheDocument();
+});
+
+it("shows a clear message when the photo upload fails, and keeps Send off until it is retried or removed", async () => {
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }));
+  officialToken.set("tok");
+  api({ "/auth/me": me, "/places/nearest": () => new Response("null", { status: 200 }), "/media/uploads": () => new Response(JSON.stringify({ detail: "Storage is unavailable" }), { status: 503 }) });
+  const user = userEvent.setup({ applyAccept: false });
+  setup({ lat: 27.7, lon: 85.3 });
+  await user.click(await screen.findByRole("button", { name: "Road damage" }));
+  await user.upload(document.querySelector("input[type=file]") as HTMLInputElement, new File(["x"], "p.png", { type: "image/png" }));
+  expect(await screen.findByText(/The photo could not be uploaded/)).toBeInTheDocument();
+  expect(screen.getByText("The photo did not upload. Try again or remove it.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Remove photo" }));
+  expect(screen.getByRole("button", { name: "Send report" })).toBeEnabled();
 });

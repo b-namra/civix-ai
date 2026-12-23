@@ -23,6 +23,8 @@ export interface ReportInput {
   longitude: number;
   description: string;
   photo: File | null;
+  /** The photo, already uploaded while the form was being filled in. */
+  mediaAssetId?: string;
   /** Lets the server drop a repeat if the person taps Send twice. */
   clientId?: string;
 }
@@ -49,6 +51,15 @@ export function photoProblem(file: File): string | null {
   return null;
 }
 
+/** Upload a report photo, with an error a person can act on. */
+export async function uploadReportPhoto(file: File): Promise<string> {
+  try { return await uploadMediaAsset(file); }
+  catch (error) {
+    const why = error instanceof Error && error.message ? ` (${error.message})` : "";
+    throw new ReportError(`The photo could not be uploaded${why}. Check your connection and try again.`, "photo");
+  }
+}
+
 interface ObservationAnswer {
   observation_id: string;
   duplicate: boolean;
@@ -61,11 +72,8 @@ export async function submitReport(input: ReportInput): Promise<ReportResult> {
   const token = officialToken.get();
   if (!token) throw new ReportError("Sign in to send a report.", "sign_in");
   const category = REPORT_CATEGORIES.find((c) => c.id === input.category) ?? REPORT_CATEGORIES[5];
-  let mediaId: string | undefined;
-  if (input.photo) {
-    try { mediaId = await uploadMediaAsset(input.photo); }
-    catch (error) { throw new ReportError(error instanceof Error ? error.message : "The photo could not be uploaded.", "photo"); }
-  }
+  let mediaId: string | undefined = input.mediaAssetId;
+  if (input.photo && !mediaId) mediaId = await uploadReportPhoto(input.photo);
   try {
     const answer = await apiRequest<ObservationAnswer>("/observations", {
       method: "POST",
