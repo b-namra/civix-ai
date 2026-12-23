@@ -13,9 +13,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import (
+    admin,
     after_photo,
     alerts,
+    area_alerts,
     complaints,
+    content,
     core_observations,
     duplicates,
     environment,
@@ -23,6 +26,7 @@ from app.api.routes import (
     health,
     incidents,
     map_products,
+    me,
     media,
     municipalities,
     my_reports,
@@ -33,12 +37,18 @@ from app.api.routes import (
     overview,
     places,
     public,
+    public_incidents,
     replay,
+    report_assist,
     reporter_response,
     responsible_office,
+    road_clearance,
     road_updates,
     routing,
     routing_actions,
+    staff_analytics,
+    staff_events,
+    staff_work,
     ward_scoreboard,
 )
 from app.infrastructure import production
@@ -177,6 +187,16 @@ def create_app() -> FastAPI:
     app.include_router(places.router, prefix=settings.api_v1_prefix)
     app.include_router(overview.router, prefix=settings.api_v1_prefix)
     app.include_router(municipalities.router, prefix=settings.api_v1_prefix)
+    app.include_router(me.router, prefix=settings.api_v1_prefix)
+    app.include_router(report_assist.router, prefix=settings.api_v1_prefix)
+    app.include_router(staff_work.router, prefix=settings.api_v1_prefix)
+    app.include_router(staff_events.router, prefix=settings.api_v1_prefix)
+    app.include_router(road_clearance.router, prefix=settings.api_v1_prefix)
+    app.include_router(area_alerts.router, prefix=settings.api_v1_prefix)
+    app.include_router(staff_analytics.router, prefix=settings.api_v1_prefix)
+    app.include_router(admin.router, prefix=settings.api_v1_prefix)
+    app.include_router(content.router, prefix=settings.api_v1_prefix)
+    app.include_router(public_incidents.router, prefix=settings.api_v1_prefix)
 
     return app
 

@@ -26,18 +26,20 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, array
 
+from app.account import preferences
+from app.account.models import UserPreferences
 from app.alerts import planned, templates
 from app.alerts.models import AlertCursor, AlertSubscription, UserAlert
 from app.alerts.push import NoPush, PushDelivery, PushMessage
 from app.domain.models import RoadUpdate
 from app.infrastructure.config import settings
 from app.roadevidence.models import RainCellTotal, RainFeedStatus, RoadAssessmentRow
-from app.roadevidence.rules import DEFAULT_PARAMS, Params
+from app.roadevidence.rules import Params
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,10 @@ class Outcome:
     repeats: int = 0
     rain: int = 0
     planned: int = 0
+    #: Not filed: the person turned this kind of alert off.
+    muted: int = 0
+    #: Scheduled official area alerts sent in this run.
+    area_alerts_sent: int = 0
     alert_ids: list[str] = field(default_factory=list)
 
 
@@ -160,6 +166,19 @@ def _active(now: datetime) -> Any:
 # ---------------------------------------------------------------------- writing
 
 
+class AlertTarget(Protocol):
+    """Who an alert is for: a subscription, or a reporter with no subscription."""
+
+    @property
+    def user_id(self) -> uuid.UUID: ...
+
+    @property
+    def id(self) -> uuid.UUID | None: ...
+
+    @property
+    def trip_id(self) -> Any: ...
+
+
 class AlertWriter:
     """Stores alerts with the quiet period and hourly limit, then sends delivered ones."""
 
@@ -170,10 +189,16 @@ class AlertWriter:
         self.push, self.publish = push, publish
         self.outcome = Outcome()
         self._pending: list[tuple[UserAlert, str | None]] = []
+        self._prefs: dict[uuid.UUID, UserPreferences | None] = {}
+
+    async def _preferences(self, user_id: uuid.UUID) -> UserPreferences | None:
+        if user_id not in self._prefs:
+            self._prefs[user_id] = await self.db.get(UserPreferences, user_id)
+        return self._prefs[user_id]
 
     async def add(
         self,
-        sub: AlertSubscription,
+        sub: AlertTarget,
         *,
         kind: str,
         key: str,
@@ -182,7 +207,13 @@ class AlertWriter:
         stretch_id: str | None = None,
         status: str | None = None,
         data: dict[str, Any] | None = None,
+        limited: bool = True,
     ) -> UserAlert | None:
+        """File one alert. ``limited=False`` (official alerts) skips the hourly limit."""
+        prefs = await self._preferences(sub.user_id)
+        if not preferences.allows(prefs, kind, source):
+            self.outcome.muted += 1
+            return None
         same = or_(
             UserAlert.created_at > self.now - self.params.alert_quiet_period,
             # The run re-reads a little before its cursor: never alert twice on one change.
@@ -205,7 +236,8 @@ class AlertWriter:
                 UserAlert.created_at > self.now - timedelta(hours=1),
             )
         )
-        delivered = (sent or 0) < self.params.alert_user_hourly_limit  # flushed rows count
+        # flushed rows count
+        delivered = not limited or (sent or 0) < self.params.alert_user_hourly_limit
         alert = UserAlert(
             id=uuid.uuid4(),
             user_id=sub.user_id,
@@ -221,7 +253,11 @@ class AlertWriter:
             body_ne=text.body_ne,
             data=data or {},
             delivery="DELIVERED" if delivered else "RATE_LIMITED",
-            push_status=None if delivered else "HELD_BACK",
+            push_status=(
+                preferences.push_allowed(prefs, kind, source, self.now)
+                if delivered
+                else "HELD_BACK"
+            ),
             created_at=self.now,
         )
         self.db.add(alert)
@@ -238,6 +274,17 @@ class AlertWriter:
     async def send(self) -> None:
         """After commit: the phone interface, then the live stream."""
         for alert, trip_id in self._pending:
+            if alert.push_status in {"PUSH_OFF", "QUIET_HOURS"}:
+                # In the app's list and live stream, but not on the phone.
+                if self.publish is not None:
+                    await self.publish(
+                        {
+                            "user_id": str(alert.user_id),
+                            "trip_id": trip_id,
+                            "alert": alert_view(alert),
+                        }
+                    )
+                continue
             try:
                 alert.push_status = await self.push.send(
                     PushMessage(
@@ -377,12 +424,19 @@ async def run(
     factory: Callable[[], Any],
     *,
     now: datetime | None = None,
-    params: Params = DEFAULT_PARAMS,
+    params: Params | None = None,
     push: PushDelivery | None = None,
     publish: Publish | None = None,
     planner: planned.Planner | None = None,
 ) -> Outcome:
     now = now or datetime.now(UTC)
+    if params is None:
+        from app.roadevidence.rule_store import latest
+        from app.roadevidence.rule_store import params as stored_params
+
+        async with factory() as db:
+            row = await latest(db)
+        params = stored_params(row.values if row else None)
     async with factory() as db:
         cursor = await db.get(AlertCursor, CURSOR)
         since = (cursor.position - OVERLAP) if cursor else (now - FIRST_LOOK_BACK)
@@ -403,4 +457,9 @@ async def run(
         await db.commit()
         await writer.send()
         await db.commit()  # the push statuses
+    from app.alerts import area  # imports this module
+
+    writer.outcome.area_alerts_sent = await area.deliver_due(
+        factory, push or NoPush(), publish, now
+    )
     return writer.outcome

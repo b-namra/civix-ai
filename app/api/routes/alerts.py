@@ -527,6 +527,18 @@ async def _official_messages(db: AsyncSession, now: datetime) -> list[cap.CapMes
     messages.extend(
         cap.from_road_closure(u, sender=sender, sender_name=sender_name) for u in closures
     )
+    from app.alerts.area import cap_message
+    from app.alerts.area_models import AreaAlert
+
+    area_alerts = (
+        await db.scalars(
+            select(AreaAlert)
+            .where(AreaAlert.status == "SENT", AreaAlert.expires_at > now)
+            .order_by(AreaAlert.sent_at.desc())
+            .limit(100)
+        )
+    ).all()
+    messages.extend(cap_message(a, sender=sender, sender_name=sender_name) for a in area_alerts)
     return sorted(messages, key=lambda m: m.sent, reverse=True)
 
 

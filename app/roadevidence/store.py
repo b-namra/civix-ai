@@ -18,12 +18,13 @@ from typing import Any, Protocol
 from sqlalchemy import select
 
 from app.domain.enums import RoadCondition, RoadUpdateDirection, Vehicle
-from app.roadevidence.models import RoadAssessmentRow, RoadEvidenceItem
+from app.roadevidence.models import RoadAssessmentRow, RoadClearance, RoadEvidenceItem
 from app.roadevidence.rain import NoRainSource, RainSource
 from app.roadevidence.risk_table import NoRiskSource, RiskSource
 from app.roadevidence.rules import (
     DEFAULT_PARAMS,
     Assessment,
+    Clearance,
     OfficialFact,
     Params,
     Reason,
@@ -151,6 +152,41 @@ def _assessment_from_row(row: RoadAssessmentRow) -> Assessment:
         row.computed_at,
         row.inputs,
     )
+
+
+class ClearanceSource(Protocol):
+    async def active(self, stretch_id: str, now: datetime) -> Clearance | None: ...
+
+
+class NoClearances:
+    async def active(self, stretch_id: str, now: datetime) -> Clearance | None:
+        return None
+
+
+class SqlClearances:
+    """Staff checks that a road is clear, from ``road_clearances``."""
+
+    def __init__(self, session_factory: Callable[[], Any]) -> None:
+        self.session_factory = session_factory
+
+    async def active(self, stretch_id: str, now: datetime) -> Clearance | None:
+        async with self.session_factory() as db:
+            row = (
+                await db.execute(
+                    select(RoadClearance)
+                    .where(
+                        RoadClearance.road_stretch_id == stretch_id,
+                        RoadClearance.ended_at.is_(None),
+                        RoadClearance.checked_at <= now,
+                        RoadClearance.expires_at > now,
+                    )
+                    .order_by(RoadClearance.checked_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if row is None:
+            return None
+        return Clearance(str(row.id), row.checked_at, row.expires_at, row.reason)
 
 
 class SqlRepository:
@@ -282,6 +318,8 @@ class RoadEvidenceBoard:
         risk: RiskSource | None = None,
         rain: RainSource | None = None,
         officials: OfficialEffects | None = None,
+        clearances: ClearanceSource | None = None,
+        rules: Callable[[], Awaitable[Params]] | None = None,
         params: Params = DEFAULT_PARAMS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         refresh_seconds: float = 30.0,
@@ -291,6 +329,10 @@ class RoadEvidenceBoard:
         #: Accumulated rain per stretch. With none, the risk table has no effect.
         self.rain: RainSource = rain or NoRainSource()
         self.officials = officials
+        #: Staff checks that a road is clear. With none, nothing is cleared.
+        self.clearances: ClearanceSource = clearances or NoClearances()
+        #: The stored rule values (an administrator may change some); read on refresh.
+        self.rules = rules
         self.params = params
         self.clock = clock
         self.refresh_seconds = refresh_seconds
@@ -370,6 +412,9 @@ class RoadEvidenceBoard:
 
     # ------------------------------------------------------------------ reading
 
+    def official_facts(self, stretch_id: str, now: datetime) -> list[OfficialFact]:
+        return self._official_facts(stretch_id, now)
+
     def _official_facts(self, stretch_id: str, now: datetime) -> list[OfficialFact]:
         facts: list[OfficialFact] = []
         for effect in self.officials() if self.officials else []:
@@ -393,10 +438,15 @@ class RoadEvidenceBoard:
             risk=await self.risk.latest(stretch_id),
             rain=await self.rain.totals(stretch_id, now, self.params),
             params=self.params,
+            cleared=await self.clearances.active(stretch_id, now),
         )
         if store and not _same(await self.repository.latest_assessment(stretch_id), result):
             await self.repository.add_assessment(result)
         return result
+
+    async def changed(self) -> None:
+        """Something outside the board (a staff check) changed what it decides."""
+        await self._changed()
 
     async def history(self, stretch_id: str, limit: int = 20) -> list[Assessment]:
         return await self.repository.assessments(stretch_id, limit)
@@ -413,6 +463,11 @@ class RoadEvidenceBoard:
 
     async def refresh(self) -> None:
         """Re-assess every stretch with recent evidence; routing sees the result."""
+        if self.rules is not None:
+            try:
+                self.params = await self.rules()
+            except Exception:
+                logger.exception("Could not read the stored rules; keeping the current ones")
         now = self.clock()
         effects: list[StretchEffect] = []
         stretches = set(await self.repository.stretches_since(now - self.params.max_age))

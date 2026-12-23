@@ -121,6 +121,12 @@ class MediaAsset(Base):
     privacy_processing_state: Mapped[str] = mapped_column(
         String(64), nullable=False, default="PENDING"
     )
+    #: Staff chose to show this photo to the public (migration 0022). Off by default.
+    shown_publicly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    shown_publicly_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    shown_publicly_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

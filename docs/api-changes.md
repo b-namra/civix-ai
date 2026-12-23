@@ -616,6 +616,413 @@ the overview's areas, the ward scoreboard and ward offices place incidents by wa
 The project's OSM extract (`map-data/kathmandu-valley.osm.gz` on `data/osm-map`)
 holds roads only and no administrative relations, so a boundary file is still needed.
 
+## 14. My account (new, signed in)
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /me` | | profile: `id`, `role`, `display_name`, `municipality {code, name}`, `created_at`, `notification_settings` |
+| `PATCH /me` | `display_name`?, `language` (`en`/`ne`)?, `municipality_code`? (citizens only) | the profile |
+| `GET /me/notification-settings` | | the settings below |
+| `PUT /me/notification-settings` | `{"language", "push_enabled", "alerts": {"road_reports", "official", "rain", "report_updates"}, "quiet_hours": {"start": "22:00", "end": "07:00", "allow_official": true} or null, "timezone"}` | the settings |
+| `GET /me/places` | | saved places, home and work first |
+| `POST /me/places` | `{"name", "kind": "HOME"/"WORK"/"OTHER", "lat", "lon", "address"?}` | `201` the place (at most 20) |
+| `PATCH /me/places/{id}`, `DELETE /me/places/{id}` | | the place, `204` |
+| `GET /me/export` | | a JSON copy of everything kept about the person |
+| `DELETE /me` | `{"password", "confirm": "DELETE MY ACCOUNT"}` | `{"erased": true, counts}`; citizens only |
+
+**Settings and alerts.** A kind turned off is not filed. During quiet hours an alert
+is filed and shown in the app and the live stream, but no push is sent
+(`push_status: "QUIET_HOURS"`), except official ones when `allow_official` is true.
+With push off, `push_status` is `"PUSH_OFF"`. Quiet hours may cross midnight.
+
+**Erasing.** The person's reports stay (incident counts and history don't change)
+but lose the link to them, the description, the client id and the raw request. A
+photo is deleted, with its stored files, unless an incident that isn't dismissed
+still uses it; then it stays without any link to them. Their road reports lose the
+reporter, account age, hashes and note (migration `0016_citizen_account` lets the
+append-only table blank exactly those). Subscriptions, alerts, phones, saved places,
+settings, the sign-in and all sessions are removed, and an audit entry records the
+counts. The account stays only as an inactive record with no name or contact. Staff
+accounts are removed by an administrator.
+
+## 15. Before and after reporting (new)
+
+| Endpoint | Who | Body or query | Answer |
+| --- | --- | --- | --- |
+| `GET /reports/similar` | anyone (signed in adds `you_reported`) | `lat`, `lon`, `category`? (report or incident category), `radius_m` (25 to 1000, default 150), `limit` (default 5) | `{"radius_m", "incidents": [{"id", "category", "report_category", "same_category", "distance_m", "status", "report_count", "last_seen_at", "public_media", "you_reported"}], "suggest_me_too"}` |
+| `POST /incidents/{id}/me-too` | signed in | `{"latitude"?, "longitude"?, "note"?, "source_id"?}` | `201 {"observation_id", "incident_id", "duplicate": false, "report_count"}`; `200` with `duplicate: true` if this person already reported it |
+| `GET /observations/mine/{id}/timeline` | the reporter | | `{"observation_id", "incident_id", "status", "via", "latitude", "longitude", "steps": [...]}` |
+| `POST /incidents/{id}/reporter-notes` | staff who verify, assign or resolve | `{"text"}` (1 to 1000 characters) | `201 {"event_id", "reporters_notified"}` |
+
+**Similar.** Only open incidents that are already public are listed (unverified ones
+stay private; the server still merges a new report into them). Same category first,
+then nearest. `suggest_me_too` is true when one of the same category is listed and
+the caller hasn't reported it yet.
+
+**Me too.** Counts as a report of that incident (`report_count` goes up by one), once
+per person, whether their earlier report was a full report or a "me too". It is
+refused with `404` for an incident that isn't public, `409 INCIDENT_CLOSED` once it is
+resolved or dismissed, `422 TOO_FAR` when the given position is more than 1 km away,
+and `429` under the usual report limits. Without a position the incident's own
+position is used. In `GET /observations/mine` each report now has `"via"`: `"REPORT"`
+or `"ME_TOO"`.
+
+**Timeline steps** (`type`, `at`, `status`, plus the fields named): `received`,
+`logged` (a new problem), `joined` (others had reported it), `me_too`, `verified`,
+`acknowledged`, `assigned`, `work_started`, `resolved` (`note`, `resolution_type`,
+`after_photo_recorded`), `confirmed`, `reopened` (`by_reporter`), `rejected` (`note`:
+the reason), `note` (`note`: the office's message), `combined` (merged into another
+problem; the steps after it are that problem's). Staff names and internal notes are
+never shown.
+
+**Notes to reporters.** Each reporter of the incident gets a `REPORT_UPDATE` alert
+(`source: "MUNICIPALITY"`, `data: {"incident_id", "event_id", "update": "NOTE"}`) in
+`GET /alerts`, the live stream and by push, following their report-update setting
+and quiet hours (§14). The note is audit-logged. Migration `0017_report_updates`
+allows the new alert kind.
+
+## 16. Staff queue, dashboard, inspector and reject (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /staff/queue` | staff (viewer and up) | `{"total", "truncated", "items": [...], "sla_note"}` |
+| `GET /staff/dashboard` | staff | summary numbers (below) |
+| `GET /incidents/{id}/inspector` | staff | one incident with its reports, photos and AI results |
+| `POST /incidents/{id}/reject` | staff who verify or resolve | `{"incident_id", "status": "DISMISSED", "reason_code", "reporters_notified"}` |
+
+**Queue filters:** `status` (repeatable; default every open status), `category`
+(repeatable, report or incident category), `ward` (ward code; needs boundaries loaded),
+`office`, `team`, `overdue`, `needs_review` (unverified, or waiting for a merge
+decision), `sort` (`priority` default, `severity`, `due`, `oldest`, `newest`,
+`reports`), `limit`, `offset`. Merged incidents are left out. Each item: `id`,
+`category`, `report_category`, `subtype`, `status`, `operational_status`,
+`needs_review`, `severity`, `priority`, `confidence`, `report_count`,
+`first_seen_at`, `last_seen_at`, `latitude`, `longitude`, `ward {code, name}`, `team`,
+`office`, `public_state`, `sla`.
+
+**Service targets (`sla`):** `{"due_at", "target_hours", "source": "ASSIGNMENT" |
+"TARGET" | "NONE", "state": "ON_TIME" | "DUE_SOON" | "OVERDUE" | "MET" | "MISSED" | null}`.
+The due time is the one given at assignment, otherwise first seen plus the target
+for the report category and severity (high 0.7 and up, medium 0.4 and up, low).
+Default hours to fix (starting values, not calibrated): road damage 48/168/336,
+garbage 24/48/72, illegal dumping 48/96/168, waterlogging 12/24/48, obstruction
+6/24/48, other 72/168/336. A municipality can override them in
+`configuration.sla_hours`, e.g. `{"garbage": {"high": 12}}`. `DUE_SOON` means a
+quarter of the target (at least 2 hours) or less is left.
+
+**Dashboard:** `generated_at`, `open_total`, `open_by_status`, `needs_review`,
+`overdue`, `due_soon`, `due_today` (Kathmandu day), `new_24h`, and `last_30_days`:
+`resolved`, `sla_met`, `sla_missed`, `hours_to_verify` and `hours_to_resolve`
+(`{count, mean, median}`).
+
+**Inspector:** `incident` (as a queue item), `ai` (`predicted_category`,
+`confidence`, `agrees_with_category`, `visual_severity`, `analyses`,
+`photo_ai_off_reason`), `reports` (each with `observation_id`, `received_at`, `via`,
+`source_type`, `reported_category`, `description`, `photos` [`media_asset_id`, `url`,
+`mime_type`], `photo_ai`, `ai_analysis` [`predicted_category`, `confidence`,
+`visual_severity`, `detections`, `model_version`], `grouping` [`decision`, `score`,
+`reasons`, `linked_by_staff`]), `photos_shown`, `duplicate_candidates` (`incident_id`,
+`score`, `reasons`, `distance_m`, `signal_count`) and `pending_merge_review`. Photo
+links are signed and short-lived, and only roles that may see sensitive evidence
+get them (`photos_shown`); others get `url: null`.
+
+**Reject:** body `{"reason_code", "reason"}`. Codes: `DUPLICATE`, `NOT_A_PROBLEM`,
+`ALREADY_FIXED`, `OUTSIDE_AREA`, `NOT_OUR_RESPONSIBILITY`, `INSUFFICIENT_INFORMATION`,
+`ABUSIVE_OR_SPAM`, `OTHER`. The reason (5 to 1000 characters) is what reporters are
+told. The incident becomes `DISMISSED`, is hidden from the public map
+(`SUPPRESSED`), and every reporter gets a `REPORT_UPDATE` alert (`data.update:
+"REJECTED"`) with the code's label and the reason in English and Nepali. Their
+timeline shows a `rejected` step with `note` and `reason_code`. Audit-logged.
+`409` if it is already resolved, dismissed or merged.
+
+## 17. Staff live stream (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /staff/events` | staff (viewer and up) | Server-Sent Events |
+| `GET /staff/events/recent` | staff | `{"cursor", "events": [{"event", "data"}]}` |
+
+Query: `ward` (a ward code) or `bbox` (`west,south,east,north`) to narrow the area;
+`max_seconds` (1 to 3600, default 3600) ends the stream, and the client reconnects.
+Staff see their own municipality; an administrator with none sees all. The stream
+starts with `ready` (`{"cursor"}`), sends `: keep-alive` comments when quiet, and
+sets each event's `id` to a cursor: reconnect with `Last-Event-ID` to carry on
+without gaps. `recent` takes `after=<cursor>` (without it, the last 15 minutes) and
+returns the next cursor, for a client that polls instead.
+
+Events and their `data`:
+
+- `incident.created`, `incident.reported` (another report joined), `incident.status`
+  (verified, acknowledged, assigned, work started, reopened, confirmed),
+  `incident.merged`, `incident.closed` (resolved or rejected), `incident.updated`
+  (anything else): `{"event_id", "type", "at", "previous_state", "new_state",
+  "details": {"target_incident_id", "source_incident_id", "reason_code", "team",
+  "due_at", "outcome"} (when present), "incident": {"id", "category",
+  "report_category", "status", "operational_status", "public_state", "severity",
+  "priority", "report_count", "latitude", "longitude", "ward_id", "team"}}`. No staff
+  names, notes or reporter details; open the inspector for those.
+- `closure.created`, `closure.edited`, `closure.ended_early`, `closure.extended`:
+  `{"road_event_id", "action", "at", "road_update": {"id", "kind", "cause",
+  "road_names", "starts_at", "expected_end_at", "ended_at"}}`.
+
+The stream reads the incident and closure history tables every 2 seconds, so every
+change shows up whichever screen made it.
+
+## 18. Staff "clear" override and road evidence (new)
+
+| Endpoint | Who | Body or query | Answer |
+| --- | --- | --- | --- |
+| `POST /official/road-clearances` | staff who manage road updates | `{"stretch_ids": [...] (1 to 20), "reason" (5 to 500 characters), "hours" (up to 72) or "expires_at", "checked_at"? (default now, at most 2 hours ago)}` | `201 {"clearances": [{"clearance", "before", "after"}]}` |
+| `GET /official/road-clearances` | staff | `active_only` (default true), `stretch_id`, `limit` | list of clearances |
+| `POST /official/road-clearances/{id}/end` | staff who manage road updates | `{"reason"?}` | `{"clearance", "after"}` |
+| `GET /official/roads/{stretch_id}/evidence` | staff | | the verdict and each report behind it |
+
+A clearance is `{"id", "road_stretch_id", "reason", "checked_at", "expires_at",
+"ended_at", "end_reason", "active", "created_at"}`; `before` and `after` are
+`{"status", "confidence", "reasons"}`.
+
+**What a clearance does.** Until it expires or is ended, reports and photo results
+from before `checked_at`, and the risk table, are set aside: the stretch reads `OPEN`
+(confidence 0.9) with the first reason `STAFF_CHECKED_CLEAR` (its `text` includes
+the staff reason, its `ref` is the clearance id), and routing drops the reported
+slowdown. Reports made after the check still count: two new independent "blocked"
+reports make it `LIKELY_BLOCKED` again, with a `CLEAR_SUPERSEDED` reason. An official
+closure or restriction still wins, so creating a clearance on such a stretch is
+refused with `409 OFFICIAL_UPDATE_APPLIES` (end or edit the official update instead).
+Every create and end is audit-logged. The public assessment
+(`GET /routing/stretches/{id}/assessment`) shows the reason, so write it for the
+public.
+
+**Evidence detail.** `{"road_stretch_id", "computed_at", "verdict", "inputs",
+"official_updates": [{"update_id", "kind", "cause", "blocked"}], "clearance",
+"items", "window_hours"}`. Each item: `id`, `kind` (`CITIZEN_REPORT` or
+`PHOTO_MODEL`), `condition`, `observed_at`, `age_minutes`, `signed_in`,
+`account_age_days`, `photo_confidence`, `has_photo`, `observation_id`, `counted`,
+`weight` (its weight in the verdict now), `reason_code`, and `not_counted_because`:
+`BEFORE_STAFF_CHECK`, `OFFICIAL_UPDATE_DECIDES`, `NOT_SIGNED_IN`,
+`NEWER_REPORT_FROM_SAME_ACCOUNT` or `SAME_SOURCE_OR_TOO_WEAK`. Reporters are never
+identified; network and device hashes are not shown.
+
+## 19. Official area alerts (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `POST /official/area-alerts` | composers (manage road updates or approve alerts) | `201` the alert, as a `DRAFT` |
+| `POST /official/area-alerts/preview` | composers | `{"cap_xml", "identifier", "reach"}` for an unsaved body |
+| `GET /official/area-alerts` (`status` repeatable, `limit`), `GET /official/area-alerts/{id}` | composers | alerts |
+| `GET /official/area-alerts/{id}/preview` | composers | `{"cap_xml", "identifier", "reach"}` |
+| `PATCH /official/area-alerts/{id}` | composers; approvers for sent or scheduled ones | the alert |
+| `POST /official/area-alerts/{id}/send` | approvers (supervisor, admin) | `{"send_at"?}`: later than now schedules it, otherwise it goes now |
+| `POST /official/area-alerts/{id}/end` | approvers | `{"reason"}`: ends a live alert, cancels a scheduled one |
+| `POST /incidents/{id}/area-alert` | composers | `201` a `DRAFT` around the incident (`radius_m` default 500, `hours` default 24) |
+| `POST /incidents/{id}/closure-draft` | composers | `{"incident_id", "road_update", "distance_m", "submit_to", "note"}`; nothing is created |
+| `GET /alerts/official` | anyone | area alerts in force (cacheable 60 s) |
+
+**Body:** `{"area": {"kind": "RADIUS", "lat", "lon", "radius_m" (50 to 20000), "name"?}
+| {"kind": "WARD", "ward": "<code>"} | {"kind": "POLYGON", "coordinates": [[lon, lat], ...]
+(3 to 200 points, valid, at most 1500 km²)}, "text": {"en": {"headline", "body"}, "ne":
+{"headline", "body"}} (both required; headline 3 to 160, body 3 to 1000), "category"
+(CAP: Safety, Met, Transport, Health, Env, Infra, Other), "severity" (Minor, Moderate,
+Severe, Extreme), "urgency" (Immediate, Expected, Future), "expires_at" (at most 7 days
+after sending), "send_at"?, "incident_id"?}`.
+
+**Alert:** `{"id", "status" (DRAFT, SCHEDULED, SENT, ENDED, CANCELLED), "live",
+"version", "incident_id", "area": {"kind", "name", "ward_id", "lat", "lon", "radius_m",
+"geometry" (GeoJSON)}, "text", "category", "severity", "urgency", "send_at", "sent_at",
+"expires_at", "ended_at", "end_reason", "delivery", "created_at", "updated_at"}`.
+`delivery` after sending: `{"at", "version", "people", "filed", "official_alerts_off"}`.
+
+**Reach:** `{"people", "people_with_push", "official_alerts_off", "will_receive"}`: the
+people whose AREA subscription overlaps the area right now, each counted once. Trip
+subscriptions are not matched by area.
+
+**Delivery:** each reached person gets one `OFFICIAL` alert (`source: "OFFICIAL"`,
+`data: {"area_alert_id", "version", "severity", "expires_at", "incident_id"}`) in
+`GET /alerts`, the live stream and by push. Someone who turned official alerts off
+gets nothing; quiet hours let it through unless they chose otherwise. The hourly limit
+doesn't apply. Scheduled alerts go out with the alert job (every
+`ALERTS_POLL_SECONDS`).
+
+**Editing:** drafts and scheduled alerts can change anything. A sent alert can change
+its text, category, severity, urgency and expiry (its area and send time stay; end it
+and send a new one instead). Each edit of a sent alert is a new `version` with a new
+CAP identifier; `notify_again: true` also sends the new version.
+
+**CAP:** live area alerts are in `GET /alerts/cap.xml` and
+`GET /alerts/cap/civix-area-<id>-v<version>.xml`, with an English and a Nepali `info`,
+a `circle` for a radius or a `polygon` otherwise. Ended ones leave the feed.
+
+**Closure draft:** a body for `POST /official/road-updates` on the road nearest the
+incident: `CLOSED` for a severe obstruction or waterlogging, otherwise `SLOW` (×1.5),
+with a cause, a 24-hour window and a short note. It is only a suggestion: staff check
+the road and send it themselves. `409 NO_ROAD_NEARBY` when no mapped road is close.
+
+Every create, edit, schedule, send and end is audit-logged. Migration
+`0019_area_alerts` adds the table and the `OFFICIAL` alert kind.
+
+## 20. Analytics (new)
+
+`GET /staff/analytics` (staff, viewer and up; their own municipality, an
+administrator with none sees all). Query: `from` and `to` (times with a zone; default
+the last 30 days, at most 366), `bucket` (`day` or `week`, Kathmandu days, weeks from
+Sunday), `category` (repeatable), `ward` (a code), `top_roads` (default 10),
+`format` (`json` or `csv`) and, for CSV, `section`.
+
+JSON:
+
+- `window`: `{"from", "to", "bucket", "time_zone"}`.
+- `summary`: `reported`, `resolved`, `dismissed` (in the window), `open_now`,
+  `overdue_now`, `median_hours_to_resolve`, `sla_met`, `sla_missed`, `sla_met_share`.
+- `by_category` and `by_ward` (`ward_code`, `ward`; `unplaced` until boundaries are
+  loaded): `reported`, `resolved`, `dismissed`, `open`, `overdue_now`.
+- `over_time`: `[{"period": "2026-12-20", "reported", "resolved"}]`, every period
+  in the window.
+- `resolution`: per category `resolved`, `median_hours`, `p90_hours`, `mean_hours`
+  (first seen to resolved).
+- `sla`: per category `met`, `missed` (service targets as in §16).
+- `worst_roads`: `by_reports` (`road_stretch_id`, `reports`, `signed_in_reporters`)
+  and `by_hours_flagged` (`road_stretch_id`, `hours_flagged`, `worst_status`): hours
+  each stretch spent CLOSED, LIKELY_BLOCKED or CAUTION in the window. Road figures
+  cover the whole map, because road reports aren't tied to a municipality.
+
+CSV sections: `by_category`, `by_ward`, `over_time`, `resolution`, `sla`,
+`worst_roads_reports`, `worst_roads_hours`. The answer is a `text/csv` attachment.
+
+Counts are of incidents (one problem however many people reported it); merged
+incidents are left out.
+
+## 21. Administration (new, SYSTEM_ADMIN only)
+
+Every route under `/admin` answers `403` to anyone but a system administrator, and
+every change is audit-logged.
+
+**Staff and roles**
+
+| Endpoint | Body or query | Answer |
+| --- | --- | --- |
+| `GET /admin/staff` | `role`, `municipality_code`, `active`, `limit` | staff accounts |
+| `POST /admin/staff` | `{"username", "role", "municipality_code"?, "display_name"?}` | `201` the account plus `temporary_password` |
+| `PATCH /admin/staff/{id}` | `{"role"?, "municipality_code"?, "display_name"?, "active"?, "reason"?}` | the account |
+| `POST /admin/staff/{id}/reset-password` | | `{"id", "username", "temporary_password"}` |
+
+An account: `{"id", "username", "display_name", "role", "municipality": {"code",
+"name"}, "active", "locked_until", "last_sign_in_at", "created_at"}`. The temporary
+password is shown once and never stored in plain text or logged; give it to the
+person over a safe channel. Deactivating or resetting ends every session of that
+person. An administrator can't change their own role or deactivate themselves;
+staff can't be made citizens; municipal staff need a municipality. Staff sign-ins
+are now audited too (`auth.sign_in`).
+
+**Municipalities, offices, service targets, wards**
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /admin/municipalities` | | `[{"id", "code", "name", "boundary_loaded", "wards"}]` |
+| `GET /admin/municipalities/{code}/offices` | | `{"offices": [{"key", "name_en", "name_ne"}], "categories", "road_classes", "overrides"}` |
+| `PUT /admin/municipalities/{code}/offices` | `{"offices": {"WARD_OFFICE": {"name_en", "name_ne"}}, "categories": {"ILLEGAL_DUMPING": "MUNICIPALITY"}, "road_classes": {"primary": "DEPARTMENT_OF_ROADS"}, "reason"?}` | the same as GET |
+| `GET /admin/municipalities/{code}/sla` | | `{"hours", "overrides", "defaults"}` |
+| `PUT /admin/municipalities/{code}/sla` | `{"hours": {"garbage": {"high": 12}}, "reason"?}` (1 to 2160 hours) | the same as GET |
+| `GET /admin/municipalities/{code}/wards` | | `[{"id", "code", "name", "area_km2", "source_version"}]` |
+| `POST /admin/boundaries/import` | `{"geojson": FeatureCollection, "source_version", "dry_run"?}` | counts read, and added, updated and unplaced |
+
+Office keys: `WARD_OFFICE`, `MUNICIPALITY`, `DEPARTMENT_OF_ROADS`, `WATER_UTILITY`,
+`ELECTRICITY_AUTHORITY`. The GeoJSON features need `kind` (`municipality` or
+`ward`), `name`, and for wards `ward` (number) and `municipality` (code or name),
+as for `scripts/import_boundaries.py` (§13).
+
+**Rules**
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /admin/rules` | | `{"version", "editable": {name: {"value", "default", "unit", "min", "max", "changed", "description"}}, "fixed", "note"}` |
+| `PUT /admin/rules` | `{"values": {"block_threshold": 0.6}, "reason"}` | the same, with the new `version` |
+| `GET /admin/rules/history` | `limit` | `[{"version", "values", "reason", "created_by", "created_at"}]` |
+
+Editable (in the units shown): `citizen_half_life`, `photo_half_life` (minutes),
+`max_age`, `new_account_age` (hours), `block_threshold`, `caution_threshold`,
+`new_account_factor` (shares), `likely_blocked_time_factor`, `caution_time_factor`
+(factors), `report_snap_max_m` (metres), `alert_quiet_period` (minutes),
+`alert_user_hourly_limit` (count). The caution threshold must stay below the
+block threshold, and the caution slowdown at or below the blocked one. Fixed:
+two independent citizens for LIKELY_BLOCKED, the photo cap, the risk-table caps
+and the most a reported verdict can slow a road. A change applies at once in this
+process, and other processes pick it up within 30 seconds (the alert job on its
+next run). Migration `0020_rule_sets`.
+
+**Audit**
+
+`GET /admin/audit`: `actor` (user id), `action` (a prefix, e.g. `incident.` or
+`admin.`), `resource_type`, `resource_id`, `from`, `to` (default the last 30
+days), `limit`, `offset`, `format` (`json` or `csv`). JSON: `{"from", "to",
+"count", "entries": [{"at", "source", "actor_user_id", "actor_username",
+"action", "resource_type", "resource_id", "previous", "new", "reason"}]}`, newest
+first, from the audit log and the road update history (`source:
+"road_update_events"`, actions `road_update.created`, `.edited`, `.ended_early`,
+`.extended`).
+
+## 22. Help and about content (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /content` | anyone | `[{"key", "version", "title": {"en", "ne"}, "updated_at"}]` |
+| `GET /content/{key}` | anyone | `{"key", "version", "updated_at", "en": {"title", "sections": [{"id", "heading", "body"}]}, "ne": {...}}`; `lang=en` or `ne` for one language |
+| `PUT /admin/content/{key}` | administrators | `{"en", "ne", "reason"?}` (same section ids in the same order) |
+| `POST /admin/content/{key}/reset` | administrators | back to the default text, as a new version |
+| `GET /admin/content/{key}/history` | administrators | versions, newest first |
+
+Pages: `help` (reporting, Me too, road colours, alerts and quiet hours, if sending
+fails, using the app without an account, deleting the account) and `about` (what
+the app is, how AI is used, what it is not, including emergency numbers, and data
+credits). `version` 0 means the default text, which matches what the backend does
+today. The Nepali default text is a first translation and should be checked by a
+native speaker. Answers are cacheable for 5 minutes and carry an `ETag`
+(`"help-v3"`). Section bodies are plain text. Edits are audit-logged
+(`admin.content.edit`, `admin.content.reset`). Migration `0021_content_pages`.
+
+## 23. Public incident drill-down (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /public/incidents?bbox=west,south,east,north` | anyone | incidents in view at street zoom |
+| `GET /public/incidents/{id}` | anyone | one incident's public page |
+| `POST /incidents/{id}/photos/{media_asset_id}/visibility` | staff who may see evidence and verify or publish | `{"public": true or false, "reason"?}` → `{"media_asset_id", "shown_publicly"}` |
+
+**List.** Query: `bbox`, `category` (repeatable), `window` (`24h`, `7d`, `30d`
+default, `90d`: updated within it, or still open). Only for a box at most 2 km wide
+and tall: a larger one answers `{"too_large": true, "max_box_m": 2000, "use_instead":
+"/public/map/heatmap", "message", "incidents": []}`, so the client shows the heatmap.
+Otherwise `{"too_large": false, "window", "count", "incidents": [{"id", "category",
+"report_category", "latitude", "longitude", "status", "report_count",
+"severity_band" (high, medium, low, unknown), "last_update"}]}`. Positions are
+rounded to about 50 m. Cacheable for 60 s.
+
+**Detail.** `{"id", "category", "report_category", "place_name" (nearest named
+place, else the road's name, else null), "latitude", "longitude" (rounded),
+"first_reported_at", "report_count", "status", "severity_band", "timeline":
+[{"step", "at"}], "responsible_office": {"name", "confirmed"} (confirmed is false
+for the system's draft suggestion), "due_at" (from the latest assignment, until
+fixed), "public_notes": [{"at", "text"}], "photos": [{"id", "url", "expires_at",
+"mime_type"}], "after_photo": {"url", "expires_at"} (once resolved), "summary":
+{"kind": "auto-summary", "text"}}`. Timeline steps: `reported`, `combined`,
+`verified`, `acknowledged`, `assigned`, `work_started`, `resolved`,
+`confirmed_by_reporter`, `reopened`. The summary is built from these fields by a
+template, e.g. "Road damage near Thamel Chowk was first reported on 20 Dec 2026 and
+has 3 reports. It has been assigned to a team by the Municipal Office, with a target
+date of 26 Dec 2026." Hidden and dismissed incidents answer `404`.
+
+**Never shown publicly:** who reported, what they wrote, report or observation ids,
+team names, assignment notes, notes not marked public, and photos staff didn't mark
+public. Photo links are signed and last 5 minutes.
+
+**Photos and notes for staff.** Report photos are hidden until staff with access to
+evidence and the right to verify or publish mark one public (check it for faces and
+number plates first); each change is audit-logged, and the inspector shows
+`shown_publicly` on each photo. The same approved photos now fill `public_media`
+in `/public/nearby`, `/public/incident/{id}` and `/reports/similar`, as signed links
+(it held stored keys before). `POST /incidents/{id}/reporter-notes` takes
+`"public": true` to show a note on the public page too; reporters see notes either
+way. Migration `0022_public_photos`.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

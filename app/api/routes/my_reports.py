@@ -159,6 +159,7 @@ async def my_reports(
                 "longitude": point.x if point else None,
                 "observed_at": observation.observed_at,
                 "received_at": observation.received_at,
+                "via": (observation.provenance or {}).get("via", "REPORT"),
                 "incident": _incident_view(incident, resolution) if incident else None,
                 "road_stretch_id": stretch,
                 "road_status": verdicts[stretch] if stretch is not None else None,

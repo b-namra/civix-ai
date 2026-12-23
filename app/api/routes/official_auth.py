@@ -16,6 +16,7 @@ from app.application.road_update_schemas import (
     OfficialResponse,
     RegisterRequest,
 )
+from app.domain.core_models import AuditLog
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.roadevidence.reporting import (
@@ -27,6 +28,7 @@ from app.roadevidence.reporting import (
 )
 from app.security.sessions import (
     LOGIN_FAILED,
+    OFFICIAL_ROLES,
     LoginError,
     OfficialIdentity,
     UsernameTaken,
@@ -96,6 +98,18 @@ async def _signed_in(db: AsyncSession, username: str, password: str) -> LoginRes
         ) from exc
     identity = await resolve_token(db, token)
     assert identity is not None
+    if identity.principal.role in OFFICIAL_ROLES:
+        # Staff sign-ins are part of the audit trail; citizens' are not.
+        db.add(
+            AuditLog(
+                actor_user_id=identity.principal.user_id,
+                municipality_id=identity.principal.municipality_id,
+                action="auth.sign_in",
+                resource_type="session",
+                resource_id=str(session.id),
+            )
+        )
+        await db.commit()
     return LoginResponse(token=token, expires_at=session.expires_at, official=_official(identity))
 
 
