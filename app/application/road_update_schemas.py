@@ -67,6 +67,9 @@ class SegmentIn(BaseModel):
     #: BOTH, or one direction along the stretch's stored geometry. For ONE_WAY
     #: this is the direction that stays open.
     direction: RoadUpdateDirection = RoadUpdateDirection.BOTH
+    #: Only this part of the stretch (metres from its first point). Leave both out for all of it.
+    from_m: float | None = Field(default=None, ge=0)
+    to_m: float | None = Field(default=None, ge=0)
 
 
 class RoadUpdateCreate(BaseModel):
@@ -82,6 +85,8 @@ class RoadUpdateCreate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
     #: Only for system administrators; everyone else works in their own municipality.
     municipality_id: UUID | None = None
+    #: Set after the official has confirmed a selection longer than 1 km.
+    confirm_long: bool = False
 
 
 class RoadUpdateEdit(BaseModel):
@@ -97,6 +102,7 @@ class RoadUpdateEdit(BaseModel):
     expected_end_at: AwareDatetime | None = None
     note: str | None = Field(default=None, max_length=1000)
     reason: str | None = Field(default=None, max_length=1000)
+    confirm_long: bool = False
 
 
 class RoadUpdateEnd(BaseModel):
@@ -137,6 +143,10 @@ class RoadUpdateResponse(BaseModel):
     updated_at: datetime
     version: int
     on_current_map: bool
+    #: Metres of road covered (parts count only the selected part).
+    length_m: float = 0.0
+    #: An "until reopened" update that has been in force for more than 24 hours.
+    reminder_due: bool = False
 
 
 class PublicRoadUpdate(BaseModel):
@@ -162,12 +172,18 @@ class SelectRequest(BaseModel):
     #: Two clicks: every whole stretch on the road path between them.
     start: RouteCoordinate | None = None
     end: RouteCoordinate | None = None
+    #: With start and end: select only the part between the two points (not whole stretches).
+    span: bool = False
+    #: Which road to take when the two points can be joined in more than one way.
+    alternative: int = Field(default=0, ge=0, le=5)
 
 
 class SelectResponse(BaseModel):
     stretches: list[dict[str, Any]]
     total_length_m: float
     note: str
+    #: For a part selection: the choices of road, the snapped end points, "towards" names.
+    detail: dict[str, Any] | None = None
 
 
 # ------------------------------------------------------------------ live trips

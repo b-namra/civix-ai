@@ -68,6 +68,22 @@ class RoadUpdateError(Exception):
 class Segment:
     stretch_id: str
     direction: RoadUpdateDirection
+    #: Only this part of the stretch, in metres from its first point. Both ``None``: all of it.
+    from_m: float | None = None
+    to_m: float | None = None
+
+    @property
+    def span(self) -> tuple[float, float] | None:
+        if self.from_m is None or self.to_m is None:
+            return None
+        return (self.from_m, self.to_m)
+
+    def as_json(self) -> dict[str, Any]:
+        item: dict[str, Any] = {"stretch_id": self.stretch_id, "direction": self.direction.value}
+        if self.span is not None:
+            item["from_m"] = round(self.span[0], 2)
+            item["to_m"] = round(self.span[1], 2)
+        return item
 
 
 @dataclass(frozen=True)
@@ -139,7 +155,8 @@ class OfficialUpdate:
                     update_id=str(self.id),
                     road_name=name,
                     updated_at=self.updated_at,
-                    blocks_overlaps=self.kind == RoadUpdateKind.CLOSED,
+                    blocks_overlaps=self.kind == RoadUpdateKind.CLOSED and segment.span is None,
+                    span=segment.span,
                 )
             )
         return result
@@ -149,9 +166,7 @@ class OfficialUpdate:
         return {
             "kind": self.kind.value,
             "cause": self.cause.value,
-            "segments": [
-                {"stretch_id": s.stretch_id, "direction": s.direction.value} for s in self.segments
-            ],
+            "segments": [s.as_json() for s in self.segments],
             "allowed_vehicles": sorted(v.value for v in self.allowed_vehicles),
             "slowdown_factor": self.slowdown_factor,
             "starts_at": self.starts_at.isoformat(),
@@ -170,7 +185,12 @@ def _from_row(row: RoadUpdate) -> OfficialUpdate:
         kind=RoadUpdateKind(row.kind),
         cause=RoadUpdateCause(row.cause),
         segments=tuple(
-            Segment(item["stretch_id"], RoadUpdateDirection(item["direction"]))
+            Segment(
+                item["stretch_id"],
+                RoadUpdateDirection(item["direction"]),
+                float(item["from_m"]) if item.get("from_m") is not None else None,
+                float(item["to_m"]) if item.get("to_m") is not None else None,
+            )
             for item in row.segments
         ),
         allowed_vehicles=frozenset(Vehicle(v) for v in row.allowed_vehicles or []),
@@ -202,6 +222,22 @@ class Draft:
     starts_at: datetime | None = None
     expected_end_at: datetime | None = None
     note: str | None = None
+    #: The official has seen that the selection is longer than ``LONG_CLOSURE_M``.
+    confirm_long: bool = False
+
+
+#: A selection longer than this needs a second confirmation.
+LONG_CLOSURE_M = 1000.0
+#: Shortest part that can be selected, metres.
+MIN_SPAN_M = 1.0
+
+
+def selected_length_m(segments: Sequence[Segment], network: RoadNetwork) -> float:
+    total = 0.0
+    for s in segments:
+        length = network.stretches[network.stretch_index[s.stretch_id]].length_m
+        total += length if s.span is None else s.span[1] - s.span[0]
+    return total
 
 
 def validate(draft: Draft, network: RoadNetwork, now: datetime, *, creating: bool) -> Draft:
@@ -221,6 +257,15 @@ def validate(draft: Draft, network: RoadNetwork, now: datetime, *, creating: boo
             raise bad("A selected stretch isn't on the current map. Select it again.")
         if draft.kind == RoadUpdateKind.ONE_WAY and segment.direction == RoadUpdateDirection.BOTH:
             raise bad("For a one-way update, choose which direction stays open.")
+        if (segment.from_m is None) != (segment.to_m is None):
+            raise bad("A part of a road needs both a start and an end.")
+        if segment.span is not None:
+            length = network.stretches[network.stretch_index[segment.stretch_id]].length_m
+            low, high = segment.span
+            if low < -0.5 or high > length + 0.5:
+                raise bad("The selected part is outside the road. Select it again.")
+            if high - low < MIN_SPAN_M:
+                raise bad("The selected part is too short (under 1 m). Move the start or end.")
     allowed = draft.allowed_vehicles
     if draft.kind == RoadUpdateKind.VEHICLE_RESTRICTION:
         if not allowed or allowed == ALL_VEHICLES:
@@ -234,6 +279,27 @@ def validate(draft: Draft, network: RoadNetwork, now: datetime, *, creating: boo
             raise bad("For a slow road, travel takes between 1.1 and 10 times as long.")
     else:
         factor = None
+    # A part that covers a whole stretch is saved as the whole stretch.
+    segments = []
+    for segment in draft.segments:
+        length = network.stretches[network.stretch_index[segment.stretch_id]].length_m
+        if segment.span is not None and segment.span[0] <= 0.5 and segment.span[1] >= length - 0.5:
+            segment = replace(segment, from_m=None, to_m=None)
+        elif segment.span is not None:
+            segment = replace(
+                segment,
+                from_m=max(0.0, segment.span[0]),
+                to_m=min(length, segment.span[1]),
+            )
+        segments.append(segment)
+    draft = replace(draft, segments=segments)
+    if selected_length_m(segments, network) > LONG_CLOSURE_M and not draft.confirm_long:
+        raise RoadUpdateError(
+            409,
+            "LONG_CLOSURE_NEEDS_CONFIRMATION",
+            f"This selection is {selected_length_m(segments, network):.0f} m long. "
+            "Confirm that you mean to cover more than 1 km.",
+        )
     starts = draft.starts_at or now
     if starts.tzinfo is None:
         raise bad("Times need a time zone.")
@@ -273,7 +339,13 @@ def describe_selection(
     for segment in segments:
         index = network.stretch_index[segment.stretch_id]
         names[network.road_name(index)] = None
-        coords = [[lon, lat] for lon, lat in network.stretches[index].coords]
+        if segment.span is None:
+            coords = [[lon, lat] for lon, lat in network.stretches[index].coords]
+        else:  # only the selected part
+            coords = [
+                [p.longitude, p.latitude]
+                for p in network._slice(network.stretches[index], *segment.span)
+            ]
         if segment.direction == RoadUpdateDirection.BACKWARD:
             coords.reverse()
         lines.append(coords)
@@ -380,15 +452,15 @@ class RoadUpdateStore:
         owner = _owner_municipality(actor, municipality_id)
         names, geometry = describe_selection(network, draft.segments)
         await _check_boundary(db, owner, geometry)
+        await _check_wards(db, actor, geometry)
         assert draft.starts_at is not None
+        self._check_overlaps(draft, None, now)
         row = RoadUpdate(
             id=uuid.uuid4(),
             municipality_id=owner,
             kind=draft.kind.value,
             cause=draft.cause.value,
-            segments=[
-                {"stretch_id": s.stretch_id, "direction": s.direction.value} for s in draft.segments
-            ],
+            segments=[s.as_json() for s in draft.segments],
             allowed_vehicles=sorted(v.value for v in draft.allowed_vehicles),
             slowdown_factor=draft.slowdown_factor,
             starts_at=draft.starts_at,
@@ -418,6 +490,32 @@ class RoadUpdateStore:
         )
         await db.commit()
         return await self._apply(row)
+
+    def _check_overlaps(self, draft: Draft, exclude: uuid.UUID | None, now: datetime) -> None:
+        """Refuse a second update on road that another update already covers at the same time."""
+        assert draft.starts_at is not None
+        end = draft.expected_end_at
+        for other in self.updates.values():
+            if other.id == exclude or other.status(now) == RoadUpdateStatus.ENDED:
+                continue
+            o_end = other.effective_end
+            if (end is not None and other.starts_at >= end) or (
+                o_end is not None and o_end <= draft.starts_at
+            ):
+                continue  # not at the same time
+            for mine in draft.segments:
+                for theirs in other.segments:
+                    if mine.stretch_id != theirs.stretch_id:
+                        continue
+                    a, b = mine.span, theirs.span
+                    if a is None or b is None or (a[0] < b[1] - 0.5 and b[0] < a[1] - 0.5):
+                        road = ", ".join(other.road_names) or "this road"
+                        raise RoadUpdateError(
+                            409,
+                            "OVERLAPS_EXISTING",
+                            f"Part of this selection already has an update on {road}. "
+                            "Edit or end that one instead.",
+                        )
 
     async def _locked(
         self, db: AsyncSession, actor: Principal, update_id: uuid.UUID, version: int | None
@@ -492,6 +590,7 @@ class RoadUpdateStore:
             starts_at=changes.get("starts_at", current.starts_at),
             expected_end_at=changes.get("expected_end_at", current.expected_end_at),
             note=changes.get("note", current.note),
+            confirm_long=bool(changes.get("confirm_long", False)),
         )
         if (
             "starts_at" in changes
@@ -509,11 +608,11 @@ class RoadUpdateStore:
         before = current.snapshot()
         names, geometry = describe_selection(network, draft.segments)
         await _check_boundary(db, row.municipality_id, geometry)
+        await _check_wards(db, actor, geometry)
+        self._check_overlaps(draft, row.id, now)
         row.kind = draft.kind.value
         row.cause = draft.cause.value
-        row.segments = [
-            {"stretch_id": s.stretch_id, "direction": s.direction.value} for s in draft.segments
-        ]
+        row.segments = [s.as_json() for s in draft.segments]
         row.allowed_vehicles = sorted(v.value for v in draft.allowed_vehicles)
         row.slowdown_factor = draft.slowdown_factor
         assert draft.starts_at is not None
@@ -669,6 +768,31 @@ async def _check_boundary(
             403,
             "OUTSIDE_MUNICIPALITY",
             f"{outside} selected stretch(es) are outside {municipality.name}.",
+        )
+
+
+async def _check_wards(db: AsyncSession, actor: Principal, geometry: dict[str, Any]) -> None:
+    """A ward-limited account can only touch roads that lie wholly inside its wards."""
+    if not actor.ward_ids:
+        return
+    lines = [{"type": "LineString", "coordinates": c} for c in geometry["coordinates"]]
+    outside = (
+        await db.execute(
+            text(
+                """
+                SELECT count(*) FROM jsonb_array_elements(CAST(:lines AS jsonb)) AS line
+                WHERE NOT ST_Covers(
+                    (SELECT ST_Union(w.geometry) FROM wards w
+                     WHERE w.id = ANY(CAST(:wards AS uuid[]))),
+                    ST_SetSRID(ST_GeomFromGeoJSON(line.value::text), 4326))
+                """
+            ),
+            {"lines": json.dumps(lines), "wards": [str(w) for w in sorted(actor.ward_ids)]},
+        )
+    ).scalar_one()
+    if outside:
+        raise RoadUpdateError(
+            403, "OUTSIDE_WARDS", "That road is outside the wards your account covers."
         )
 
 

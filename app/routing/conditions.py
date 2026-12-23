@@ -80,6 +80,8 @@ class StretchEffect:
     updated_at: datetime | None = None
     #: A full closure also blocks other mapped roads drawn on top of this one.
     blocks_overlaps: bool = False
+    #: Only this part of the stretch (metres from its first point), not all of it.
+    span: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,22 @@ class _Rule:
     factor: float
     effect: StretchEffect
     via_overlap: bool
+    span: tuple[float, float] | None = None
+
+
+def _touches(span: tuple[float, float] | None, within: tuple[float, float] | None) -> bool:
+    """Does a traveller covering ``within`` (metres along the stretch) meet the rule's span?
+
+    A rule for the whole stretch (no span) always applies. Passing along the stretch
+    (positive length) meets a span only if they share some road; touching at one point
+    does not. A single position (a start or destination) meets it if it lies on the span.
+    """
+    if span is None or within is None:
+        return True
+    low, high = within
+    if high - low < 1e-6:
+        return span[0] - 1e-6 <= low <= span[1] + 1e-6
+    return low < span[1] - 1e-6 and high > span[0] + 1e-6
 
 
 def _ts(value: datetime | None, default: float) -> float:
@@ -146,11 +164,19 @@ class RoadConditions:
                 if edge >= 0:
                     rules[edge].append(
                         _Rule(
-                            start, end, priority, effect.blocked, effect.time_factor, effect, False
+                            start,
+                            end,
+                            priority,
+                            effect.blocked,
+                            effect.time_factor,
+                            effect,
+                            False,
+                            effect.span,
                         )
                     )
             if (
                 effect.blocks_overlaps
+                and effect.span is None
                 and effect.direction == RoadUpdateDirection.BOTH
                 and effect.blocked == ALL_VEHICLES
             ):
@@ -169,12 +195,25 @@ class RoadConditions:
     def has_rules(self, edge: int) -> bool:
         return edge in self._rules
 
-    def edge_condition(self, edge: int, at: float, vehicle: Vehicle) -> StretchCondition:
-        """Condition of one directed edge at ``at`` (Unix seconds) for ``vehicle``."""
+    def edge_condition(
+        self,
+        edge: int,
+        at: float,
+        vehicle: Vehicle,
+        within: tuple[float, float] | None = None,
+    ) -> StretchCondition:
+        """Condition of one directed edge at ``at`` (Unix seconds) for ``vehicle``.
+
+        ``within`` is the part of the stretch the traveller covers (metres from its first
+        point, low to high); a closure of only a part of the stretch counts only if it
+        meets that part. Without it, the whole stretch is meant.
+        """
         rules = self._rules.get(edge)
         if not rules:
             return OPEN
-        active = [rule for rule in rules if rule.start <= at < rule.end]
+        active = [
+            rule for rule in rules if rule.start <= at < rule.end and _touches(rule.span, within)
+        ]
         if not active:
             return OPEN
         top = max(rule.priority for rule in active)
