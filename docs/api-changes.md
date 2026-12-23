@@ -860,6 +860,37 @@ the road and send it themselves. `409 NO_ROAD_NEARBY` when no mapped road is clo
 Every create, edit, schedule, send and end is audit-logged. Migration
 `0019_area_alerts` adds the table and the `OFFICIAL` alert kind.
 
+## 20. Analytics (new)
+
+`GET /staff/analytics` (staff, viewer and up; their own municipality, an
+administrator with none sees all). Query: `from` and `to` (times with a zone; default
+the last 30 days, at most 366), `bucket` (`day` or `week`, Kathmandu days, weeks from
+Sunday), `category` (repeatable), `ward` (a code), `top_roads` (default 10),
+`format` (`json` or `csv`) and, for CSV, `section`.
+
+JSON:
+
+- `window`: `{"from", "to", "bucket", "time_zone"}`.
+- `summary`: `reported`, `resolved`, `dismissed` (in the window), `open_now`,
+  `overdue_now`, `median_hours_to_resolve`, `sla_met`, `sla_missed`, `sla_met_share`.
+- `by_category` and `by_ward` (`ward_code`, `ward`; `unplaced` until boundaries are
+  loaded): `reported`, `resolved`, `dismissed`, `open`, `overdue_now`.
+- `over_time`: `[{"period": "2026-12-20", "reported", "resolved"}]`, every period
+  in the window.
+- `resolution`: per category `resolved`, `median_hours`, `p90_hours`, `mean_hours`
+  (first seen to resolved).
+- `sla`: per category `met`, `missed` (service targets as in §16).
+- `worst_roads`: `by_reports` (`road_stretch_id`, `reports`, `signed_in_reporters`)
+  and `by_hours_flagged` (`road_stretch_id`, `hours_flagged`, `worst_status`): hours
+  each stretch spent CLOSED, LIKELY_BLOCKED or CAUTION in the window. Road figures
+  cover the whole map, because road reports aren't tied to a municipality.
+
+CSV sections: `by_category`, `by_ward`, `over_time`, `resolution`, `sla`,
+`worst_roads_reports`, `worst_roads_hours`. The answer is a `text/csv` attachment.
+
+Counts are of incidents (one problem however many people reported it); merged
+incidents are left out.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
