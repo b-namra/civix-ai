@@ -803,6 +803,63 @@ public.
 `NEWER_REPORT_FROM_SAME_ACCOUNT` or `SAME_SOURCE_OR_TOO_WEAK`. Reporters are never
 identified; network and device hashes are not shown.
 
+## 19. Official area alerts (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `POST /official/area-alerts` | composers (manage road updates or approve alerts) | `201` the alert, as a `DRAFT` |
+| `POST /official/area-alerts/preview` | composers | `{"cap_xml", "identifier", "reach"}` for an unsaved body |
+| `GET /official/area-alerts` (`status` repeatable, `limit`), `GET /official/area-alerts/{id}` | composers | alerts |
+| `GET /official/area-alerts/{id}/preview` | composers | `{"cap_xml", "identifier", "reach"}` |
+| `PATCH /official/area-alerts/{id}` | composers; approvers for sent or scheduled ones | the alert |
+| `POST /official/area-alerts/{id}/send` | approvers (supervisor, admin) | `{"send_at"?}`: later than now schedules it, otherwise it goes now |
+| `POST /official/area-alerts/{id}/end` | approvers | `{"reason"}`: ends a live alert, cancels a scheduled one |
+| `POST /incidents/{id}/area-alert` | composers | `201` a `DRAFT` around the incident (`radius_m` default 500, `hours` default 24) |
+| `POST /incidents/{id}/closure-draft` | composers | `{"incident_id", "road_update", "distance_m", "submit_to", "note"}`; nothing is created |
+| `GET /alerts/official` | anyone | area alerts in force (cacheable 60 s) |
+
+**Body:** `{"area": {"kind": "RADIUS", "lat", "lon", "radius_m" (50 to 20000), "name"?}
+| {"kind": "WARD", "ward": "<code>"} | {"kind": "POLYGON", "coordinates": [[lon, lat], ...]
+(3 to 200 points, valid, at most 1500 km²)}, "text": {"en": {"headline", "body"}, "ne":
+{"headline", "body"}} (both required; headline 3 to 160, body 3 to 1000), "category"
+(CAP: Safety, Met, Transport, Health, Env, Infra, Other), "severity" (Minor, Moderate,
+Severe, Extreme), "urgency" (Immediate, Expected, Future), "expires_at" (at most 7 days
+after sending), "send_at"?, "incident_id"?}`.
+
+**Alert:** `{"id", "status" (DRAFT, SCHEDULED, SENT, ENDED, CANCELLED), "live",
+"version", "incident_id", "area": {"kind", "name", "ward_id", "lat", "lon", "radius_m",
+"geometry" (GeoJSON)}, "text", "category", "severity", "urgency", "send_at", "sent_at",
+"expires_at", "ended_at", "end_reason", "delivery", "created_at", "updated_at"}`.
+`delivery` after sending: `{"at", "version", "people", "filed", "official_alerts_off"}`.
+
+**Reach:** `{"people", "people_with_push", "official_alerts_off", "will_receive"}`: the
+people whose AREA subscription overlaps the area right now, each counted once. Trip
+subscriptions are not matched by area.
+
+**Delivery:** each reached person gets one `OFFICIAL` alert (`source: "OFFICIAL"`,
+`data: {"area_alert_id", "version", "severity", "expires_at", "incident_id"}`) in
+`GET /alerts`, the live stream and by push. Someone who turned official alerts off
+gets nothing; quiet hours let it through unless they chose otherwise. The hourly limit
+doesn't apply. Scheduled alerts go out with the alert job (every
+`ALERTS_POLL_SECONDS`).
+
+**Editing:** drafts and scheduled alerts can change anything. A sent alert can change
+its text, category, severity, urgency and expiry (its area and send time stay; end it
+and send a new one instead). Each edit of a sent alert is a new `version` with a new
+CAP identifier; `notify_again: true` also sends the new version.
+
+**CAP:** live area alerts are in `GET /alerts/cap.xml` and
+`GET /alerts/cap/civix-area-<id>-v<version>.xml`, with an English and a Nepali `info`,
+a `circle` for a radius or a `polygon` otherwise. Ended ones leave the feed.
+
+**Closure draft:** a body for `POST /official/road-updates` on the road nearest the
+incident: `CLOSED` for a severe obstruction or waterlogging, otherwise `SLOW` (×1.5),
+with a cause, a 24-hour window and a short note. It is only a suggestion: staff check
+the road and send it themselves. `409 NO_ROAD_NEARBY` when no mapped road is close.
+
+Every create, edit, schedule, send and end is audit-logged. Migration
+`0019_area_alerts` adds the table and the `OFFICIAL` alert kind.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

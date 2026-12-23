@@ -75,6 +75,8 @@ class Outcome:
     planned: int = 0
     #: Not filed: the person turned this kind of alert off.
     muted: int = 0
+    #: Scheduled official area alerts sent in this run.
+    area_alerts_sent: int = 0
     alert_ids: list[str] = field(default_factory=list)
 
 
@@ -205,7 +207,9 @@ class AlertWriter:
         stretch_id: str | None = None,
         status: str | None = None,
         data: dict[str, Any] | None = None,
+        limited: bool = True,
     ) -> UserAlert | None:
+        """File one alert. ``limited=False`` (official alerts) skips the hourly limit."""
         prefs = await self._preferences(sub.user_id)
         if not preferences.allows(prefs, kind, source):
             self.outcome.muted += 1
@@ -232,7 +236,8 @@ class AlertWriter:
                 UserAlert.created_at > self.now - timedelta(hours=1),
             )
         )
-        delivered = (sent or 0) < self.params.alert_user_hourly_limit  # flushed rows count
+        # flushed rows count
+        delivered = not limited or (sent or 0) < self.params.alert_user_hourly_limit
         alert = UserAlert(
             id=uuid.uuid4(),
             user_id=sub.user_id,
@@ -445,4 +450,9 @@ async def run(
         await db.commit()
         await writer.send()
         await db.commit()  # the push statuses
+    from app.alerts import area  # imports this module
+
+    writer.outcome.area_alerts_sent = await area.deliver_due(
+        factory, push or NoPush(), publish, now
+    )
     return writer.outcome

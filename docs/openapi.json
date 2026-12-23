@@ -1,6 +1,87 @@
 {
   "components": {
     "schemas": {
+      "AlertBody": {
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/Area"
+          },
+          "category": {
+            "default": "Safety",
+            "enum": [
+              "Safety",
+              "Met",
+              "Transport",
+              "Health",
+              "Env",
+              "Infra",
+              "Other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          },
+          "send_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send At"
+          },
+          "severity": {
+            "default": "Moderate",
+            "enum": [
+              "Minor",
+              "Moderate",
+              "Severe",
+              "Extreme"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/Texts"
+          },
+          "urgency": {
+            "default": "Expected",
+            "enum": [
+              "Immediate",
+              "Expected",
+              "Future"
+            ],
+            "title": "Urgency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "area",
+          "text",
+          "expires_at"
+        ],
+        "title": "AlertBody",
+        "type": "object"
+      },
       "AlertCreate": {
         "properties": {
           "channels": {
@@ -40,6 +121,114 @@
           "severity"
         ],
         "title": "AlertCreate",
+        "type": "object"
+      },
+      "AlertEdit": {
+        "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Area"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Safety",
+                  "Met",
+                  "Transport",
+                  "Health",
+                  "Env",
+                  "Infra",
+                  "Other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "notify_again": {
+            "default": false,
+            "title": "Notify Again",
+            "type": "boolean"
+          },
+          "send_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send At"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Minor",
+                  "Moderate",
+                  "Severe",
+                  "Extreme"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Texts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "urgency": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Immediate",
+                  "Expected",
+                  "Future"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Urgency"
+          }
+        },
+        "title": "AlertEdit",
         "type": "object"
       },
       "AlertKinds": {
@@ -98,6 +287,106 @@
         ],
         "title": "ApprovalState",
         "type": "string"
+      },
+      "Area": {
+        "properties": {
+          "coordinates": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinates"
+          },
+          "kind": {
+            "enum": [
+              "POLYGON",
+              "WARD",
+              "RADIUS"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "radius_m": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 50.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius M"
+          },
+          "ward": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Area",
+        "type": "object"
       },
       "ClearanceCreate": {
         "properties": {
@@ -329,6 +618,21 @@
           "token"
         ],
         "title": "DeviceRequest",
+        "type": "object"
+      },
+      "EndBody": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "EndBody",
         "type": "object"
       },
       "EraseRequest": {
@@ -3566,6 +3870,24 @@
         "title": "SelectResponse",
         "type": "object"
       },
+      "SendBody": {
+        "properties": {
+          "send_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send At"
+          }
+        },
+        "title": "SendBody",
+        "type": "object"
+      },
       "Sort": {
         "enum": [
           "priority",
@@ -3692,6 +4014,44 @@
           "name"
         ],
         "title": "SubscriptionRequest",
+        "type": "object"
+      },
+      "Text": {
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Body",
+            "type": "string"
+          },
+          "headline": {
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Headline",
+            "type": "string"
+          }
+        },
+        "required": [
+          "headline",
+          "body"
+        ],
+        "title": "Text",
+        "type": "object"
+      },
+      "Texts": {
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "ne": {
+            "$ref": "#/components/schemas/Text"
+          }
+        },
+        "required": [
+          "en",
+          "ne"
+        ],
+        "title": "Texts",
         "type": "object"
       },
       "TripStatus": {
@@ -4362,6 +4722,33 @@
         "summary": "Alert Events",
         "tags": [
           "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/official": {
+      "get": {
+        "description": "Official area alerts in force, for everyone. No staff details.",
+        "operationId": "official_area_alerts_api_v1_alerts_official_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Official Area Alerts Api V1 Alerts Official Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Official Area Alerts",
+        "tags": [
+          "area-alerts"
         ]
       }
     },
@@ -6027,6 +6414,91 @@
         ]
       }
     },
+    "/api/v1/incidents/{incident_id}/area-alert": {
+      "post": {
+        "description": "A draft for the area around an incident. Staff edit and send it.",
+        "operationId": "area_alert_from_incident_api_v1_incidents__incident_id__area_alert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_m",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 20000,
+              "minimum": 50,
+              "title": "Radius M",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "exclusiveMinimum": 0,
+              "maximum": 168,
+              "title": "Hours",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Area Alert From Incident Api V1 Incidents  Incident Id  Area Alert Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Area Alert From Incident",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
     "/api/v1/incidents/{incident_id}/assignment": {
       "post": {
         "operationId": "assign_incident_api_v1_incidents__incident_id__assignment_post",
@@ -6096,6 +6568,79 @@
         "summary": "Assign Incident",
         "tags": [
           "municipal-operations"
+        ]
+      }
+    },
+    "/api/v1/incidents/{incident_id}/closure-draft": {
+      "post": {
+        "description": "A road update body for the nearest road. Nothing is created or sent.",
+        "operationId": "closure_draft_from_incident_api_v1_incidents__incident_id__closure_draft_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "exclusiveMinimum": 0,
+              "maximum": 168,
+              "title": "Hours",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Closure Draft From Incident Api V1 Incidents  Incident Id  Closure Draft Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Closure Draft From Incident",
+        "tags": [
+          "area-alerts"
         ]
       }
     },
@@ -8360,6 +8905,544 @@
         "summary": "Get Observation By Id",
         "tags": [
           "observations"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts": {
+      "get": {
+        "operationId": "list_area_alerts_api_v1_official_area_alerts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Area Alerts Api V1 Official Area Alerts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Area Alerts",
+        "tags": [
+          "area-alerts"
+        ]
+      },
+      "post": {
+        "operationId": "create_area_alert_api_v1_official_area_alerts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Area Alert Api V1 Official Area Alerts Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Area Alert",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts/preview": {
+      "post": {
+        "operationId": "preview_unsaved_api_v1_official_area_alerts_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Unsaved Api V1 Official Area Alerts Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Unsaved",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts/{alert_id}": {
+      "get": {
+        "operationId": "get_area_alert_api_v1_official_area_alerts__alert_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Area Alert Api V1 Official Area Alerts  Alert Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Area Alert",
+        "tags": [
+          "area-alerts"
+        ]
+      },
+      "patch": {
+        "operationId": "edit_area_alert_api_v1_official_area_alerts__alert_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Edit Area Alert Api V1 Official Area Alerts  Alert Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Area Alert",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts/{alert_id}/end": {
+      "post": {
+        "operationId": "end_area_alert_api_v1_official_area_alerts__alert_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response End Area Alert Api V1 Official Area Alerts  Alert Id  End Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Area Alert",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts/{alert_id}/preview": {
+      "get": {
+        "operationId": "preview_area_alert_api_v1_official_area_alerts__alert_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Area Alert Api V1 Official Area Alerts  Alert Id  Preview Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Area Alert",
+        "tags": [
+          "area-alerts"
+        ]
+      }
+    },
+    "/api/v1/official/area-alerts/{alert_id}/send": {
+      "post": {
+        "operationId": "send_area_alert_api_v1_official_area_alerts__alert_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Send Area Alert Api V1 Official Area Alerts  Alert Id  Send Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Area Alert",
+        "tags": [
+          "area-alerts"
         ]
       }
     },
