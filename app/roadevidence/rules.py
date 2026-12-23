@@ -36,6 +36,11 @@ The rules, in order
    rain accumulated over ``rain_short_window`` and ``rain_long_window``: with no
    rain it has no effect. It can add to CAUTION but never blocks a road.
 7. **Reports that say "passable" count against blocked ones.**
+8. **Staff can mark a road clear until an expiry.** A staff check (a
+   :class:`Clearance`) sets aside every report from before the check and the risk
+   table, so the road reads OPEN. Reports made after the check still count, so two
+   new independent "blocked" reports make it LIKELY_BLOCKED again. An official
+   closure or restriction still wins over a clearance.
 
 All numbers in :class:`Params` are first guesses and are not calibrated against
 real flood data. They are in one place so they can be tuned and tested.
@@ -87,6 +92,10 @@ class Params:
     block_threshold: float = 0.50
     caution_threshold: float = 0.20
     min_independent_blockers: int = 2
+    #: Confidence of OPEN while a staff check (clearance) applies.
+    cleared_confidence: float = 0.9
+    #: Longest a staff check may last.
+    clearance_max: timedelta = timedelta(hours=72)
     citizen_half_life: timedelta = timedelta(minutes=90)
     photo_half_life: timedelta = timedelta(minutes=90)
     risk_half_life: timedelta = timedelta(hours=24)
@@ -253,6 +262,16 @@ class OfficialFact:
 
 
 @dataclass(frozen=True)
+class Clearance:
+    """Staff checked the stretch at ``checked_at`` and found it clear."""
+
+    clearance_id: str
+    checked_at: datetime
+    expires_at: datetime
+    reason: str
+
+
+@dataclass(frozen=True)
 class Reason:
     code: str
     text: str
@@ -305,6 +324,7 @@ def assess(
     risk: RiskReading | None = None,
     rain: RainTotals | None = None,
     params: Params = DEFAULT_PARAMS,
+    cleared: Clearance | None = None,
 ) -> Assessment:
     reports = reports or []
     official = official or []
@@ -339,6 +359,10 @@ def assess(
         return Assessment(
             stretch_id, status, 1.0, decided, now, {"official": len(official), "ignored": others}
         )
+
+    # 8. A staff check sets aside what came before it.
+    if cleared is not None and cleared.checked_at <= now < cleared.expires_at:
+        return _cleared(stretch_id, now, cleared, reports, rain, params)
 
     reasons: list[Reason] = []
     if anonymous:
@@ -574,6 +598,70 @@ def assess(
     if not reasons:
         reasons.append(Reason("NO_EVIDENCE", "No usable recent evidence.", Source.RISK_TABLE))
     return Assessment(stretch_id, Status.UNKNOWN, 0.0, reasons, now, inputs)
+
+
+def _cleared(
+    stretch_id: str,
+    now: datetime,
+    cleared: Clearance,
+    reports: list[Report],
+    rain: RainTotals | None,
+    params: Params,
+) -> Assessment:
+    before = [r for r in reports if r.observed_at <= cleared.checked_at]
+    after = [r for r in reports if r.observed_at > cleared.checked_at]
+    inner = assess(stretch_id, now, reports=after, risk=None, rain=rain, params=params)
+    check = Reason(
+        "STAFF_CHECKED_CLEAR",
+        f"Staff checked this road and marked it clear: {cleared.reason}",
+        Source.OFFICIAL,
+        1.0,
+        cleared.clearance_id,
+        (now - cleared.checked_at).total_seconds() / 60,
+    )
+    inputs = {
+        **inner.inputs,
+        "cleared": cleared.clearance_id,
+        "cleared_until": cleared.expires_at.isoformat(),
+        "cleared_ignored": len(before),
+    }
+    set_aside = (
+        [
+            Reason(
+                "CLEARED_REPORTS_IGNORED",
+                f"{len(before)} report(s) and photo result(s) from before the staff check "
+                "were not counted.",
+                Source.OFFICIAL,
+            )
+        ]
+        if before
+        else []
+    )
+    if inner.status in (Status.LIKELY_BLOCKED, Status.CAUTION):
+        newer = Reason(
+            "CLEAR_SUPERSEDED",
+            "Newer reports came in after staff marked this road clear.",
+            Source.OFFICIAL,
+            0.0,
+            cleared.clearance_id,
+        )
+        return Assessment(
+            stretch_id,
+            inner.status,
+            inner.confidence,
+            [*inner.reasons, check, newer, *set_aside],
+            now,
+            inputs,
+        )
+    kept = [r for r in inner.reasons if r.code != "NO_EVIDENCE"]
+    return Assessment(
+        stretch_id,
+        Status.OPEN,
+        max(params.cleared_confidence, inner.confidence if inner.status is Status.OPEN else 0.0),
+        [check, *set_aside, *kept],
+        now,
+        inputs,
+    )
 
 
 def _classify(condition: RoadCondition) -> str:
