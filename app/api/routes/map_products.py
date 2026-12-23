@@ -12,6 +12,7 @@ from app.domain.core_models import HeatmapCell, RoadState
 from app.domain.enums import HeatmapType
 from app.domain.models import Incident
 from app.infrastructure.database import get_db
+from app.security import ward_scope
 from app.security.auth import require_permission
 from app.security.rbac import Permission, Principal
 
@@ -26,7 +27,10 @@ async def map_incidents(
     if principal.municipality_id is None:
         return []
     result = await session.execute(
-        select(Incident).where(Incident.municipality_id == principal.municipality_id)
+        ward_scope.scoped(
+            select(Incident).where(Incident.municipality_id == principal.municipality_id),
+            principal,
+        )
     )
     return [
         {

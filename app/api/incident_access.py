@@ -1,4 +1,4 @@
-"""Load an incident for an official, with the municipality check every route needs."""
+"""Load an incident for an official, with the municipality and ward checks every route needs."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.models import Incident
 from app.security.rbac import Principal, assert_same_municipality
+from app.security.ward_scope import require_incident
 
 
 async def load_incident(session: AsyncSession, incident_id: str, principal: Principal) -> Incident:
@@ -21,4 +22,5 @@ async def load_incident(session: AsyncSession, incident_id: str, principal: Prin
         assert_same_municipality(principal, incident.municipality_id)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    await require_incident(session, principal, incident)
     return incident

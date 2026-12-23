@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.account import report_updates
 from app.api.incident_access import load_incident
+from app.boundaries.incident_wards import wards_of
 from app.domain.core_models import (
     AIAnalysis,
     IncidentObservation,
@@ -45,6 +46,7 @@ from app.infrastructure.media_links import signed_download
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
 from app.photoai.models import PhotoAssessment
+from app.security import ward_scope
 from app.security.auth import get_principal, require_permission
 from app.security.rbac import Permission, Principal
 from app.services import duplicate_review, lifecycle
@@ -71,7 +73,8 @@ class Sort(StrEnum):
 def _scoped(query: Select[Any], principal: Principal) -> Select[Any]:
     if principal.municipality_id is not None:
         query = query.where(Incident.municipality_id == principal.municipality_id)
-    return query
+    scoped: Select[Any] = ward_scope.scoped(query, principal)
+    return scoped
 
 
 async def _tables(
@@ -141,7 +144,7 @@ def _point(incident: Incident) -> tuple[float | None, float | None]:
 
 def _summary(incident: Incident, wards: dict[uuid.UUID, Ward], state: sla.Sla) -> dict[str, Any]:
     lat, lon = _point(incident)
-    ward = wards.get(incident.ward_id) if incident.ward_id else None
+    ward = wards.get(incident.id)
     return {
         "id": str(incident.id),
         "category": incident.canonical_category.value,
@@ -167,10 +170,8 @@ def _summary(incident: Incident, wards: dict[uuid.UUID, Ward], state: sla.Sla) -
 
 
 async def _wards(session: AsyncSession, incidents: list[Incident]) -> dict[uuid.UUID, Ward]:
-    ids = {i.ward_id for i in incidents if i.ward_id}
-    if not ids:
-        return {}
-    return {w.id: w for w in (await session.scalars(select(Ward).where(Ward.id.in_(ids))))}
+    """Incident id -> its ward (saved, or by where it is)."""
+    return await wards_of(session, (i.id for i in incidents))
 
 
 def _parse_categories(values: list[str] | None) -> list[str] | None:
@@ -221,6 +222,7 @@ async def queue(
         place = (await session.scalars(ward_query)).first()
         if place is None:
             raise HTTPException(status_code=404, detail="Unknown ward")
+        ward_scope.require_ward(principal, place)
         query = query.where(
             or_(
                 Incident.ward_id == place.id,

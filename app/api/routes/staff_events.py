@@ -27,6 +27,7 @@ from app.domain.core_models import Ward
 from app.infrastructure.database import get_db, get_session_factory
 from app.security.rbac import Permission, Principal
 from app.security.sessions import resolve_token
+from app.security.ward_scope import require_ward
 from app.staff import events
 
 router = APIRouter(tags=["staff-events"])
@@ -64,7 +65,7 @@ async def _staff(
 async def _scope(
     db: AsyncSession, principal: Principal, ward: str | None, bbox: str | None
 ) -> events.Scope:
-    scope = events.Scope(principal.municipality_id)
+    scope = events.Scope(principal.municipality_id, ward_ids=principal.ward_ids)
     if ward:
         query = select(Ward).where(Ward.code == ward)
         if principal.municipality_id is not None:
@@ -72,6 +73,7 @@ async def _scope(
         scope.ward = (await db.scalars(query)).first()
         if scope.ward is None:
             raise HTTPException(status_code=404, detail="Unknown ward")
+        require_ward(principal, scope.ward)
     elif bbox:
         try:
             west, south, east, north = (float(part) for part in bbox.split(","))
