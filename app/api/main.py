@@ -41,6 +41,7 @@ from app.api.routes import (
     road_updates,
     routing,
     routing_actions,
+    staff_events,
     staff_work,
     ward_scoreboard,
 )
@@ -183,6 +184,7 @@ def create_app() -> FastAPI:
     app.include_router(me.router, prefix=settings.api_v1_prefix)
     app.include_router(report_assist.router, prefix=settings.api_v1_prefix)
     app.include_router(staff_work.router, prefix=settings.api_v1_prefix)
+    app.include_router(staff_events.router, prefix=settings.api_v1_prefix)
 
     return app
 
