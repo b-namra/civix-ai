@@ -393,7 +393,11 @@ async def assign_incident(
         new_state=IncidentStatus.ASSIGNED.value,
         actor_user_id=principal.user_id,
         explanation=payload.notes,
-        metadata={"team": payload.team, "due_at": payload.due_at.isoformat()},
+        metadata={
+            "team": payload.team,
+            "due_at": payload.due_at.isoformat(),
+            "notes": payload.notes,
+        },
     )
     _audit(
         session,
@@ -410,7 +414,11 @@ async def assign_incident(
         aggregate_type="incident",
         aggregate_id=incident.id,
         event_type="incident.assigned",
-        payload={"team": payload.team, "due_at": payload.due_at.isoformat()},
+        payload={
+            "team": payload.team,
+            "due_at": payload.due_at.isoformat(),
+            "notes": payload.notes,
+        },
     )
     await session.commit()
     return {
