@@ -50,6 +50,7 @@ EXPECTED_TABLES = {
     "audit_log",
     "user_preferences",
     "saved_places",
+    "road_clearances",
 }
 
 
