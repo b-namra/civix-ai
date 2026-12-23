@@ -442,7 +442,7 @@ def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
             continue
         entries.append({"src": PHONE / "images_nogps" / row["file"], "name": f"p_{stem}", "split": row["split"],
                         "group": f"{row['block']}|{row['date']}", "block": row["block"], "sequence": "",
-                        "boxes": item["boxes"], "hard": False, "provenance": "human"})
+                        "boxes": item["boxes"], "hard": False, "provenance": item["provenance"]})
     check_no_leak(entries, mly_meta)
     for e in entries:
         e["repeat"] = hardneg_repeat if (e["hard"] and e["split"] == "train") else 1
@@ -541,7 +541,7 @@ def cmd_prepare(args):
     mly_meta = load_mapillary_meta(MLY / "sample.csv")
     phone_items, phone_rows = {}, []
     if args.phone_export:
-        phone_items = parse_ls_export(args.phone_export)
+        phone_items = parse_ls_export(args.phone_export, args.phone_auto_log)
         with Path(args.phone_manifest).open(newline="", encoding="utf-8") as f:
             phone_rows = list(csv.DictReader(f))
     entries = plan(mly_items, mly_meta, phone_items, phone_rows, args.hardneg_repeat)
@@ -776,6 +776,7 @@ def main():
     p.add_argument("--name", required=True)
     p.add_argument("--mapillary-export", required=True)
     p.add_argument("--phone-export")
+    p.add_argument("--phone-auto-log", help="AI log of the phone export (phone_ai_log.json). Without it every phone annotation counts as human-made")
     p.add_argument("--phone-manifest", default=str(PHONE / "phone_manifest.csv"))
     p.add_argument("--hardneg-repeat", type=int, default=3)
     p.add_argument("--dry", action="store_true", help="print the counts and checks, write nothing")
