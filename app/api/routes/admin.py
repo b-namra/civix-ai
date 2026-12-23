@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.csv_safe import cell
 from app.application.offices import office_table
 from app.boundaries.loader import BoundaryError, geojson_areas, load
 from app.domain.core_models import AuditLog, Municipality, StaffWard, User, Ward
@@ -39,13 +40,14 @@ from app.routing.service import get_routing_service
 from app.security.admin import create_official
 from app.security.auth import get_principal
 from app.security.passwords import hash_password
-from app.security.rbac import Principal
+from app.security.rbac import Principal, staff_only
 from app.security.sessions import OFFICIAL_ROLES, UsernameTaken
 from app.staff import sla
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+@staff_only
 def _admin(principal: Principal = Depends(get_principal)) -> Principal:
     if principal.role is not UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Administrators only")
@@ -764,9 +766,7 @@ async def audit_list(
         )
         writer.writeheader()
         for entry in page:
-            writer.writerow(
-                {k: "" if entry.get(k) is None else entry.get(k) for k in AUDIT_COLUMNS}
-            )
+            writer.writerow({k: cell(entry.get(k)) for k in AUDIT_COLUMNS})
         return Response(
             out.getvalue(),
             media_type="text/csv; charset=utf-8",

@@ -1,4 +1,4 @@
-# Security checklist (re-run 19 December 2026, branch `feat/deploy`)
+# Security checklist (re-run 23 December 2026 on `integration/trust-stack`; first run 19 December)
 
 Each item was checked against the code and, where marked, a focused test. "Partial"
 means part of the item holds and the gap is named with its fix.
@@ -20,3 +20,26 @@ dataset is copied into it.
 
 Not checked here: the production image was not built (no Docker daemon on the build
 machine), and the TLS setup is the reverse proxy's, described in `docs/deploy.md`.
+
+## Release review, 23 December 2026
+
+Everything added since the first run was reviewed: the admin API, ward limits, the area
+alert composer, account deletion and export, saved places and notification settings,
+"me too", report timelines and notes, public incidents, road clearances, analytics and
+`/staff/events`. Every route was listed with the guards it depends on.
+
+| # | Area | Result | What was found and done |
+| --- | --- | --- | --- |
+| 7 | Auth and roles on new routes | **Pass** | Admin routes need SYSTEM_ADMIN; area alerts need a composer or approver permission; staff events, the queue, inspector, reject and photo publishing check permissions. The citizen-token test now also probes admin, content admin, area alert and staff event routes (guards are marked `staff_only`), and all answer 403. Before this, the test missed area alerts and failed. |
+| 8 | Ward scoping | **Fixed** | Duplicate review (list, merge, keep separate, undo, split) and the observation list and detail ignored an account's wards. Both now keep to them (`test_security_review.py`). The scope check no longer uses `NOT` on a value that can be NULL; that bug let a cross-ward merge through. |
+| 9 | Account deletion | **Fixed** | `DELETE /me` needs the password, but wrong passwords weren't counted, so a stolen session could guess it. Wrong passwords now count toward the sign-in lockout (5 tries, then 429 for 15 minutes). |
+| 10 | Live streams | **Fixed** | A `/staff/events` stream kept running up to an hour after its sign-in was ended or the account's wards changed, and one account could open any number of streams, each polling the database. Streams now re-check the sign-in every minute and end with `event: ended`, and an account may have 3 open streams per API process (429 `TOO_MANY_STREAMS`). The citizen `/alerts/events` stream reads from an in-memory hub, with no database polling. |
+| 11 | CSV exports | **Fixed** | Analytics and audit CSV wrote text as is, so a reason or a name starting with `=` would run as a spreadsheet formula. Such cells now start with an apostrophe. |
+| 12 | Boundary import | **Fixed** | A self-crossing outline was stored as is, and would make every point-in-ward check near it fail with an error. Outlines are repaired on import. |
+| 13 | Service area | **Fixed** | Sign-up and `PATCH /me` accepted any municipality code, including ones outside the service area. Once boundaries are loaded, only served municipalities are accepted. |
+| 14 | Input validation | **Pass** | Request bodies have length and range limits (alert text, content pages, places, notes, quiet hours, time zone). Polygons are limited to 200 points and 25 km², public incident boxes to 2 km, analytics to 366 days, and saved places to 20 per person. |
+| 15 | Privacy | **Pass** | The public incident pages never show reporters, private notes or unapproved photos (`test_public_drilldown.py`). Account deletion removes places, settings, devices, subscriptions and sessions, keeps reports without the reporter link, and writes an audit entry without personal data. Exports go only to the account holder. |
+| 16 | Rate limits | **Partial** | Sign-in and sign-up limits now use Redis, shared across processes (the gap from the first run is closed). Reports and "me too" are limited per account and address. **Still open:** public reads (`/public/*`, `/reports/similar`, `/content`) and route planning have no limit in the app, so the reverse proxy's per-address limit must stay on (`docs/deploy.md`). The stream cap is counted per process. |
+
+Still open from the first run: the signed upload URL binds the type but not the size
+(`app/services/object_storage.py`, the other agent's file).

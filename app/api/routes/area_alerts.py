@@ -47,7 +47,7 @@ from app.roadevidence.linking import link_point
 from app.routing.service import get_routing_service
 from app.security import ward_scope
 from app.security.auth import get_principal
-from app.security.rbac import Permission, Principal
+from app.security.rbac import Permission, Principal, staff_only
 
 router = APIRouter(tags=["area-alerts"])
 
@@ -60,6 +60,7 @@ Severity = Literal["Minor", "Moderate", "Severe", "Extreme"]
 Urgency = Literal["Immediate", "Expected", "Future"]
 
 
+@staff_only
 def _composer(principal: Principal = Depends(get_principal)) -> Principal:
     if not (
         principal.can(Permission.APPROVE_ALERT) or principal.can(Permission.MANAGE_ROAD_UPDATES)
@@ -68,6 +69,7 @@ def _composer(principal: Principal = Depends(get_principal)) -> Principal:
     return principal
 
 
+@staff_only
 def _approver(principal: Principal = Depends(get_principal)) -> Principal:
     if not principal.can(Permission.APPROVE_ALERT):
         raise HTTPException(status_code=403, detail="Not allowed to send official alerts")

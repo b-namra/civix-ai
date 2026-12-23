@@ -20,7 +20,7 @@ from app.application.schemas import (
     ObservationSchema,
 )
 from app.domain.models import Incident, Observation
-from app.security.ward_scope import in_wards
+from app.security.ward_scope import in_wards, point_in_wards
 
 
 async def list_incidents(
@@ -81,12 +81,18 @@ async def count_incidents(session: AsyncSession) -> int:
 
 
 async def get_observation(
-    session: AsyncSession, observation_id: str, *, municipality_id: str | None = None
+    session: AsyncSession,
+    observation_id: str,
+    *,
+    municipality_id: str | None = None,
+    ward_ids: frozenset[uuid.UUID] | None = None,
 ) -> ObservationSchema | None:
     """Return a single observation or ``None``."""
     stmt = select(Observation).where(Observation.id == observation_id)
     if municipality_id is not None:
         stmt = stmt.where(Observation.municipality_id == municipality_id)
+    if ward_ids:
+        stmt = stmt.where(point_in_wards(ward_ids, Observation.location))
     result = await session.execute(stmt)
     observation = result.scalars().first()
     if observation is None:
@@ -102,11 +108,14 @@ async def list_observations(
     limit: int = 100,
     offset: int = 0,
     municipality_id: str | None = None,
+    ward_ids: frozenset[uuid.UUID] | None = None,
 ) -> list[ObservationSchema]:
     """Return recent observations with optional canonical filters."""
     stmt = select(Observation).order_by(Observation.created_at.desc())
     if municipality_id is not None:
         stmt = stmt.where(Observation.municipality_id == municipality_id)
+    if ward_ids:
+        stmt = stmt.where(point_in_wards(ward_ids, Observation.location))
     if source_type is not None:
         stmt = stmt.where(Observation.source_type == source_type)
     if category is not None:

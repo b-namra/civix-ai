@@ -35,6 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.boundaries.placement import is_served
 from app.domain.core_models import Municipality, StaffWard, User, Ward
 from app.domain.enums import UserRole
 from app.domain.models import OfficialCredential, OfficialSession
@@ -193,7 +194,7 @@ async def register_citizen(
         .scalars()
         .first()
     )
-    if municipality is None:
+    if municipality is None or not await is_served(db, municipality):
         raise ValueError("Unknown municipality")
     password_hash = hash_password(password)  # raises ValueError if too short
     if (

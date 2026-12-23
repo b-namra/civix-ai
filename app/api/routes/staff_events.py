@@ -13,6 +13,8 @@ as JSON, for a client that polls.
 from __future__ import annotations
 
 import asyncio
+import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -25,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.alerts.live import sse
 from app.domain.core_models import Ward
 from app.infrastructure.database import get_db, get_session_factory
-from app.security.rbac import Permission, Principal
+from app.security.rbac import Permission, Principal, staff_only
 from app.security.sessions import resolve_token
 from app.security.ward_scope import require_ward
 from app.staff import events
@@ -34,6 +36,12 @@ router = APIRouter(tags=["staff-events"])
 
 POLL_SECONDS = 2.0
 KEEP_ALIVE_SECONDS = 15.0
+#: How often an open stream checks that its sign-in still holds (and the account's
+#: wards haven't changed); a stream otherwise runs up to an hour.
+RECHECK_SECONDS = 60.0
+#: Open streams per account in this API process; each one polls the database.
+MAX_STREAMS_PER_ACCOUNT = 3
+_open_streams: Counter[uuid.UUID] = Counter()
 
 
 def get_stream_factory() -> Callable[[], Any]:
@@ -41,6 +49,7 @@ def get_stream_factory() -> Callable[[], Any]:
     return get_session_factory()
 
 
+@staff_only
 async def _staff(
     authorization: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -92,21 +101,56 @@ async def staff_events(
     bbox: str | None = Query(default=None, max_length=100),
     max_seconds: int = Query(default=3600, ge=1, le=3600),
     last_event_id: str | None = Header(default=None, max_length=64),
+    authorization: str | None = Header(default=None),
     principal: Principal = Depends(_staff),
     db: AsyncSession = Depends(get_db),
     factory: Callable[[], Any] = Depends(get_stream_factory),
 ) -> StreamingResponse:
+    if _open_streams[principal.user_id] >= MAX_STREAMS_PER_ACCOUNT:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "TOO_MANY_STREAMS",
+                "message": f"At most {MAX_STREAMS_PER_ACCOUNT} open streams per account.",
+            },
+        )
     scope = await _scope(db, principal, ward, bbox)
     await db.rollback()  # hold no connection for the whole stream
     cursor = events.Cursor.parse(last_event_id, datetime.now(UTC))
     loop = asyncio.get_running_loop()
     stop_at = loop.time() + max_seconds
+    token = (authorization or "")[7:].strip()
+
+    async def still_allowed() -> bool:
+        async with factory() as session:
+            identity = await resolve_token(session, token)
+        return (
+            identity is not None
+            and identity.principal.role is principal.role
+            and identity.principal.municipality_id == principal.municipality_id
+            and identity.principal.ward_ids == principal.ward_ids
+        )
 
     async def stream() -> AsyncIterator[str]:
+        _open_streams[principal.user_id] += 1
+        try:
+            async for chunk in _events():
+                yield chunk
+        finally:
+            _open_streams[principal.user_id] -= 1
+            if _open_streams[principal.user_id] <= 0:
+                del _open_streams[principal.user_id]
+
+    async def _events() -> AsyncIterator[str]:
         yield "retry: 3000\n\n"
         yield sse("ready", {"cursor": cursor.token}, cursor.token)
-        quiet_since = loop.time()
+        quiet_since = checked_at = loop.time()
         while loop.time() < stop_at:
+            if loop.time() - checked_at >= RECHECK_SECONDS:
+                checked_at = loop.time()
+                if not await still_allowed():
+                    yield sse("ended", {"reason": "SIGN_IN_CHANGED"})
+                    return
             async with factory() as session:
                 found = await events.poll(session, scope, cursor)
             for name, payload in found:

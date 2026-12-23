@@ -88,3 +88,14 @@ async def place(
         )
         return Placement(WARD_UNKNOWN, municipality.id, municipality.code)
     return Placement(IN_WARD, municipality.id, municipality.code, ward.id, ward.code)
+
+
+async def is_served(db: AsyncSession, municipality: Municipality) -> bool:
+    """Whether a citizen may choose this municipality: once boundaries are loaded, only
+    one with a boundary (the service area); before that, any."""
+    if municipality.boundary is not None:
+        return True
+    loaded = await db.scalar(
+        select(Municipality.id).where(Municipality.boundary.is_not(None)).limit(1)
+    )
+    return loaded is None

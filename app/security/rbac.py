@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from app.domain.enums import UserRole
@@ -75,6 +76,13 @@ class Principal:
         return permission in ROLE_PERMISSIONS[self.role]
 
 
+def staff_only(guard: Any) -> Any:
+    """Mark a route guard that no citizen can pass, so the boundary test probes the
+    routes it protects with a citizen token."""
+    guard.staff_only = True
+    return guard
+
+
 def has_permission(role: UserRole, permission: Permission) -> bool:
     return permission in ROLE_PERMISSIONS[role]
 
@@ -92,4 +100,5 @@ __all__ = [
     "ROLE_PERMISSIONS",
     "assert_same_municipality",
     "has_permission",
+    "staff_only",
 ]

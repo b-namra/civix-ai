@@ -22,7 +22,7 @@ from app.domain.core_models import AuditLog
 from app.domain.enums import UserRole
 from app.infrastructure.database import get_db
 from app.security.auth import get_principal
-from app.security.rbac import Principal
+from app.security.rbac import Principal, staff_only
 
 router = APIRouter(tags=["content"])
 
@@ -110,6 +110,7 @@ async def get_content(
     return {"key": key, "version": version, "updated_at": updated, **content}
 
 
+@staff_only
 def _admin(principal: Principal = Depends(get_principal)) -> Principal:
     if principal.role is not UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Administrators only")
