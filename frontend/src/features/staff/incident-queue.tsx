@@ -32,7 +32,7 @@ function Row({ incident, selected, onSelect }: { incident: Incident; selected: b
       <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink">{categoryWord(lang, incident.category)}<span className="rounded-full bg-canvas px-2 py-0.5 text-xs font-semibold text-ink-muted">{statusWord(lang, incident.status)}</span></span>
       <span className="mt-0.5 block truncate text-xs text-ink-muted"><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></span>
       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
-        <span className={`flex items-center gap-1 ${team ? "font-semibold text-brand-700" : ""}`}><Users size={12} aria-hidden />{team ?? t("unassigned")}</span>
+        <span className={`flex items-center gap-1 ${team ? "font-semibold text-brand-700" : ""}`}><Users size={12} className="deco" aria-hidden />{team ?? t("unassigned")}</span>
         <span>{incident.observationCount} {incident.observationCount === 1 ? t("reportOneWord") : t("reportManyWord")}</span>
         <span>{incident.confidence == null ? t("notScored") : t("confidentPct", { n: Math.round(incident.confidence * 100) })}</span>
       </span>
@@ -61,15 +61,15 @@ function Body() {
   const forbidden = error instanceof ApiError && (error.status === 401 || error.status === 403);
   return <div className="flex h-full flex-col bg-canvas text-ink">
     <div className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-3 md:px-6">
-      <div className="mr-auto"><h1 className="flex items-center gap-2 text-xl font-bold"><AlertTriangle size={20} className="text-brand-600" />{t("incidentsTitle")}</h1>
+      <div className="mr-auto"><h1 className="flex items-center gap-2 text-xl font-bold"><AlertTriangle size={20} className="deco text-brand-600" aria-hidden />{t("incidentsTitle")}</h1>
         <p className="text-xs text-ink-muted">{tab === "duplicates" ? t("duplicatesHint") : isLoading ? t("loadingDots") : t("shownOf", { n: shown.length, m: incidents.length })}</p></div>
       <div role="tablist" aria-label="Incident views" className="flex gap-1 rounded-full bg-canvas p-1">
         {([["incidents", t("tabQueue"), null], ["duplicates", t("tabDuplicates"), GitMerge]] as const).map(([id, text, Icon]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-          className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${tab === id ? "bg-white text-brand-700 shadow-sm" : "text-ink-muted"}`}>{Icon && <Icon size={15} aria-hidden />}{text}</button>)}
+          className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${tab === id ? "bg-white text-brand-700 shadow-sm" : "text-ink-muted"}`}>{Icon && <Icon size={15} className="deco" aria-hidden />}{text}</button>)}
       </div>
       {tab === "incidents" && <div role="group" aria-label="View" className="flex gap-1 rounded-full bg-canvas p-1">
         {([["list", t("viewList"), List], ["map", t("map"), MapIcon]] as const).map(([id, text, Icon]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}
-          className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${view === id ? "bg-white text-brand-700 shadow-sm" : "text-ink-muted"}`}><Icon size={15} aria-hidden />{text}</button>)}
+          className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${view === id ? "bg-white text-brand-700 shadow-sm" : "text-ink-muted"}`}><Icon size={15} className="deco" aria-hidden />{text}</button>)}
       </div>}
     </div>
 
@@ -90,7 +90,7 @@ function Body() {
             {forbidden ? "Sign out and sign in with a municipal staff account." : t("checkApiConnection")}
             {forbidden && <span className="mt-3 block"><Button variant="secondary" onClick={() => { officialToken.clear(); void queries.invalidateQueries(); window.dispatchEvent(new Event("civix-auth")); }}>Sign out</Button></span>}</ErrorState>}
           {!isLoading && !error && view === "list" && (shown.length === 0
-            ? <EmptyState icon={<AlertTriangle />} title={incidents.length === 0 ? t("noIncidentsYet") : t("noIncidentsMatch")}>{incidents.length === 0 ? t("noIncidentsHelp") : t("tryOtherFilter")}</EmptyState>
+            ? <EmptyState icon={<AlertTriangle className="deco" />} title={incidents.length === 0 ? t("noIncidentsYet") : t("noIncidentsMatch")}>{incidents.length === 0 ? t("noIncidentsHelp") : t("tryOtherFilter")}</EmptyState>
             : <ul className="mx-auto flex max-w-4xl flex-col gap-2 p-4 md:p-6">{shown.map((i) => <Row key={i.id} incident={i} selected={i.id === selectedIncidentId} onSelect={() => setSelectedIncidentId(i.id === selectedIncidentId ? undefined : i.id)} />)}</ul>)}
           {!isLoading && !error && view === "map" && data && <div className="h-full min-h-[420px] p-3"><CityMap incidents={shown} facilities={data.facilities} heatCells={[]} className="h-full rounded-2xl" onHeatSelect={() => undefined} /></div>}
         </div>

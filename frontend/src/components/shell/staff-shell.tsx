@@ -16,6 +16,7 @@ import { isStaffRole, staffSignOut } from "@/lib/api/staff-session";
 import { StaffEventsBridge } from "@/components/shell/staff-events-bridge";
 import { useStreamState } from "@/lib/api/staff-events";
 import { LangToggle } from "@/components/ui/lang-toggle";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { useT, type WordKey } from "@/lib/i18n";
 
 export const STAFF_NAV: ReadonlyArray<readonly [WordKey, string]> = [["navCommand", "/staff"], ["navIncidents", "/staff/incidents"], ["navLiveMap", "/staff/map"], ["navRoads", "/staff/roads"], ["navAlerts", "/staff/alerts"], ["navAnalytics", "/staff/analytics"], ["navAdmin", "/staff/admin"]];
@@ -50,11 +51,12 @@ function Chrome({ children }: { children: ReactNode }) {
       <nav aria-label="Staff navigation">{STAFF_NAV.map(([key, href]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={active(href) ? "active" : ""}>{t(key)}</Link>)}</nav>
       <div className="header-actions">
         <Freshness />
+        <ThemeToggle className="hidden lg:inline-block" />
         <LangToggle className="hidden sm:inline-flex" />
         <button onClick={() => setCommandOpen(true)} aria-label="Open command search"><Search /></button>
         {isDemoData && <label className="role-select"><CircleUserRound /><select aria-label="Preview operator role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option>MUNICIPAL_ADMIN</option><option>REVIEWER</option><option>OPERATOR</option><option>VIEWER</option></select><ChevronDown /></label>}
         {me.data && <span className="hidden whitespace-nowrap text-xs font-semibold text-ink 2xl:block" aria-label="Signed in as">{me.data.display_name ?? me.data.username}<small className="block font-normal text-ink-muted">{me.data.role.replaceAll("_", " ").toLowerCase()}{me.data.municipality_name ? ` · ${me.data.municipality_name}` : ""}</small></span>}
-        <a href="/" target="_blank" rel="noopener noreferrer" aria-label={t("viewPublicSite")} title={t("viewPublicSite")} className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-brand-700 hover:bg-slate-100"><ExternalLink size={14} aria-hidden /><span className="hidden xl:inline">{t("viewPublicSite")}</span></a>
+        <a href="/" target="_blank" rel="noopener noreferrer" aria-label={t("viewPublicSite")} title={t("viewPublicSite")} className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-brand-700 hover:bg-slate-100"><ExternalLink size={14} className="deco-wide" aria-hidden /><span className="hidden xl:inline">{t("viewPublicSite")}</span></a>
         {!isDemoData && <button onClick={() => void signOut()} aria-label={t("signOut")}><LogOut /></button>}
       </div>
     </header>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
 import { VALLEY_CENTER } from "@/features/map/style";
 import { basemapMessage, checkTiles, createCivixMap, type TilesState } from "@/features/map/engine";
+import { buildMapStyle, type MapTheme } from "@/features/map/style";
 import type { Overview } from "@/lib/api/overview";
 import { boxIsStreetLevel, pinsToFeatures, type Box, type PublicPin } from "@/lib/api/public-incidents";
 import { closuresToFeatures, heatCellsToFeatures, ROAD_COLOURS } from "./overview-model";
@@ -27,7 +28,9 @@ function install(map: MapLibreMap) {
 }
 
 /** The valley map of the overview: reports heat cells, roads that are not OK, scheduled closures. */
-export function OverviewMap({ overview, showHeat, showRoads, focus, onTapRoad, pins = [], onView, onPickPin }: {
+export function OverviewMap({ overview, showHeat, showRoads, focus, onTapRoad, pins = [], onView, onPickPin, theme = "light" }: {
+  /** Light or dark base map. */
+  theme?: MapTheme;
   overview: Overview | undefined; showHeat: boolean; showRoads: boolean; focus?: MapFocus; onTapRoad: (road: TappedRoad | null) => void;
   /** Single problems, shown once the map is zoomed in to street level. */
   pins?: PublicPin[];
@@ -38,6 +41,14 @@ export function OverviewMap({ overview, showHeat, showRoads, focus, onTapRoad, p
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const tap = useRef(onTapRoad);
+  const themeRef = useRef(theme);
+  // Switching light/dark swaps the base style; our layers are added again on style.load.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || themeRef.current === theme) return;
+    themeRef.current = theme;
+    map.setStyle(buildMapStyle({ theme, origin: window.location.origin }), { diff: false });
+  }, [theme]);
   const handlers = useRef({ onView, onPickPin });
   const [ready, setReady] = useState(0);
   const [tiles, setTiles] = useState<TilesState>("checking");
@@ -47,7 +58,7 @@ export function OverviewMap({ overview, showHeat, showRoads, focus, onTapRoad, p
   useEffect(() => {
     if (!host.current) return;
     let map: MapLibreMap;
-    try { map = createCivixMap(host.current, { theme: "light", center: VALLEY_CENTER, zoom: 11.6 }); }
+    try { map = createCivixMap(host.current, { theme: themeRef.current, center: VALLEY_CENTER, zoom: 11.6 }); }
     catch { queueMicrotask(() => setFailed(true)); return; }
     mapRef.current = map;
     if (process.env.NODE_ENV !== "production") (window as unknown as { __civixMap?: MapLibreMap }).__civixMap = map;

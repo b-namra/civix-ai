@@ -12,6 +12,7 @@ import { getOverview, isOverviewTimeout, OVERVIEW_CATEGORIES, overviewTimeout, t
 import { searchPlaces } from "@/lib/api/places";
 import { useIsDesktop } from "@/features/ride/use-media";
 import { useT, type WordKey } from "@/lib/i18n";
+import { useResolvedTheme } from "@/lib/theme";
 import { CAUSE_LABELS, type RoadUpdateCause } from "@/types/road-updates";
 import { OverviewMap, type MapFocus, type TappedRoad } from "./overview-map";
 import { IncidentCard } from "./incident-card";
@@ -47,9 +48,9 @@ function NowCard({ o }: { o: Overview }) {
         <Stat value={sum.roadsLoading ? "—" : sum.likelyBlocked} label={t("roadsLikely")} colour={ROAD_COLOURS.LIKELY_BLOCKED} />
         <Stat value={sum.roadsLoading ? "—" : sum.caution} label={t("roadsCaution")} colour={ROAD_COLOURS.CAUTION} />
       </div>
-      <div className="flex items-center gap-2 rounded-xl bg-canvas px-3 py-2 text-sm"><Bell size={16} className="text-brand-600" aria-hidden /><b className="tabular-nums">{sum.alerts}</b> {t("activeAlerts")}</div>
+      <div className="flex items-center gap-2 rounded-xl bg-canvas px-3 py-2 text-sm"><Bell size={16} className="deco text-brand-600" aria-hidden /><b className="tabular-nums">{sum.alerts}</b> {t("activeAlerts")}</div>
       <div className="flex flex-col gap-1 rounded-xl bg-canvas px-3 py-2 text-sm">
-        <p className="flex items-start gap-2 font-semibold"><CloudRain size={16} className="mt-0.5 shrink-0 text-status-flood" aria-hidden /><span><span className="text-ink-muted">{t("rainStatus")}: </span>{rainText}</span></p>
+        <p className="flex items-start gap-2 font-semibold"><CloudRain size={16} className="deco mt-0.5 shrink-0 text-status-flood" aria-hidden /><span><span className="text-ink-muted">{t("rainStatus")}: </span>{rainText}</span></p>
         <p className="pl-6 text-xs text-ink-muted">
           {t("liveRain")}: {o.sources.rain.available ? `${t("available")} · ${stamp(o.sources.rain.last_success_at)}` : t("notAvailable")} · {t("forecastRain")}: {o.sources.rain_forecast.available ? `${t("available")} · ${stamp(o.sources.rain_forecast.last_success_at)}` : t("notAvailable")}
         </p>
@@ -69,13 +70,13 @@ function Upcoming({ o, onShow }: { o: Overview; onShow: (focus: Omit<MapFocus, "
     <ul className="flex flex-col gap-2">
       {closures.map((c) => <li key={c.id}><button type="button" onClick={() => { const b = boundsOf(c.geometry); if (b) onShow({ bounds: b }); }}
         className="flex w-full items-start gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50">
-        <TriangleAlert size={18} className="mt-0.5 shrink-0 text-status-closed" aria-hidden />
+        <TriangleAlert size={18} className="deco mt-0.5 shrink-0 text-status-closed" aria-hidden />
         <span className="min-w-0 flex-1"><b className="block text-sm">{t("scheduledClosure")}: {c.road_names.join(", ") || "—"}</b>
           <span className="block text-xs text-ink-muted">{formatWhen(c.starts_at)} → {c.expected_end_at ? formatWhen(c.expected_end_at) : "?"} · {cause(c.cause)}</span></span>
         <span className="shrink-0 text-xs font-semibold text-brand-700">{t("showOnMap")}</span></button></li>)}
       {rain.map((r) => <li key={r.cell_id}><button type="button" onClick={() => onShow({ center: [r.center.lon, r.center.lat], zoom: 13 })}
         className="flex w-full items-start gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50">
-        <CloudRain size={18} className="mt-0.5 shrink-0 text-status-flood" aria-hidden />
+        <CloudRain size={18} className="deco mt-0.5 shrink-0 text-status-flood" aria-hidden />
         <span className="min-w-0 flex-1"><b className="block text-sm">{t("rainWarning")}</b><span className="block text-xs text-ink-muted">{r.center.lat.toFixed(3)}, {r.center.lon.toFixed(3)} · {o.warnings.rain_forecast.horizon_hours} h</span></span>
         <span className="shrink-0 text-xs font-semibold text-brand-700">{t("showOnMap")}</span></button></li>)}
     </ul>
@@ -86,7 +87,7 @@ function Upcoming({ o, onShow }: { o: Overview; onShow: (focus: Omit<MapFocus, "
 function AreaRow({ name, area, onZoom, indent, roadsLoading }: { roadsLoading?: boolean; name: string; area: OverviewArea | (Omit<OverviewArea, "municipality" | "wards" | "wards_loaded">); onZoom: () => void; indent?: boolean }) {
   const { t } = useT();
   return <li><button type="button" onClick={onZoom} className={`flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50 ${indent ? "ml-4 w-[calc(100%-1rem)]" : ""}`}>
-    <MapPin size={16} className="shrink-0 text-brand-600" aria-hidden />
+    <MapPin size={16} className="deco shrink-0 text-brand-600" aria-hidden />
     <span className="min-w-0 flex-1"><b className="block truncate text-sm">{name}</b>
       <span className="block text-xs text-ink-muted">{area.open_incidents.total} {t("openIncidents")} · {roadsLoading ? `— ${t("roadsNotOk")}` : `${area.roads_not_ok.total} ${t("roadsNotOk")}`} · {warningsTotal(area)} {t("warningsWord")}</span></span>
   </button></li>;
@@ -127,6 +128,7 @@ function Legend() {
 /** The public first screen: the whole valley at a glance, from GET /overview. */
 export function OverviewPage() {
   const { t, lang } = useT();
+  const mapTheme = useResolvedTheme();
   const [category, setCategory] = useState<string | null>(null);
   const [window, setWindow] = useState<OverviewWindow>("7d");
   const [showHeat, setShowHeat] = useState(true);
@@ -159,10 +161,10 @@ export function OverviewPage() {
     {data && <>
       <NowCard o={data} />
       <div className="grid grid-cols-2 gap-2">
-        <Link href="/route" className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-brand-600 text-sm font-bold text-white hover:bg-brand-700"><Route size={18} aria-hidden />{t("planRoute")}</Link>
-        <Link href="/route?report=1" className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line hover:bg-slate-50"><Flag size={18} aria-hidden />{t("reportAProblem")}</Link>
+        <Link href="/route" className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-brand-600 text-sm font-bold text-white hover:bg-brand-700"><Route size={18} className="deco" aria-hidden />{t("planRoute")}</Link>
+        <Link href="/route?report=1" className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line hover:bg-slate-50"><Flag size={18} className="deco" aria-hidden />{t("reportAProblem")}</Link>
       </div>
-      {sum?.quiet && <Card><EmptyState icon={<MapPin />} title={t("quietCity")}>{t("quietCityHelp")}</EmptyState></Card>}
+      {sum?.quiet && <Card><EmptyState icon={<MapPin className="deco" />} title={t("quietCity")}>{t("quietCityHelp")}</EmptyState></Card>}
       <Upcoming o={data} onShow={show} />
       <Areas o={data} onZoom={zoomTo} />
       {note && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{note}</p>}
@@ -175,7 +177,7 @@ export function OverviewPage() {
     <CitizenBar />
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       <div ref={mapBox} className="relative h-[52dvh] shrink-0 md:h-auto md:flex-1 md:order-2">
-        <OverviewMap overview={data} showHeat={showHeat} showRoads={showRoads} focus={focus} onTapRoad={(r) => { setRoad(r); if (r) setPinId(undefined); }} pins={pins} onView={setView} onPickPin={(id) => { setPinId(id); setRoad(null); }} />
+        <OverviewMap theme={mapTheme} overview={data} showHeat={showHeat} showRoads={showRoads} focus={focus} onTapRoad={(r) => { setRoad(r); if (r) setPinId(undefined); }} pins={pins} onView={setView} onPickPin={(id) => { setPinId(id); setRoad(null); }} />
         <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col gap-2 md:max-w-[60%]">
           <div role="group" aria-label="Time window" className="flex gap-1 self-start rounded-full bg-white p-1 shadow-lg ring-1 ring-line">{WINDOWS.map(([w, word]) => <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} className={`h-8 rounded-full px-3 text-xs font-bold ${window === w ? "bg-brand-600 text-white" : "text-ink"}`}>{t(word)}</button>)}</div>
           <div role="group" aria-label="Category" className="flex gap-1 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible"><Chip active={category === null} onClick={() => setCategory(null)}>{t("allCategories")}</Chip>

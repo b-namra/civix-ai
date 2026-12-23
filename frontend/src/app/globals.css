@@ -232,3 +232,81 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .product-header { gap: 10px; }
   .role-select { display: none; }
 }
+
+/*
+ * Black, white and grey, in light and dark. Only on screens marked html.mono (City overview
+ * and staff Incidents for now); every other screen keeps the colours above. Sizes, spacing,
+ * corners and layout are not touched here: only colours, fonts, and hiding icons that only
+ * decorate (.deco). Road status, heatmap and legend colours keep their meaning colours.
+ */
+html.mono {
+  --color-brand-50: #f5f5f5; --color-brand-100: #ebebeb; --color-brand-500: #111111; --color-brand-600: #111111; --color-brand-700: #111111;
+  --color-ink: #111111; --color-ink-muted: #595959; --color-surface: #ffffff; --color-canvas: #f5f5f5; --color-line: #dadada;
+  --bg: #ffffff; --panel: #ffffff; --panel-raised: #f5f5f5; --line: #dadada; --line-strong: #c4c4c4; --text: #111111; --muted: #595959; --cyan: #111111;
+}
+html.mono[data-theme="dark"] {
+  color-scheme: dark;
+  --color-white: #1c1c1c;
+  --color-brand-50: #2a2a2a; --color-brand-100: #333333; --color-brand-500: #f2f2f2; --color-brand-600: #f2f2f2; --color-brand-700: #f2f2f2;
+  --color-ink: #f2f2f2; --color-ink-muted: #a8a8a8; --color-surface: #1c1c1c; --color-canvas: #121212; --color-line: #333333;
+  --color-slate-50: #262626; --color-slate-100: #2a2a2a; --color-slate-200: #333333;
+  --color-amber-50: #2b2410; --color-amber-900: #ffd43b;
+  --bg: #121212; --panel: #1c1c1c; --panel-raised: #242424; --line: #333333; --line-strong: #444444; --text: #f2f2f2; --muted: #a8a8a8; --cyan: #f2f2f2;
+}
+html.mono body { font-family: var(--font-inter), var(--font-mukta), ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.011em; }
+html.mono :is(h1, h2, h3, h4, .product-brand strong) { font-family: var(--font-inter-tight), var(--font-mukta), ui-sans-serif, system-ui, sans-serif; }
+html.mono .deco { display: none; }
+/* Menu icons stand in for the words on narrow screens, so they hide only where the words show. */
+@media (min-width: 640px) { html.mono .deco-wide { display: none; } }
+html:not(.mono) .theme-toggle { display: none; }
+
+/* Headers: #111 in light, #000 in dark, white words. */
+html.mono .app-header { background: #111111; border-color: #111111; color: #ffffff; }
+html.mono[data-theme="dark"] .app-header { background: #000000; border-color: #000000; }
+html.mono .app-header .app-brand { color: #ffffff; }
+html.mono .app-header .app-logo { background: #ffffff; color: #111111; }
+html.mono .app-header nav a { color: #d4d4d4; }
+html.mono .app-header nav a:hover { background: #262626; }
+html.mono .app-header nav a[aria-current="page"] { background: #333333; color: #ffffff; }
+html.mono .product-header { background: #111111; border-color: #111111; }
+html.mono[data-theme="dark"] .product-header { background: #000000; border-color: #000000; }
+html.mono .product-brand { color: #ffffff; }
+html.mono .product-brand > span { background: #ffffff; color: #111111; }
+html.mono .product-brand small { color: #bdbdbd; border-left-color: #444444; }
+html.mono .product-header nav a { color: #d4d4d4; }
+html.mono .product-header nav a:hover, html.mono .product-header nav a.active { color: #ffffff; border-bottom-color: #ffffff; }
+html.mono .product-header .header-actions > button, html.mono .product-header .header-actions > a { color: #d4d4d4; }
+html.mono .product-header .text-brand-700 { color: #ffffff; }
+html.mono .product-header .hover\:bg-slate-100:hover, html.mono .product-header .header-actions > button:hover { background: #262626; }
+
+/* Staff incident panel (these classes set their own colours). */
+html.mono .inspector, html.mono .heat-explanation { background: var(--panel); }
+html.mono .inspector-section > h3 { color: var(--muted); }
+html.mono .metric-grid > div, html.mono .policy-note, html.mono .form-panel, html.mono .ai-card { background: var(--panel-raised); }
+html.mono .metric-grid span, html.mono .details dt, html.mono .policy-note { color: var(--muted); }
+html.mono .metric-grid strong, html.mono .details dd, html.mono .ai-card p { color: var(--text); }
+html.mono .icon-button { background: var(--panel-raised); color: var(--text); }
+html.mono .state-pill.neutral { color: var(--text); background: var(--panel-raised); }
+html.mono .context-list p, html.mono .contributor { border-bottom-color: var(--line); }
+html.mono .evidence-thumb { background: #595959; }
+html.mono .workflow-card > svg { color: var(--muted); }
+html.mono .form-panel label, html.mono .inspector-section > label { color: var(--muted); }
+html.mono .inspector header h2 { color: var(--text); }
+html.mono[data-theme="dark"] .state-pill.danger { color: #ff8a8a; background: #3a1d1f; }
+html.mono[data-theme="dark"] .state-pill.warning { color: #ffd43b; background: #33290f; }
+html.mono[data-theme="dark"] .state-pill.success { color: #8ce0b5; background: #17301f; }
+html.mono[data-theme="dark"] .action-notice { color: #8ce0b5; background: #17301f; border-bottom-color: #24452f; }
+html.mono[data-theme="dark"] :is(.button-grid button, .form-panel button, .workflow-card button, .resolve-button) { background: var(--panel-raised); color: var(--text); border-color: var(--line-strong); }
+html.mono[data-theme="dark"] :is(input, select, textarea) { background-color: var(--panel); color: var(--text); }
+html.mono[data-theme="dark"] .maplibregl-ctrl-group { background: #1c1c1c !important; border-color: #333 !important; }
+html.mono[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+html.mono[data-theme="dark"] .maplibregl-ctrl-attrib { background: rgb(28 28 28 / .8); color: #a8a8a8; }
+html.mono[data-theme="dark"] .maplibregl-ctrl-attrib a { color: #d4d4d4; }
+html.mono :is(.button-grid button, .form-panel button, .workflow-card button, .resolve-button) { color: var(--text); }
+html.mono .workflow-card > .deco { display: block; visibility: hidden; }
+html.mono .ai-card > div span { color: var(--text); }
+html.mono .ai-card small { color: var(--muted); }
+html.mono[data-theme="dark"] .ai-card .uncertainty { color: #ffd43b; }
+html.mono .header-actions > button.theme-toggle { width: auto; height: 36px; padding: 0 12px; border-radius: 999px; background: #ffffff; color: #111111; }
+html.mono[data-theme="dark"] .header-actions > button.theme-toggle { background: #1c1c1c; color: #f2f2f2; }
+@media (max-width: 1023px) { html.mono .header-actions > button.theme-toggle { display: none; } }
