@@ -150,4 +150,15 @@ export const OFFICIAL_WORDS = {
   admAuditDownload: { en: "Download as CSV", ne: "CSV मा डाउनलोड गर्नुहोस्" },
   admApply: { en: "Apply", ne: "लागू गर्नुहोस्" },
   admLoadFailed: { en: "This could not be loaded right now.", ne: "यो अहिले लोड हुन सकेन।" },
+  // drawing an alert area on the map
+  aaDrawPolygon: { en: "Click the map to add corners. Three or more make an area.", ne: "कुनाहरू थप्न नक्सामा क्लिक गर्नुहोस्। तीन वा बढीले क्षेत्र बनाउँछ।" },
+  aaDrawPoint: { en: "Click the map to set the centre of the area.", ne: "क्षेत्रको केन्द्र तोक्न नक्सामा क्लिक गर्नुहोस्।" },
+  aaDrawUndo: { en: "Undo last corner", ne: "अन्तिम कुना हटाउनुहोस्" },
+  aaDrawClear: { en: "Clear the area", ne: "क्षेत्र मेट्नुहोस्" },
+  aaDrawCorners: { en: "{n} corners", ne: "{n} कुना" },
+  aaDrawMap: { en: "Map for drawing the alert area", ne: "सूचनाको क्षेत्र कोर्ने नक्सा" },
+  aaTypeCoords: { en: "Type or paste coordinates instead", ne: "बरु निर्देशांक टाइप वा पेस्ट गर्नुहोस्" },
+  aaMapUnavailable: { en: "The map could not load. Type the coordinates below instead.", ne: "नक्सा लोड हुन सकेन। तल निर्देशांक टाइप गर्नुहोस्।" },
+  rcRowOpen: { en: "Evidence and mark clear", ne: "प्रमाण र सडक खुला जनाउनुहोस्" },
+  rcRowRoads: { en: "Roads in this closure", ne: "यस बन्दमा परेका सडकहरू" },
 } as const;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/kit";
 import { whoAmI } from "@/lib/api/alerts";
@@ -11,6 +11,7 @@ import {
   type AlertArea, type AlertPreview, type AreaAlert, type AreaAlertInput, type CapCategory, type CapSeverity, type CapUrgency,
 } from "@/lib/api/official";
 import { useT } from "@/lib/i18n";
+import { AreaPicker, type LonLat } from "./area-picker";
 
 const field = "w-full min-h-10 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink";
 const CATEGORIES: CapCategory[] = ["Safety", "Met", "Transport", "Health", "Env", "Infra", "Other"];
@@ -38,6 +39,14 @@ export const parsePolygon = (text: string): Array<[number, number]> | null => {
   return points;
 };
 
+/** The corners of a saved polygon area (GeoJSON, ring closed) as "lon, lat" lines. */
+const ringText = (geometry: unknown): string => {
+  const ring = (geometry as { type?: string; coordinates?: number[][][] } | null | undefined)?.coordinates?.[0];
+  if (!Array.isArray(ring)) return "";
+  const open = ring.length > 1 && ring[0]?.join() === ring[ring.length - 1]?.join() ? ring.slice(0, -1) : ring;
+  return open.map((p) => `${p[0]}, ${p[1]}`).join("\n");
+};
+
 /** Create or edit an official area alert, preview it (CAP and reach), then save, send or schedule. */
 export function AlertForm({ alert, draft, onChanged, onClose }: { alert?: AreaAlert; draft?: AreaAlert; onChanged: (alert: AreaAlert, message: string) => void; onClose?: () => void }) {
   const { t } = useT();
@@ -53,7 +62,7 @@ export function AlertForm({ alert, draft, onChanged, onClose }: { alert?: AreaAl
   const [lon, setLon] = useState(String(base?.area.lon ?? "85.32"));
   const [radius, setRadius] = useState(String(base?.area.radius_m ?? 500));
   const [ward, setWard] = useState("");
-  const [polygon, setPolygon] = useState("");
+  const [polygon, setPolygon] = useState(base?.area.kind === "POLYGON" ? ringText(base.area.geometry) : "");
   const [en, setEn] = useState(base?.text.en ?? { headline: "", body: "" });
   const [ne, setNe] = useState(base?.text.ne ?? { headline: "", body: "" });
   const [category, setCategory] = useState<CapCategory>(base?.category ?? "Transport");
@@ -68,6 +77,8 @@ export function AlertForm({ alert, draft, onChanged, onClose }: { alert?: AreaAl
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
   const [current, setCurrent] = useState<AreaAlert | undefined>(alert);
 
+  const corners = useMemo<LonLat[]>(() => parsePolygon(polygon) ?? [], [polygon]);
+  const centre = useMemo<LonLat[]>(() => { const [la, lo] = [Number(lat), Number(lon)]; return Number.isFinite(la) && Number.isFinite(lo) ? [[lo, la]] : []; }, [lat, lon]);
   const area = (): AlertArea | null => {
     if (areaKind === "WARD") return ward ? { kind: "WARD", ward } : null;
     if (areaKind === "POLYGON") { const pts = parsePolygon(polygon); return pts && pts.length >= 3 ? { kind: "POLYGON", coordinates: pts } : null; }
@@ -111,14 +122,19 @@ export function AlertForm({ alert, draft, onChanged, onClose }: { alert?: AreaAl
       <label className="font-semibold">{t("aaArea")}
         <select className={`${field} mt-1`} value={areaKind} onChange={(e) => setAreaKind(e.target.value as AlertArea["kind"])}>
           <option value="RADIUS">{t("aaRadius")}</option><option value="WARD">{t("aaWard")}</option><option value="POLYGON">{t("aaPolygon")}</option></select></label>
-      {areaKind === "RADIUS" && <div className="grid grid-cols-3 gap-2">
-        <label className="font-semibold">{t("aaLat")}<input className={`${field} mt-1`} inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
-        <label className="font-semibold">{t("aaLon")}<input className={`${field} mt-1`} inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} /></label>
-        <label className="font-semibold">{t("aaRadiusM")}<input className={`${field} mt-1`} inputMode="numeric" value={radius} onChange={(e) => setRadius(e.target.value)} /></label></div>}
+      {areaKind === "RADIUS" && <>
+        <AreaPicker mode="point" points={centre} radiusM={Number(radius) || undefined} onChange={(pts) => { const at = pts[0]; if (at) { setLon(String(at[0])); setLat(String(at[1])); } }} />
+        <div className="grid grid-cols-3 gap-2">
+          <label className="font-semibold">{t("aaLat")}<input className={`${field} mt-1`} inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
+          <label className="font-semibold">{t("aaLon")}<input className={`${field} mt-1`} inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} /></label>
+          <label className="font-semibold">{t("aaRadiusM")}<input className={`${field} mt-1`} inputMode="numeric" value={radius} onChange={(e) => setRadius(e.target.value)} /></label></div></>}
       {areaKind === "WARD" && <label className="font-semibold">{t("aaWardCode")}
         {wardOptions.length > 0 ? <select className={`${field} mt-1`} value={ward} onChange={(e) => setWard(e.target.value)}><option value="" />{wardOptions.map((w) => <option key={w}>{w}</option>)}</select> : <input className={`${field} mt-1`} value={ward} onChange={(e) => setWard(e.target.value)} />}
         {limited.length > 0 && <span className="mt-1 block text-xs font-normal text-ink-muted">{t("aaLimitedWards", { wards: limited.join(", ") })}</span>}</label>}
-      {areaKind === "POLYGON" && <label className="font-semibold">{t("aaPolygonHelp")}<textarea className={`${field} mt-1 font-mono`} rows={4} value={polygon} onChange={(e) => setPolygon(e.target.value)} placeholder={"85.31, 27.70\n85.33, 27.70\n85.32, 27.72"} /></label>}
+      {areaKind === "POLYGON" && <>
+        <AreaPicker mode="polygon" points={corners} onChange={(pts) => setPolygon(pts.map((p) => `${p[0]}, ${p[1]}`).join("\n"))} />
+        <details className="text-xs"><summary className="cursor-pointer font-semibold text-brand-700">{t("aaTypeCoords")}</summary>
+          <label className="mt-1 block font-semibold">{t("aaPolygonHelp")}<textarea className={`${field} mt-1 font-mono`} rows={4} value={polygon} onChange={(e) => setPolygon(e.target.value)} placeholder={"85.31, 27.70\n85.33, 27.70\n85.32, 27.72"} /></label></details></>}
     </>}
     <div className="grid gap-2 sm:grid-cols-2">
       <label className="font-semibold">{t("aaHeadlineEn")}<input className={`${field} mt-1`} maxLength={160} value={en.headline} onChange={(e) => setEn({ ...en, headline: e.target.value })} /></label>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, BellRing, Construction } from "lucide-react";
 import { Button } from "@/components/ui/kit";
+import { Modal } from "@/components/ui/modal";
 import { ApiError } from "@/lib/api/http";
 import { closureDraft, draftAlertFromIncident, rejectIncident, REJECT_CODES, type ClosureDraft, type RejectCode } from "@/lib/api/official";
 import { createRoadUpdate } from "@/lib/api/road-updates";
@@ -22,12 +23,12 @@ export function InspectorOfficial({ incidentId, enabled, onDone }: { incidentId:
   const toggle = (which: "alert" | "closure" | "reject") => setOpen(open === which ? null : which);
   return <div className="flex flex-col gap-3 text-sm">
     <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" disabled={!enabled} onClick={() => toggle("alert")} aria-expanded={open === "alert"}><BellRing size={16} aria-hidden />{t("offAlertOpen")}</Button>
-      <Button variant="secondary" disabled={!enabled} onClick={() => toggle("closure")} aria-expanded={open === "closure"}><Construction size={16} aria-hidden />{t("offClosureOpen")}</Button>
+      <Button variant="secondary" disabled={!enabled} onClick={() => toggle("alert")} aria-haspopup="dialog"><BellRing size={16} aria-hidden />{t("offAlertOpen")}</Button>
+      <Button variant="secondary" disabled={!enabled} onClick={() => toggle("closure")} aria-haspopup="dialog"><Construction size={16} aria-hidden />{t("offClosureOpen")}</Button>
       <Button variant="secondary" disabled={!enabled} onClick={() => toggle("reject")} aria-expanded={open === "reject"}><Ban size={16} aria-hidden />{t("offRejectOpen")}</Button>
     </div>
-    {open === "alert" && <AlertFromIncident incidentId={incidentId} onDone={(m) => { setOpen(null); onDone(m); }} />}
-    {open === "closure" && <ClosureFromIncident incidentId={incidentId} onDone={(m) => { setOpen(null); onDone(m); }} />}
+    {open === "alert" && <Modal title={t("offAlertOpen")} wide onClose={() => setOpen(null)}><AlertFromIncident incidentId={incidentId} onDone={(m) => { setOpen(null); onDone(m); }} /></Modal>}
+    {open === "closure" && <Modal title={t("offClosureOpen")} wide onClose={() => setOpen(null)}><ClosureFromIncident incidentId={incidentId} onDone={(m) => { setOpen(null); onDone(m); }} /></Modal>}
     {open === "reject" && <RejectForm incidentId={incidentId} onDone={(m) => { setOpen(null); onDone(m); }} />}
   </div>;
 }

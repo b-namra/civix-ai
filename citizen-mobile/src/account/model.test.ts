@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bilingual, classifyFailure, HttpError, inLocale } from "../report/queue";
 import { cleanTime, deleteReady, outsideServiceArea, plannedTripBody, toggleDay } from "./model";
 
 describe("account rules", () => {
@@ -11,6 +12,13 @@ describe("account rules", () => {
     expect(outsideServiceArea(27.7, 85.32)).toBe(false);
     expect(outsideServiceArea(28.4, 84.1)).toBe(true);
     expect(outsideServiceArea(27.7, 86.0)).toBe(true);
+  });
+  it("uses the real outline of the 18 municipalities, not a box", () => {
+    expect(outsideServiceArea(27.7172, 85.3240)).toBe(false); // Thamel
+    expect(outsideServiceArea(27.6710, 85.4298)).toBe(false); // Bhaktapur
+    expect(outsideServiceArea(27.6931, 85.2811)).toBe(false); // Kalanki
+    expect(outsideServiceArea(27.6192, 85.5388)).toBe(true); // Dhulikhel: inside the old box, not served
+    expect(outsideServiceArea(27.6329, 85.5216)).toBe(true); // Banepa
   });
   it("reads a time of day", () => {
     expect(cleanTime("8:05")).toBe("08:05");
@@ -27,8 +35,6 @@ describe("account rules", () => {
     expect(body.plan.days).toEqual([0, 4]);
   });
 });
-
-import { bilingual, classifyFailure, HttpError, inLocale } from "../report/queue";
 
 describe("a message the server wrote in both languages", () => {
   it("keeps the Nepali text of a refused report and shows the person's language", () => {

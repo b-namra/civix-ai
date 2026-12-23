@@ -12,10 +12,10 @@ const field = "w-full min-h-10 rounded-lg border border-line bg-white px-3 py-2 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kathmandu" });
 
 /** The evidence behind a road's status, and the staff "checked, clear" override with a reason and an expiry. */
-export function RoadCheck({ stretchId, name }: { stretchId: string; name: string }) {
+export function RoadCheck({ stretchId, name, defaultOpen = false }: { stretchId: string; name: string; defaultOpen?: boolean }) {
   const { t } = useT();
   const client = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [reason, setReason] = useState("");
   const [hours, setHours] = useState("6");
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();

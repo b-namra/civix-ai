@@ -165,7 +165,7 @@ function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPick
 
 function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () => Promise<void> }) {
   const { t, lang } = useT();
-  const [open, setOpen] = useState<"edit" | "extend" | "history">();
+  const [open, setOpen] = useState<"edit" | "extend" | "history" | "roads">();
   const [history, setHistory] = useState<RoadUpdateEvent[]>();
   const [newEnd, setNewEnd] = useState(isoToLocalInput(update.expected_end_at));
   const [newNote, setNewNote] = useState(update.note ?? "");
@@ -191,8 +191,14 @@ function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () =>
       {live && <button type="button" className={`${button} border-status-closed text-status-closed`} onClick={() => run(() => endRoadUpdate(update.id, update.version, reason || undefined))}>{t("endNow")}</button>}
       {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "extend" ? undefined : "extend")}>{t("extendWord")}</button>}
       {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "edit" ? undefined : "edit")}>{t("editWord")}</button>}
+      <button type="button" aria-expanded={open === "roads"} className={`${button} border-line`} onClick={() => setOpen(open === "roads" ? undefined : "roads")}>{t("rcRowOpen")}</button>
       <button type="button" className={`${button} flex items-center gap-1 border-line`} onClick={showHistory}><History size={14} />{t("historyWord")}</button>
     </div>
+    {open === "roads" && <section aria-label={t("rcRowRoads")} className="space-y-1">
+      <h3 className="text-xs font-bold text-ink-muted">{t("rcRowRoads")}</h3>
+      {update.segments.map((seg, i) => <RoadCheck key={seg.stretch_id} stretchId={seg.stretch_id} defaultOpen={update.segments.length === 1}
+        name={update.segments.length === update.road_names.length ? update.road_names[i] || seg.stretch_id : `${update.road_names[0] ?? t("ruUnnamed")} (${i + 1}/${update.segments.length})`} />)}
+    </section>}
     {open === "extend" && <div className="flex gap-1">
       <input aria-label="New end time" type="datetime-local" className={input} value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
       <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => extendRoadUpdate(update.id, update.version, localInputToIso(newEnd) ?? "", reason || undefined))}>{t("saveWord")}</button>

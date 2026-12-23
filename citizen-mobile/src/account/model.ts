@@ -1,4 +1,5 @@
 /** Pure rules for the account screens: saved places, settings, deleting, planned trips, the service area. */
+import serviceArea from "./service-area.json";
 
 export type PlaceKind = "HOME" | "WORK" | "OTHER";
 export interface SavedPlace {
@@ -22,10 +23,24 @@ export interface NotificationSettings {
 export const DELETE_PHRASE = "DELETE MY ACCOUNT";
 export const deleteReady = (password: string, typed: string) => password.length > 0 && typed === DELETE_PHRASE;
 
-/** The server's default service area (west, south, east, north). A hint only: the server decides. */
-export const SERVICE_AREA_BBOX = [85.18, 27.57, 85.56, 27.83] as const;
-export const outsideServiceArea = (lat: number, lon: number) =>
-  lon < SERVICE_AREA_BBOX[0] || lat < SERVICE_AREA_BBOX[1] || lon > SERVICE_AREA_BBOX[2] || lat > SERVICE_AREA_BBOX[3];
+/** True when the point is inside the ring (x = lon, y = lat), by the usual ray count. */
+export function inRing(lon: number, lat: number, ring: readonly (readonly number[])[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi = 0, yi = 0] = ring[i] ?? [];
+    const [xj = 0, yj = 0] = ring[j] ?? [];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Whether a point is outside the 18 municipalities Civix serves. The outline comes from the same
+ * boundary files the server loads (frontend/scripts/build-service-area.py), widened by about 100 m
+ * so the warning never fires for a point the server would accept. A hint only: the server decides.
+ */
+export const outsideServiceArea = (lat: number, lon: number): boolean =>
+  !serviceArea.rings.some((ring) => inRing(lon, lat, ring));
 
 /** "HH:MM" as typed, or null when it is not a time of day. */
 export const cleanTime = (text: string): string | null => {

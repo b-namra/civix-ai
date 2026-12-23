@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { photoProblem, REPORT_CATEGORIES, ReportError, submitReport } from "./report";
+import { outsideServiceArea, photoProblem, REPORT_CATEGORIES, ReportError, submitReport } from "./report";
 import { officialToken } from "./road-updates";
 
 const file = (type: string, size = 10) => new File([new Uint8Array(size)], "p", { type });
@@ -10,6 +10,17 @@ describe("report categories", () => {
     expect(REPORT_CATEGORIES.find((c) => c.id === "obstruction")?.api).toBe("ROAD_OBSTRUCTION");
     expect(REPORT_CATEGORIES.find((c) => c.id === "garbage")?.api).toBe("GARBAGE");
     expect(REPORT_CATEGORIES.find((c) => c.id === "illegal_dumping")?.api).toBe("ILLEGAL_DUMPING");
+  });
+});
+
+describe("outsideServiceArea", () => {
+  it("follows the outline of the 18 served municipalities, not a box", () => {
+    expect(outsideServiceArea(27.7172, 85.324)).toBe(false); // Thamel
+    expect(outsideServiceArea(27.671, 85.4298)).toBe(false); // Bhaktapur
+    expect(outsideServiceArea(27.6931, 85.2811)).toBe(false); // Kalanki
+    expect(outsideServiceArea(27.6192, 85.5388)).toBe(true); // Dhulikhel: inside the old box, not served
+    expect(outsideServiceArea(27.6329, 85.5216)).toBe(true); // Banepa
+    expect(outsideServiceArea(28.2, 83.98)).toBe(true); // Pokhara
   });
 });
 

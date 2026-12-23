@@ -31,5 +31,8 @@ it("pre-fills a closure from the server's suggestion and says when no road is ne
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "NO_ROAD_NEARBY", message: "none" } }), { status: 409 })));
   show();
   await userEvent.click(screen.getByRole("button", { name: /Create road closure/ }));
+  expect(screen.getByRole("dialog", { name: "Create road closure" })).toBeInTheDocument();
   expect(await screen.findByRole("alert")).toHaveTextContent("no mapped road close to this incident");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

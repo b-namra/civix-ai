@@ -1,3 +1,4 @@
+import serviceArea from "@/lib/service-area.json";
 import { apiRequest } from "./http";
 import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, uploadMediaAsset } from "./client";
 import { officialToken } from "./road-updates";
@@ -37,9 +38,24 @@ export interface ReportResult {
   roadStatus: string | null;
 }
 
-/** The server's default service area (SERVICE_AREA_BBOX): west, south, east, north. A hint only; the server decides. */
-export const SERVICE_AREA_BBOX = [85.18, 27.57, 85.56, 27.83] as const;
-export const outsideServiceArea = (lat: number, lon: number) => lon < SERVICE_AREA_BBOX[0] || lat < SERVICE_AREA_BBOX[1] || lon > SERVICE_AREA_BBOX[2] || lat > SERVICE_AREA_BBOX[3];
+/** True when the point is inside the ring (x = lon, y = lat), by the usual ray count. */
+export function inRing(lon: number, lat: number, ring: readonly (readonly number[])[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi = 0, yi = 0] = ring[i] ?? [];
+    const [xj = 0, yj = 0] = ring[j] ?? [];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Whether a point is outside the 18 municipalities Civix serves. The outline comes from the same
+ * boundary files the server loads (frontend/scripts/build-service-area.py), widened by about 100 m
+ * so the warning never fires for a point the server would accept. A hint only: the server decides.
+ */
+export const outsideServiceArea = (lat: number, lon: number): boolean =>
+  !serviceArea.rings.some((ring) => inRing(lon, lat, ring));
 
 export class ReportError extends Error {
   constructor(message: string, readonly kind: "sign_in" | "photo" | "other", readonly messageNe?: string, readonly code?: string) {
