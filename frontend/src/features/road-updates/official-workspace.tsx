@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { History, MousePointerClick, Route, Trash2 } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { causeWord, kindWord } from "@/lib/staff-labels";
 import { RoutingMap } from "@/features/routing/routing-map";
 import { ApiError } from "@/lib/api/http";
 import {
@@ -92,7 +93,7 @@ function RoadUpdatesScreen() {
 }
 
 function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPicked: (p: Pick[]) => void; onSaved: (saved: RoadUpdate) => Promise<void> }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [kind, setKind] = useState<RoadUpdateKind>("CLOSED");
   const [cause, setCause] = useState<RoadUpdateCause>("CONSTRUCTION");
   const [allowed, setAllowed] = useState<Vehicle[]>(["MOTORCYCLE", "FOOT"]);
@@ -127,18 +128,18 @@ function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPick
         <span className="flex-1">{p.name} <span className="text-ink-muted">{Math.round(p.length_m)} m{p.one_way_on_map ? ", one-way on the map" : ""}</span></span>
         <select aria-label={`Direction for ${p.name}`} className="border border-line bg-white rounded-lg text-xs" value={p.chosen} onChange={(e) => setDirection(p.stretch_id, e.target.value as RoadUpdateDirection)}>
           {!oneWay && <option value="BOTH">{t("bothDirections")}</option>}
-          {oneWay && p.chosen === "BOTH" && <option value="BOTH" disabled>Pick the direction that stays open</option>}
-          {(["FORWARD", "BACKWARD"] as const).filter((d) => p.mapped_directions.includes(d)).map((d) => <option key={d} value={d}>{d === p.direction ? "Direction of your clicks" : d === "FORWARD" ? "Along the drawn line" : "Against the drawn line"}</option>)}
+          {oneWay && p.chosen === "BOTH" && <option value="BOTH" disabled>{t("ruPickDirection")}</option>}
+          {(["FORWARD", "BACKWARD"] as const).filter((d) => p.mapped_directions.includes(d)).map((d) => <option key={d} value={d}>{d === p.direction ? t("ruDirClicks") : d === "FORWARD" ? t("ruDirAlong") : t("ruDirAgainst")}</option>)}
         </select>
         <button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPicked(picked.filter((x) => x.stretch_id !== p.stretch_id))} className="text-ink-muted"><Trash2 size={12} /></button>
       </li>)}
     </ul>
-    {oneWay && <p className="text-xs text-ink-muted">For one-way, the direction you pick is the one that stays open to cars and motorbikes.</p>}
+    {oneWay && <p className="text-xs text-ink-muted">{t("ruOneWayHelp")}</p>}
     <div className="grid grid-cols-2 gap-2">
-      <label className="text-sm">{t("typeWord")}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as RoadUpdateKind)}>{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label className="text-sm">{t("causeWord")}<select className={input} value={cause} onChange={(e) => setCause(e.target.value as RoadUpdateCause)}>{Object.entries(CAUSE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="text-sm">{t("typeWord")}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as RoadUpdateKind)}>{Object.keys(KIND_LABELS).map((v) => <option key={v} value={v}>{kindWord(lang, v)}</option>)}</select></label>
+      <label className="text-sm">{t("causeWord")}<select className={input} value={cause} onChange={(e) => setCause(e.target.value as RoadUpdateCause)}>{Object.keys(CAUSE_LABELS).map((v) => <option key={v} value={v}>{causeWord(lang, v)}</option>)}</select></label>
     </div>
-    {kind === "VEHICLE_RESTRICTION" && <fieldset className="flex gap-3 text-xs"><legend className="mb-1">Still allowed</legend>
+    {kind === "VEHICLE_RESTRICTION" && <fieldset className="flex gap-3 text-xs"><legend className="mb-1">{t("ruStillAllowed")}</legend>
       {VEHICLES.map(([v, l]) => <label key={v} className="flex items-center gap-1"><input type="checkbox" checked={allowed.includes(v)} onChange={(e) => setAllowed(e.target.checked ? [...allowed, v] : allowed.filter((x) => x !== v))} />{l}</label>)}
     </fieldset>}
     {kind === "SLOW" && <label className="block text-xs">Takes this many times longer than normal<input className={input} type="number" min={1.1} max={10} step={0.1} value={factor} onChange={(e) => setFactor(Number(e.target.value))} /></label>}
@@ -156,7 +157,7 @@ function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPick
 }
 
 function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () => Promise<void> }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [open, setOpen] = useState<"edit" | "extend" | "history">();
   const [history, setHistory] = useState<RoadUpdateEvent[]>();
   const [newEnd, setNewEnd] = useState(isoToLocalInput(update.expected_end_at));
@@ -175,10 +176,10 @@ function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () =>
   const live = update.status !== "ENDED";
 
   return <article aria-label={`Road update ${update.road_names.join(", ")}`} className="space-y-1 rounded-xl border border-line p-3 text-sm">
-    <p><b>{update.road_names.join(", ") || "Unnamed road"}</b>: {KIND_LABELS[update.kind]}, {CAUSE_LABELS[update.cause].toLowerCase()}{update.kind === "SLOW" && update.slowdown_factor ? ` (×${update.slowdown_factor})` : ""}</p>
-    <p className="text-ink-muted">{formatWhen(update.starts_at)} → {update.ended_at ? `ended ${formatWhen(update.ended_at)}` : formatWhen(update.expected_end_at)}. By {update.created_by ?? "unknown"}{update.updated_by && update.updated_by !== update.created_by ? `, last changed by ${update.updated_by}` : ""}.</p>
-    {update.note && <p className="text-ink">Note: {update.note}</p>}
-    {!update.on_current_map && <p className="text-status-caution">Some of these stretches are not on the current map version.</p>}
+    <p><b>{update.road_names.join(", ") || t("ruUnnamed")}</b>: {kindWord(lang, update.kind)}, {causeWord(lang, update.cause).toLowerCase()}{update.kind === "SLOW" && update.slowdown_factor ? ` (×${update.slowdown_factor})` : ""}</p>
+    <p className="text-ink-muted">{formatWhen(update.starts_at)} → {update.ended_at ? t("ruEnded", { when: formatWhen(update.ended_at) }) : formatWhen(update.expected_end_at)}. {t("ruBy", { who: update.created_by ?? t("ruUnknown") })}{update.updated_by && update.updated_by !== update.created_by ? t("ruLastChanged", { who: update.updated_by }) : ""}.</p>
+    {update.note && <p className="text-ink">{t("ruNote", { note: update.note })}</p>}
+    {!update.on_current_map && <p className="text-status-caution">{t("ruNotOnMap")}</p>}
     <div className="flex flex-wrap gap-1">
       {live && <button type="button" className={`${button} border-status-closed text-status-closed`} onClick={() => run(() => endRoadUpdate(update.id, update.version, reason || undefined))}>{t("endNow")}</button>}
       {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "extend" ? undefined : "extend")}>{t("extendWord")}</button>}
@@ -190,13 +191,13 @@ function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () =>
       <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => extendRoadUpdate(update.id, update.version, localInputToIso(newEnd) ?? "", reason || undefined))}>{t("saveWord")}</button>
     </div>}
     {open === "edit" && <div className="space-y-1">
-      <select aria-label="Cause" className={input} value={newCause} onChange={(e) => setNewCause(e.target.value as RoadUpdateCause)}>{Object.entries(CAUSE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <select aria-label="Cause" className={input} value={newCause} onChange={(e) => setNewCause(e.target.value as RoadUpdateCause)}>{Object.keys(CAUSE_LABELS).map((v) => <option key={v} value={v}>{causeWord(lang, v)}</option>)}</select>
       <textarea aria-label="Note" className={input} rows={2} maxLength={1000} value={newNote} onChange={(e) => setNewNote(e.target.value)} />
       <input aria-label="Reason for the change" placeholder={t("reasonForChange")} className={input} value={reason} onChange={(e) => setReason(e.target.value)} />
-      <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => editRoadUpdate(update.id, update.version, { cause: newCause, note: newNote.trim() || null }, reason || undefined))}>Save changes</button>
+      <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => editRoadUpdate(update.id, update.version, { cause: newCause, note: newNote.trim() || null }, reason || undefined))}>{t("ruSaveChanges")}</button>
     </div>}
     {open === "history" && history && <ol className="space-y-0.5 border-l border-line pl-2 text-ink-muted">
-      {history.map((e, i) => <li key={i}>{formatWhen(e.at)}: {e.action.replace("_", " ").toLowerCase()} by {e.by ?? "unknown"}{e.reason ? `: ${e.reason}` : ""}</li>)}
+      {history.map((e, i) => <li key={i}>{formatWhen(e.at)}: {t("ruHistoryBy", { action: e.action.replace("_", " ").toLowerCase(), who: e.by ?? t("ruUnknown") })}{e.reason ? `: ${e.reason}` : ""}</li>)}
     </ol>}
     {error && <p role="alert" className="text-status-closed">{error}</p>}
   </article>;

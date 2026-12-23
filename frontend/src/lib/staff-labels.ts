@@ -14,3 +14,9 @@ export function categoryWord(lang: Lang, category: string): string {
   if (tile) return tile[lang];
   return EXTRA_CATEGORY[category] ? tr(lang, EXTRA_CATEGORY[category]) : nice(category);
 }
+
+const KINDS = ["CLOSED", "VEHICLE_RESTRICTION", "ONE_WAY", "SLOW"];
+const CAUSES = ["CONSTRUCTION", "WATERLOGGING", "FLOOD", "FALLEN_TREE", "ACCIDENT", "LANDSLIDE", "EVENT", "OTHER"];
+/** A road update's type and cause in the chosen language. */
+export const kindWord = (lang: Lang, kind: string) => (KINDS.includes(kind) ? tr(lang, `kind${kind}` as WordKey) : nice(kind));
+export const causeWord = (lang: Lang, cause: string) => (CAUSES.includes(cause) ? tr(lang, `cause${cause}` as WordKey) : nice(cause));
