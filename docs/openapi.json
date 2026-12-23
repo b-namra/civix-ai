@@ -1844,6 +1844,31 @@
         "title": "PageBody",
         "type": "object"
       },
+      "PhotoVisibility": {
+        "properties": {
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "public"
+        ],
+        "title": "PhotoVisibility",
+        "type": "object"
+      },
       "PlaceChange": {
         "properties": {
           "address": {
@@ -2652,6 +2677,11 @@
       },
       "ReporterNote": {
         "properties": {
+          "public": {
+            "default": false,
+            "title": "Public",
+            "type": "boolean"
+          },
           "text": {
             "maxLength": 1000,
             "minLength": 1,
@@ -8671,6 +8701,87 @@
         ]
       }
     },
+    "/api/v1/incidents/{incident_id}/photos/{media_asset_id}/visibility": {
+      "post": {
+        "description": "Show one report photo publicly, or stop showing it. Check it for faces and plates first.",
+        "operationId": "set_photo_visibility_api_v1_incidents__incident_id__photos__media_asset_id__visibility_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "media_asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Media Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoVisibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Photo Visibility Api V1 Incidents  Incident Id  Photos  Media Asset Id  Visibility Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Photo Visibility",
+        "tags": [
+          "staff-work"
+        ]
+      }
+    },
     "/api/v1/incidents/{incident_id}/reject": {
       "post": {
         "operationId": "reject_api_v1_incidents__incident_id__reject_post",
@@ -12601,6 +12712,133 @@
           }
         },
         "summary": "Public Incident",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/incidents": {
+      "get": {
+        "operationId": "public_incidents_api_v1_public_incidents_get",
+        "parameters": [
+          {
+            "description": "west,south,east,north",
+            "in": "query",
+            "name": "bbox",
+            "required": true,
+            "schema": {
+              "description": "west,south,east,north",
+              "maxLength": 100,
+              "title": "Bbox",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "30d",
+              "enum": [
+                "24h",
+                "7d",
+                "30d",
+                "90d"
+              ],
+              "title": "Window",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Public Incidents Api V1 Public Incidents Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Incidents",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/incidents/{incident_id}": {
+      "get": {
+        "operationId": "public_incident_detail_api_v1_public_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Public Incident Detail Api V1 Public Incidents  Incident Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Incident Detail",
         "tags": [
           "public"
         ]

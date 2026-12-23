@@ -14,9 +14,10 @@ from app.application.geometry import geometry_to_point
 from app.application.scoring import civic_pressure
 from app.domain.core_models import Alert, IncidentObservation, MediaAsset, ObservationMedia
 from app.domain.enums import ApprovalState, PublicVerificationState, PublicVisibilityState
-from app.domain.models import Incident, Observation
+from app.domain.models import Incident
 from app.domain.report_categories import report_category
 from app.infrastructure.database import get_db
+from app.infrastructure.media_links import signed_download
 
 router = APIRouter(tags=["public"])
 
@@ -29,19 +30,47 @@ PUBLIC_STATES = (
 )
 
 
-async def _public_media(session: AsyncSession, incident_id: object) -> list[str]:
-    result = await session.execute(
-        select(MediaAsset.public_storage_key)
-        .join(ObservationMedia, ObservationMedia.media_asset_id == MediaAsset.id)
-        .join(Observation, Observation.id == ObservationMedia.observation_id)
-        .join(IncidentObservation, IncidentObservation.observation_id == Observation.id)
-        .where(
-            IncidentObservation.incident_id == incident_id,
-            MediaAsset.public_storage_key.is_not(None),
-            MediaAsset.privacy_processing_state == "COMPLETE",
+#: How long a public photo link works.
+PUBLIC_PHOTO_SECONDS = 300
+
+
+async def public_photos(session: AsyncSession, incident_id: object) -> list[dict[str, Any]]:
+    """Report photos staff chose to show publicly, as short-lived signed links."""
+    rows = (
+        (
+            await session.execute(
+                select(MediaAsset)
+                .join(ObservationMedia, ObservationMedia.media_asset_id == MediaAsset.id)
+                .join(
+                    IncidentObservation,
+                    IncidentObservation.observation_id == ObservationMedia.observation_id,
+                )
+                .where(
+                    IncidentObservation.incident_id == incident_id,
+                    MediaAsset.shown_publicly.is_(True),
+                    ~MediaAsset.processing_state.startswith("REJECTED"),
+                )
+                .order_by(MediaAsset.shown_publicly_at, MediaAsset.id)
+                .distinct()
+            )
         )
+        .scalars()
+        .all()
     )
-    return [value for value in result.scalars().all() if value]
+    photos = []
+    for asset in rows:
+        url, expires = signed_download(
+            asset.public_storage_key or asset.storage_key, PUBLIC_PHOTO_SECONDS
+        )
+        photos.append(
+            {"id": str(asset.id), "url": url, "expires_at": expires, "mime_type": asset.mime_type}
+        )
+    return photos
+
+
+async def _public_media(session: AsyncSession, incident_id: object) -> list[str]:
+    """Signed links to the photos staff chose to show publicly."""
+    return [photo["url"] for photo in await public_photos(session, incident_id)]
 
 
 async def _serialize(session: AsyncSession, incident: Incident) -> dict[str, Any]:

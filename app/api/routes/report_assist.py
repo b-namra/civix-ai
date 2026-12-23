@@ -401,6 +401,8 @@ async def my_report_timeline(
 
 class ReporterNote(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+    #: Also show it on the public incident page. Reporters see it either way.
+    public: bool = False
 
 
 @router.post("/incidents/{incident_id}/reporter-notes", status_code=201)
@@ -426,7 +428,7 @@ async def add_reporter_note(
         actor=str(principal.user_id),
         actor_user_id=principal.user_id,
         explanation=text,
-        event_metadata={"visible_to_reporter": True},
+        event_metadata={"visible_to_reporter": True, "public": payload.public},
         timestamp=datetime.now(UTC),
     )
     session.add(event)
