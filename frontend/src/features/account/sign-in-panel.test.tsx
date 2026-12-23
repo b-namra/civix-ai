@@ -4,12 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SignInPanel } from "./sign-in-panel";
 
-const areas = { areas: [
-  { municipality: { code: "LMC", name: "Lalitpur Metropolitan City" } },
-  { municipality: { code: "BMC", name: "Bhaktapur Municipality" } },
-  { municipality: { code: "KMC", name: "Kathmandu Metropolitan City" } },
-  { municipality: null },
-] };
+const areas = [
+  { code: "LMC", name: "Lalitpur Metropolitan City", boundary_loaded: false, wards: 0 },
+  { code: "BMC", name: "Bhaktapur Municipality", boundary_loaded: false, wards: 0 },
+  { code: "KMC", name: "Kathmandu Metropolitan City", boundary_loaded: false, wards: 0 },
+];
 let calls: Array<{ url: string; body?: string }>;
 function serve(over: (url: string) => Response | undefined = () => undefined) {
   calls = [];
@@ -60,7 +59,7 @@ it("explains a username with spaces and blocks sending", async () => {
 });
 
 it("still lets people sign up when the list cannot load", async () => {
-  serve((url) => (url.includes("/overview") ? new Response("{}", { status: 503 }) : undefined)); view();
+  serve((url) => (url.includes("/municipalities") ? new Response("{}", { status: 503 }) : undefined)); view();
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   expect(await screen.findByText(/Could not load the list/)).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Username"), "asha_k");

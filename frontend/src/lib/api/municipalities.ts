@@ -10,21 +10,10 @@ export function shortMunicipalityName(name: string): string {
   return short || name;
 }
 
-/**
- * The municipalities the server knows, by name. There is no list endpoint, so this reads the
- * `areas` of the public /overview (without the road layer, which is the slow part).
- */
+/** GET /municipalities: public, every municipality by name. Sign-up sends the `code`. */
 export async function listMunicipalities(signal?: AbortSignal): Promise<MunicipalityChoice[]> {
-  const body = await apiRequest<{ areas?: Array<{ municipality: MunicipalityChoice | null }> }>(
-    "/overview?include_layer=false&window=24h", { signal: signal ?? AbortSignal.timeout(20_000) },
-  );
-  const seen = new Set<string>();
-  const out: MunicipalityChoice[] = [];
-  for (const area of body.areas ?? []) {
-    const m = area.municipality;
-    if (m && !seen.has(m.code)) { seen.add(m.code); out.push({ code: m.code, name: m.name }); }
-  }
-  return out.sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
+  const rows = await apiRequest<Array<{ code: string; name: string }>>("/municipalities", { signal: signal ?? AbortSignal.timeout(15_000) });
+  return rows.map((m) => ({ code: m.code, name: m.name })).sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
 }
 
 const EARTH_M = 6_371_000;

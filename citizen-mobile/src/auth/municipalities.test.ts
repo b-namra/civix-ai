@@ -9,20 +9,18 @@ const centres = [
 ];
 
 describe("sign-up municipality choices", () => {
-  it("lists municipalities by short name, once each, without the road layer", async () => {
+  it("lists municipalities from GET /municipalities by short name", async () => {
     const urls: string[] = [];
     const fetchImpl = (async (url: string) => {
       urls.push(url);
-      return json({ areas: [
-        { municipality: { code: "LMC", name: "Lalitpur Metropolitan City" } },
-        { municipality: { code: "KMC", name: "Kathmandu Metropolitan City" } },
-        { municipality: { code: "KMC", name: "Kathmandu Metropolitan City" } },
-        { municipality: null },
-      ] });
+      return json([
+        { code: "LMC", name: "Lalitpur Metropolitan City", boundary_loaded: false, wards: 0 },
+        { code: "KMC", name: "Kathmandu Metropolitan City", boundary_loaded: false, wards: 0 },
+      ]);
     }) as unknown as typeof fetch;
     const list = await fetchMunicipalities("http://api/v1", fetchImpl);
     expect(list.map((m) => shortMunicipalityName(m.name))).toEqual(["Kathmandu", "Lalitpur"]);
-    expect(urls[0]).toContain("include_layer=false");
+    expect(urls[0]).toBe("http://api/v1/municipalities");
   });
   it("rejects when the server fails, so the form can fall back to the default", async () => {
     const fetchImpl = (async () => json({}, 503)) as unknown as typeof fetch;

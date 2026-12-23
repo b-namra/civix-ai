@@ -29,30 +29,16 @@ async function getJson<T>(url: string, fetchImpl: Fetch, timeoutMs: number): Pro
   }
 }
 
-/**
- * The municipalities the server knows. There is no list endpoint, so this reads the `areas` of
- * the public /overview, without its road layer (the slow part).
- */
+/** GET /municipalities: public, every municipality by name. Sign-up sends the `code`. */
 export async function fetchMunicipalities(
   apiUrl: string,
   fetchImpl: Fetch = (...args) => fetch(...args),
-  timeoutMs = 20_000,
+  timeoutMs = 15_000,
 ): Promise<MunicipalityChoice[]> {
-  const body = await getJson<{ areas?: { municipality: MunicipalityChoice | null }[] }>(
-    `${apiUrl}/overview?include_layer=false&window=24h`,
-    fetchImpl,
-    timeoutMs,
-  );
-  const seen = new Set<string>();
-  const out: MunicipalityChoice[] = [];
-  for (const area of body.areas ?? []) {
-    const m = area.municipality;
-    if (m && !seen.has(m.code)) {
-      seen.add(m.code);
-      out.push({ code: m.code, name: m.name });
-    }
-  }
-  return out.sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
+  const rows = await getJson<{ code: string; name: string }[]>(`${apiUrl}/municipalities`, fetchImpl, timeoutMs);
+  return rows
+    .map((m) => ({ code: m.code, name: m.name }))
+    .sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
 }
 
 export function distanceM(a: Point, b: Point): number {
