@@ -109,6 +109,25 @@ it("stops waiting for a request that never answers, and offers a retry", async (
   } finally { overviewTimeout.ms = 30_000; }
 });
 
+it("while the road map loads, says so, shows no road numbers, and fills in by itself", async () => {
+  let loading = true;
+  serve(() => new Response(JSON.stringify(loading
+    ? overview({ roads: { network_available: false, loading: true, statuses: { CLOSED: zero, RESTRICTED: zero, LIKELY_BLOCKED: zero, CAUTION: zero, FLOOD_PRONE: zero }, layer: null } })
+    : overview()), { status: 200 }));
+  overviewTimeout.loadingPollMs = 80;
+  try {
+    view();
+    expect(await screen.findByText(/Road status is loading/)).toBeInTheDocument();
+    const now = screen.getByRole("region", { name: "Kathmandu now" });
+    expect(within(now).getAllByText("—")).toHaveLength(3); // never "0 roads closed"
+    expect(screen.queryByText("No problems reported right now")).not.toBeInTheDocument();
+    expect(screen.getByText(/Ring Road/)).toBeInTheDocument(); // closures from the database still show
+    loading = false;
+    expect(await screen.findByText("2", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Road status is loading/)).not.toBeInTheDocument();
+  } finally { overviewTimeout.loadingPollMs = 3_000; }
+});
+
 it("switches to Nepali", async () => {
   serve(() => new Response(JSON.stringify(overview()), { status: 200 }));
   const user = userEvent.setup();

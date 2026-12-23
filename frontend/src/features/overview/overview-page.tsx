@@ -8,7 +8,7 @@ import { CitizenBar } from "@/components/shell/citizen-bar";
 import { Button, Card, Chip, EmptyState, ErrorState } from "@/components/ui/kit";
 import { formatClock, formatWhen } from "@/features/road-updates/geo";
 import { isDemoData } from "@/lib/api/client";
-import { getOverview, isOverviewTimeout, OVERVIEW_CATEGORIES, type Overview, type OverviewArea, type OverviewWindow } from "@/lib/api/overview";
+import { getOverview, isOverviewTimeout, OVERVIEW_CATEGORIES, overviewTimeout, type Overview, type OverviewArea, type OverviewWindow } from "@/lib/api/overview";
 import { searchPlaces } from "@/lib/api/places";
 import { useIsDesktop } from "@/features/ride/use-media";
 import { useT, type WordKey } from "@/lib/i18n";
@@ -23,7 +23,7 @@ const CATEGORY_NE: Record<string, string> = { ROAD_DAMAGE: "सडक बिग�
 const STATUS_WORD: Record<string, WordKey> = { CLOSED: "closed", LIKELY_BLOCKED: "likelyBlocked", CAUTION: "caution", RESTRICTED: "caution", FLOOD_PRONE: "flood" };
 const WINDOWS: Array<[OverviewWindow, WordKey]> = [["24h", "last24h"], ["7d", "last7d"], ["30d", "last30d"]];
 
-function Stat({ value, label, colour }: { value: number; label: string; colour?: string }) {
+function Stat({ value, label, colour }: { value: number | string; label: string; colour?: string }) {
   return <div className="flex min-w-0 flex-1 flex-col rounded-xl bg-canvas px-3 py-2">
     <span className="text-2xl font-black tabular-nums" style={colour ? { color: colour } : undefined}>{value}</span>
     <span className="text-xs font-semibold text-ink-muted">{label}</span>
@@ -41,10 +41,11 @@ function NowCard({ o }: { o: Overview }) {
         <h2 className="text-lg font-black">{t("kathmanduNow")}</h2>
         <span className="text-xs text-ink-muted">{t("updated")} {stamp(o.generated_at)}</span>
       </div>
+      {sum.roadsLoading && <p role="status" className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-amber-700 border-t-transparent" aria-hidden />{t("roadsLoadingLine")}</p>}
       <div className="flex gap-2">
-        <Stat value={sum.closed} label={t("roadsClosed")} colour={ROAD_COLOURS.CLOSED} />
-        <Stat value={sum.likelyBlocked} label={t("roadsLikely")} colour={ROAD_COLOURS.LIKELY_BLOCKED} />
-        <Stat value={sum.caution} label={t("roadsCaution")} colour={ROAD_COLOURS.CAUTION} />
+        <Stat value={sum.roadsLoading ? "—" : sum.closed} label={t("roadsClosed")} colour={ROAD_COLOURS.CLOSED} />
+        <Stat value={sum.roadsLoading ? "—" : sum.likelyBlocked} label={t("roadsLikely")} colour={ROAD_COLOURS.LIKELY_BLOCKED} />
+        <Stat value={sum.roadsLoading ? "—" : sum.caution} label={t("roadsCaution")} colour={ROAD_COLOURS.CAUTION} />
       </div>
       <div className="flex items-center gap-2 rounded-xl bg-canvas px-3 py-2 text-sm"><Bell size={16} className="text-brand-600" aria-hidden /><b className="tabular-nums">{sum.alerts}</b> {t("activeAlerts")}</div>
       <div className="flex flex-col gap-1 rounded-xl bg-canvas px-3 py-2 text-sm">
@@ -82,12 +83,12 @@ function Upcoming({ o, onShow }: { o: Overview; onShow: (focus: Omit<MapFocus, "
   </section>;
 }
 
-function AreaRow({ name, area, onZoom, indent }: { name: string; area: OverviewArea | (Omit<OverviewArea, "municipality" | "wards" | "wards_loaded">); onZoom: () => void; indent?: boolean }) {
+function AreaRow({ name, area, onZoom, indent, roadsLoading }: { roadsLoading?: boolean; name: string; area: OverviewArea | (Omit<OverviewArea, "municipality" | "wards" | "wards_loaded">); onZoom: () => void; indent?: boolean }) {
   const { t } = useT();
   return <li><button type="button" onClick={onZoom} className={`flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50 ${indent ? "ml-4 w-[calc(100%-1rem)]" : ""}`}>
     <MapPin size={16} className="shrink-0 text-brand-600" aria-hidden />
     <span className="min-w-0 flex-1"><b className="block truncate text-sm">{name}</b>
-      <span className="block text-xs text-ink-muted">{area.open_incidents.total} {t("openIncidents")} · {area.roads_not_ok.total} {t("roadsNotOk")} · {warningsTotal(area)} {t("warningsWord")}</span></span>
+      <span className="block text-xs text-ink-muted">{area.open_incidents.total} {t("openIncidents")} · {roadsLoading ? `— ${t("roadsNotOk")}` : `${area.roads_not_ok.total} ${t("roadsNotOk")}`} · {warningsTotal(area)} {t("warningsWord")}</span></span>
   </button></li>;
 }
 
@@ -99,8 +100,8 @@ function Areas({ o, onZoom }: { o: Overview; onZoom: (name: string) => void }) {
     {areas.length === 0 && <Card><p className="text-sm text-ink-muted">{t("areasEmpty")}</p></Card>}
     <ul className="flex flex-col gap-2">
       {areas.map((a) => <li key={a.municipality?.code ?? "outside"} className="flex flex-col gap-2">
-        <ul><AreaRow name={a.municipality?.name ?? "Outside the loaded boundaries"} area={a} onZoom={() => a.municipality && onZoom(a.municipality.name)} /></ul>
-        {a.wards.length > 0 && <ul className="flex flex-col gap-2">{a.wards.map((w) => <AreaRow key={w.ward.code} indent name={`Ward ${w.ward.name}`} area={w} onZoom={() => onZoom(`${a.municipality?.name ?? ""} ${w.ward.name}`)} />)}</ul>}
+        <ul><AreaRow roadsLoading={o.roads.loading === true} name={a.municipality?.name ?? "Outside the loaded boundaries"} area={a} onZoom={() => a.municipality && onZoom(a.municipality.name)} /></ul>
+        {a.wards.length > 0 && <ul className="flex flex-col gap-2">{a.wards.map((w) => <AreaRow key={w.ward.code} indent roadsLoading={o.roads.loading === true} name={`Ward ${w.ward.name}`} area={w} onZoom={() => onZoom(`${a.municipality?.name ?? ""} ${w.ward.name}`)} />)}</ul>}
       </li>)}
     </ul>
   </section>;
@@ -136,7 +137,7 @@ export function OverviewPage() {
   const [view, setView] = useState<Box | null>(null);
   const [pinId, setPinId] = useState<string>();
   const mapBox = useRef<HTMLDivElement>(null);
-  const query = useQuery({ queryKey: ["overview", category, window], queryFn: ({ signal }) => getOverview({ category, window }, signal), enabled: !isDemoData, retry: (count, error) => count < 1 && !isOverviewTimeout(error), staleTime: 60_000, refetchInterval: 120_000, placeholderData: (previous) => previous });
+  const query = useQuery({ queryKey: ["overview", category, window], queryFn: ({ signal }) => getOverview({ category, window }, signal), enabled: !isDemoData, retry: (count, error) => count < 1 && !isOverviewTimeout(error), staleTime: 60_000, refetchInterval: (q) => (q.state.data?.roads.loading ? overviewTimeout.loadingPollMs : 120_000), placeholderData: (previous) => previous });
   const data = query.data;
   // Single problems appear only when the map is zoomed in to street level.
   const pinsQuery = useQuery({ queryKey: ["public-pins", view ? boxKey(view) : null, category, window], queryFn: ({ signal }) => getPublicPins(view as Box, { category, window: window === "24h" ? "24h" : window === "7d" ? "7d" : "30d" }, signal), enabled: !isDemoData && !!view, retry: false, staleTime: 30_000, refetchInterval: 60_000, placeholderData: (previous) => previous });

@@ -11,6 +11,8 @@ export interface NowSummary {
   alerts: number;
   rain: { state: RainState; places: number };
   /** Nothing to report at all: no road is affected, no alert, no heat cell, nothing upcoming. */
+  /** The server is still loading the road map: road figures must not read as zero. */
+  roadsLoading: boolean;
   quiet: boolean;
 }
 
@@ -22,9 +24,10 @@ export function summarise(o: Overview): NowSummary {
   const alerts = o.warnings.official_alerts.length;
   return {
     closed, likelyBlocked, caution, alerts,
+    roadsLoading: o.roads.loading === true,
     floodRaining: s.FLOOD_PRONE.raining_count ?? 0,
     rain: { state, places },
-    quiet: closed + likelyBlocked + caution + alerts + o.heatmap.cells.length + o.warnings.scheduled_closures.items.length + places === 0,
+    quiet: o.roads.loading !== true && closed + likelyBlocked + caution + alerts + o.heatmap.cells.length + o.warnings.scheduled_closures.items.length + places === 0,
   };
 }
 

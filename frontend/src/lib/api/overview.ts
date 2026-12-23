@@ -55,6 +55,8 @@ export interface Overview {
   heatmap: { cell_m: number; min_cell_count: number; cells: HeatCell[]; hidden_cells: number };
   roads: {
     network_available: boolean;
+    /** True while the server is still loading the road map. The road figures are then not final. */
+    loading?: boolean;
     statuses: Record<Exclude<OverviewRoadStatus, "FLOOD_PRONE">, RoadCount> & { FLOOD_PRONE: RoadCount & { raining_count?: number; rain_available?: boolean } };
     layer: { type: "FeatureCollection"; truncated: boolean; features: RoadFeature[] } | null;
   };
@@ -67,7 +69,7 @@ export interface Overview {
 }
 
 /** How long one overview request may take before the page stops waiting. Tests shorten it. */
-export const overviewTimeout = { ms: 30_000 };
+export const overviewTimeout = { ms: 30_000, loadingPollMs: 3_000 };
 
 /** True when the request ran out of time, as opposed to the API answering with an error. */
 export function isOverviewTimeout(error: unknown): boolean {

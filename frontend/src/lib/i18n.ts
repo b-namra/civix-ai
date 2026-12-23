@@ -84,6 +84,7 @@ const WORDS = {
   scheduledLine: { en: "Scheduled closure", ne: "तोकिएको बन्द" },
   overviewLoading: { en: "Loading the city overview. The first load can take a few seconds.", ne: "सहरको अवस्था लोड हुँदैछ। पहिलो पटक केही सेकेन्ड लाग्न सक्छ।" },
   overviewUnavailable: { en: "The city overview is unavailable right now", ne: "सहरको अवस्था अहिले उपलब्ध छैन" },
+  roadsLoadingLine: { en: "Road status is loading. The numbers below will fill in by themselves.", ne: "सडकको अवस्था लोड हुँदैछ। तलका संख्या आफैं भरिनेछन्।" },
   overviewSlowHelp: { en: "The city overview is taking too long to answer. The map and routes still work. Try again in a moment.", ne: "सहरको अवस्था आउन धेरै समय लाग्यो। नक्सा र यात्रा योजना चलिरहेका छन्। केही बेरमा फेरि प्रयास गर्नुहोस्।" },
   overviewUnavailableHelp: { en: "The map and routes still work. Try again in a moment.", ne: "नक्सा र यात्रा योजना चलिरहेका छन्। केही बेरमा फेरि प्रयास गर्नुहोस्।" },
   tryAgain: { en: "Try again", ne: "फेरि प्रयास गर्नुहोस्" },
