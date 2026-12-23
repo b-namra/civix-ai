@@ -752,6 +752,22 @@
         "title": "IncidentReviewCreate",
         "type": "object"
       },
+      "IncidentStatus": {
+        "description": "Append-only lifecycle states of an incident.\n\nThe lifecycle is intentionally linear-ish but allows for REOPENED and\nDISMISSED terminal-ish states. Every transition is recorded in\n:class:`IncidentEvent` so the state machine remains auditable.",
+        "enum": [
+          "DETECTED",
+          "UNVERIFIED",
+          "VERIFIED",
+          "ACKNOWLEDGED",
+          "ASSIGNED",
+          "IN_PROGRESS",
+          "RESOLVED",
+          "REOPENED",
+          "DISMISSED"
+        ],
+        "title": "IncidentStatus",
+        "type": "string"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1994,6 +2010,39 @@
         ],
         "title": "RegisterRequest",
         "type": "object"
+      },
+      "Reject": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/RejectReason"
+          }
+        },
+        "required": [
+          "reason_code",
+          "reason"
+        ],
+        "title": "Reject",
+        "type": "object"
+      },
+      "RejectReason": {
+        "enum": [
+          "DUPLICATE",
+          "NOT_A_PROBLEM",
+          "ALREADY_FIXED",
+          "OUTSIDE_AREA",
+          "NOT_OUR_RESPONSIBILITY",
+          "INSUFFICIENT_INFORMATION",
+          "ABUSIVE_OR_SPAM",
+          "OTHER"
+        ],
+        "title": "RejectReason",
+        "type": "string"
       },
       "ReplayRequest": {
         "additionalProperties": false,
@@ -3436,6 +3485,18 @@
         ],
         "title": "SelectResponse",
         "type": "object"
+      },
+      "Sort": {
+        "enum": [
+          "priority",
+          "severity",
+          "due",
+          "oldest",
+          "newest",
+          "reports"
+        ],
+        "title": "Sort",
+        "type": "string"
       },
       "StartWorkCreate": {
         "properties": {
@@ -6127,6 +6188,66 @@
         ]
       }
     },
+    "/api/v1/incidents/{incident_id}/inspector": {
+      "get": {
+        "operationId": "inspector_api_v1_incidents__incident_id__inspector_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Inspector Api V1 Incidents  Incident Id  Inspector Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspector",
+        "tags": [
+          "staff-work"
+        ]
+      }
+    },
     "/api/v1/incidents/{incident_id}/me-too": {
       "post": {
         "operationId": "me_too_api_v1_incidents__incident_id__me_too_post",
@@ -6193,6 +6314,76 @@
         "summary": "Me Too",
         "tags": [
           "report-assist"
+        ]
+      }
+    },
+    "/api/v1/incidents/{incident_id}/reject": {
+      "post": {
+        "operationId": "reject_api_v1_incidents__incident_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reject Api V1 Incidents  Incident Id  Reject Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject",
+        "tags": [
+          "staff-work"
         ]
       }
     },
@@ -10723,6 +10914,265 @@
         "summary": "Stretch Assessment",
         "tags": [
           "routing"
+        ]
+      }
+    },
+    "/api/v1/staff/dashboard": {
+      "get": {
+        "operationId": "dashboard_api_v1_staff_dashboard_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Dashboard Api V1 Staff Dashboard Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dashboard",
+        "tags": [
+          "staff-work"
+        ]
+      }
+    },
+    "/api/v1/staff/queue": {
+      "get": {
+        "operationId": "queue_api_v1_staff_queue_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/IncidentStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Report or incident category",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Report or incident category",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "Ward code",
+            "in": "query",
+            "name": "ward",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ward code",
+              "title": "Ward"
+            }
+          },
+          {
+            "in": "query",
+            "name": "office",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Office"
+            }
+          },
+          {
+            "in": "query",
+            "name": "team",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "in": "query",
+            "name": "overdue",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "needs_review",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Needs Review"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Sort",
+              "default": "priority"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Queue Api V1 Staff Queue Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue",
+        "tags": [
+          "staff-work"
         ]
       }
     },

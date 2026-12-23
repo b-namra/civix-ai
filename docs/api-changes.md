@@ -681,6 +681,60 @@ never shown.
 and quiet hours (§14). The note is audit-logged. Migration `0017_report_updates`
 allows the new alert kind.
 
+## 16. Staff queue, dashboard, inspector and reject (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /staff/queue` | staff (viewer and up) | `{"total", "truncated", "items": [...], "sla_note"}` |
+| `GET /staff/dashboard` | staff | summary numbers (below) |
+| `GET /incidents/{id}/inspector` | staff | one incident with its reports, photos and AI results |
+| `POST /incidents/{id}/reject` | staff who verify or resolve | `{"incident_id", "status": "DISMISSED", "reason_code", "reporters_notified"}` |
+
+**Queue filters:** `status` (repeatable; default every open status), `category`
+(repeatable, report or incident category), `ward` (ward code; needs boundaries loaded),
+`office`, `team`, `overdue`, `needs_review` (unverified, or waiting for a merge
+decision), `sort` (`priority` default, `severity`, `due`, `oldest`, `newest`,
+`reports`), `limit`, `offset`. Merged incidents are left out. Each item: `id`,
+`category`, `report_category`, `subtype`, `status`, `operational_status`,
+`needs_review`, `severity`, `priority`, `confidence`, `report_count`,
+`first_seen_at`, `last_seen_at`, `latitude`, `longitude`, `ward {code, name}`, `team`,
+`office`, `public_state`, `sla`.
+
+**Service targets (`sla`):** `{"due_at", "target_hours", "source": "ASSIGNMENT" |
+"TARGET" | "NONE", "state": "ON_TIME" | "DUE_SOON" | "OVERDUE" | "MET" | "MISSED" | null}`.
+The due time is the one given at assignment, otherwise first seen plus the target
+for the report category and severity (high 0.7 and up, medium 0.4 and up, low).
+Default hours to fix (starting values, not calibrated): road damage 48/168/336,
+garbage 24/48/72, illegal dumping 48/96/168, waterlogging 12/24/48, obstruction
+6/24/48, other 72/168/336. A municipality can override them in
+`configuration.sla_hours`, e.g. `{"garbage": {"high": 12}}`. `DUE_SOON` means a
+quarter of the target (at least 2 hours) or less is left.
+
+**Dashboard:** `generated_at`, `open_total`, `open_by_status`, `needs_review`,
+`overdue`, `due_soon`, `due_today` (Kathmandu day), `new_24h`, and `last_30_days`:
+`resolved`, `sla_met`, `sla_missed`, `hours_to_verify` and `hours_to_resolve`
+(`{count, mean, median}`).
+
+**Inspector:** `incident` (as a queue item), `ai` (`predicted_category`,
+`confidence`, `agrees_with_category`, `visual_severity`, `analyses`,
+`photo_ai_off_reason`), `reports` (each with `observation_id`, `received_at`, `via`,
+`source_type`, `reported_category`, `description`, `photos` [`media_asset_id`, `url`,
+`mime_type`], `photo_ai`, `ai_analysis` [`predicted_category`, `confidence`,
+`visual_severity`, `detections`, `model_version`], `grouping` [`decision`, `score`,
+`reasons`, `linked_by_staff`]), `photos_shown`, `duplicate_candidates` (`incident_id`,
+`score`, `reasons`, `distance_m`, `signal_count`) and `pending_merge_review`. Photo
+links are signed and short-lived, and only roles that may see sensitive evidence
+get them (`photos_shown`); others get `url: null`.
+
+**Reject:** body `{"reason_code", "reason"}`. Codes: `DUPLICATE`, `NOT_A_PROBLEM`,
+`ALREADY_FIXED`, `OUTSIDE_AREA`, `NOT_OUR_RESPONSIBILITY`, `INSUFFICIENT_INFORMATION`,
+`ABUSIVE_OR_SPAM`, `OTHER`. The reason (5 to 1000 characters) is what reporters are
+told. The incident becomes `DISMISSED`, is hidden from the public map
+(`SUPPRESSED`), and every reporter gets a `REPORT_UPDATE` alert (`data.update:
+"REJECTED"`) with the code's label and the reason in English and Nepali. Their
+timeline shows a `rejected` step with `note` and `reason_code`. Audit-logged.
+`409` if it is already resolved, dismissed or merged.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
