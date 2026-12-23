@@ -7,6 +7,9 @@ import { readDeviceFix } from "../report/deviceLocation";
 import { isLowAccuracy, type Fix, type FixResult } from "../report/location";
 import type { SendResult } from "../useReports";
 import type { StoredReport } from "../report/queue";
+import type { MyReport } from "../report/status";
+import { GeoMap } from "../components/GeoMap";
+import { PhotoAiCard, aiPending } from "./PhotoAiCard";
 import { reportCategories, shared, SignInPrompt, t } from "./shared";
 
 type Step = "form" | "sending" | "done";
@@ -25,6 +28,8 @@ export function ReportScreen({
   submit,
   onOpenAccount,
   onViewMine,
+  mine,
+  onRefresh,
 }: {
   locale: Locale;
   signedIn: boolean;
@@ -32,6 +37,9 @@ export function ReportScreen({
   submit: (report: StoredReport) => Promise<SendResult>;
   onOpenAccount: () => void;
   onViewMine: () => void;
+  /** The signed-in person's reports, to find this one's photo check. */
+  mine: MyReport[];
+  onRefresh: () => Promise<void>;
 }) {
   const say = t(locale);
   const [step, setStep] = useState<Step>("form");
@@ -43,6 +51,9 @@ export function ReportScreen({
   const [category, setCategory] = useState("ROAD_DAMAGE");
   const [fix, setFix] = useState<FixResult | "finding">("finding");
   const [result, setResult] = useState<SendResult>();
+  // Where the report goes: the phone's GPS, or a pin the person drops on the map.
+  const [where, setWhere] = useState<"gps" | "pin">("gps");
+  const [pin, setPin] = useState<{ lat: number; lon: number; at: number }>();
 
   // First reading when the screen opens; the state starts as "finding".
   useEffect(() => {
@@ -57,6 +68,21 @@ export function ReportScreen({
     setFix(await readDeviceFix());
   }, []);
 
+  // After a report is sent, look for the photo check's answer for a minute.
+  const sentOk = step === "done" && result?.state === "sent";
+  const sentReport = mine.find((item) => item.clientId === clientId);
+  const waiting = sentOk && Boolean(photo) && (!sentReport || aiPending(sentReport.photoAi));
+  useEffect(() => {
+    if (!waiting) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      void onRefresh();
+      if (tries >= 12) clearInterval(timer);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [waiting, onRefresh]);
+
   const pick = async (camera: boolean) => {
     setPhotoProblem(undefined);
     const picked = await capturePhoto(camera, clientId);
@@ -67,7 +93,11 @@ export function ReportScreen({
     else if (picked.reason === "failed") setPhotoProblem("photoFailed");
   };
 
-  const position: Fix | undefined = typeof fix === "object" && fix.ok ? fix.fix : undefined;
+  const gpsPosition: Fix | undefined = typeof fix === "object" && fix.ok ? fix.fix : undefined;
+  const position: Fix | undefined =
+    where === "pin"
+      ? pin && { latitude: pin.lat, longitude: pin.lon, accuracyM: null, timestamp: pin.at }
+      : gpsPosition;
   const enoughToSend = Boolean(photo) || description.trim().length >= 4;
 
   const send = async () => {
@@ -93,6 +123,8 @@ export function ReportScreen({
     setCapturedAt(undefined);
     setDescription("");
     setResult(undefined);
+    setPin(undefined);
+    setWhere("gps");
     setStep("form");
     void findPosition();
   };
@@ -129,6 +161,13 @@ export function ReportScreen({
         </Text>
         {sent && result.demo && <Text style={shared.error}>{say("resultDemo")}</Text>}
         {!signedIn && !(sent && result.demo) && <SignInPrompt locale={locale} onPress={onOpenAccount} />}
+        {sent && !result.demo && photo && (
+          sentReport?.photoAi ? (
+            <PhotoAiCard locale={locale} ai={sentReport.photoAi} />
+          ) : (
+            <Text style={shared.meta}>{say("aiPending")}</Text>
+          )
+        )}
         <PrimaryButton label={say("viewMyReports")} onPress={onViewMine} />
         <PrimaryButton label={say("reportAnother")} onPress={again} secondary />
       </ScrollView>
@@ -200,17 +239,49 @@ export function ReportScreen({
         style={[shared.input, { minHeight: 70 }]}
       />
 
-      <View style={shared.card}>
-        <Text style={shared.title}>⌖ {say("gpsTitle")}</Text>
-        {gps}
-        {fix !== "finding" && !fix.ok && (
-          <PrimaryButton label={say("gpsRetry")} onPress={findPosition} secondary />
-        )}
-        {fix !== "finding" && fix.ok && isLowAccuracy(fix.fix) && (
-          <PrimaryButton label={say("gpsRetry")} onPress={findPosition} secondary />
-        )}
+      <Text style={shared.label}>{say("reportWhere")}</Text>
+      <View style={styles.chips}>
+        {(["gps", "pin"] as const).map((choice) => (
+          <Pressable
+            key={choice}
+            onPress={() => setWhere(choice)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: where === choice }}
+            style={[styles.chip, where === choice && styles.chipOn]}
+          >
+            <Text style={where === choice ? styles.chipTextOn : styles.chipText}>
+              {say(choice === "gps" ? "whereGps" : "wherePin")}
+            </Text>
+          </Pressable>
+        ))}
       </View>
+      {where === "gps" ? (
+        <View style={shared.card}>
+          <Text style={shared.title}>⌖ {say("gpsTitle")}</Text>
+          {gps}
+          {fix !== "finding" && (!fix.ok || isLowAccuracy(fix.fix)) && (
+            <PrimaryButton label={say("gpsRetry")} onPress={findPosition} secondary />
+          )}
+        </View>
+      ) : (
+        <View style={shared.card}>
+          <Text style={shared.meta}>
+            {pin ? say("pinPlaced", { lat: pin.lat.toFixed(4), lon: pin.lon.toFixed(4) }) : say("pinDrop")}
+          </Text>
+          <View style={styles.pinMap}>
+            <GeoMap
+              label="Report location map"
+              pins={pin ? [{ id: "pin", lat: pin.lat, lon: pin.lon, color: "#d92d3a" }] : []}
+              user={gpsPosition && { lat: gpsPosition.latitude, lon: gpsPosition.longitude }}
+              fit={pin ? [pin.lon - 0.004, pin.lat - 0.004, pin.lon + 0.004, pin.lat + 0.004] : gpsPosition ? [gpsPosition.longitude - 0.01, gpsPosition.latitude - 0.01, gpsPosition.longitude + 0.01, gpsPosition.latitude + 0.01] : null}
+              fitKey={gpsPosition ? "gps" : "none"}
+              onPress={(at) => setPin({ ...at, at: Date.now() })}
+            />
+          </View>
+        </View>
+      )}
 
+      {!position && <Text style={shared.meta}>{say("needLocation")}</Text>}
       {!enoughToSend && <Text style={shared.meta}>{say("needPhotoOrText")}</Text>}
       <PrimaryButton label={say("sendReport")} onPress={send} disabled={!position || !enoughToSend} />
     </ScrollView>
@@ -236,6 +307,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   photo: { width: "100%", height: "100%" },
+  pinMap: { height: 240, borderRadius: 12, overflow: "hidden" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     borderWidth: 1,

@@ -1,26 +1,28 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
-import * as Location from "expo-location";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { loadPublicSituation } from "./src/api/client";
-import { demoSituation } from "./src/data/demo";
 import { translate, type Locale } from "./src/i18n";
-import { citizenReducer, initialCitizenState } from "./src/state";
-import { AlertsScreen, MapScreen, ProfileScreen } from "./src/screens";
 import { AccountPanel } from "./src/screens/AccountPanel";
+import { AlertsTab } from "./src/screens/AlertsTab";
+import { HomeScreen } from "./src/screens/HomeScreen";
+import { MyAlerts } from "./src/screens/MyAlerts";
 import { MyReportsScreen } from "./src/screens/MyReportsScreen";
+import { Onboarding } from "./src/screens/Onboarding";
+import { ProfileTab } from "./src/screens/ProfileTab";
 import { ReportScreen } from "./src/screens/ReportScreen";
+import { RouteScreen } from "./src/screens/RouteScreen";
 import { auth, type Account } from "./src/auth";
 import { defaultTransport } from "./src/report/transport";
 import { useReports } from "./src/useReports";
 import { useAlerts } from "./src/alerts/useAlerts";
-import { MyAlerts } from "./src/screens/MyAlerts";
+import { useOverview } from "./src/overview/useOverview";
+import { DEFAULT_PREFS, loadPrefs, savePrefs, type Prefs } from "./src/prefs/store";
 import { palette } from "./src/components/ui";
-import type { AppTab, Coordinate, PublicSituation } from "./src/types";
 
-const tabs: { id: AppTab; mark: string }[] = [
-  { id: "map", mark: "⌖" },
+type Tab = "home" | "alerts" | "report" | "activity" | "profile";
+const tabs: { id: Tab; mark: string }[] = [
+  { id: "home", mark: "⌂" },
   { id: "alerts", mark: "◉" },
   { id: "report", mark: "+" },
   { id: "activity", mark: "↻" },
@@ -28,218 +30,186 @@ const tabs: { id: AppTab; mark: string }[] = [
 ];
 
 export default function App() {
-  const [state, dispatch] = useReducer(citizenReducer, initialCitizenState);
-  const [situation, setSituation] = useState<PublicSituation>(demoSituation);
-  const [locale, setLocale] = useState<Locale>("en");
-  const [lowBandwidth, setLowBandwidth] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<Tab>("home");
+  const [routing, setRouting] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const transport = useMemo(() => defaultTransport(), []);
   const reports = useReports(transport, account !== null);
   const myAlerts = useAlerts(transport.demo ? undefined : account?.username);
+  const city = useOverview();
+  const locale = prefs.locale;
 
-  // Pick up a session left from last time (it is checked with the server first).
-  useEffect(() => {
-    void auth.restore().then(setAccount);
-  }, []);
-
-  const goToAccount = () => dispatch({ type: "TAB", tab: "profile" });
-
-  useEffect(() => {
-    let active = true;
-    void loadPublicSituation()
-      .then((value) => {
-        if (active) {
-          setSituation(value);
-          dispatch({ type: "NETWORK", offline: value.cached });
-        }
-      })
-      .catch(() => {
-        if (active) dispatch({ type: "NETWORK", offline: true });
-      })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, []);
-  useEffect(() => {
-    void Location.getForegroundPermissionsAsync().then(async (permission) => {
-      if (permission.status !== "granted") {
-        dispatch({ type: "LOCATION", permission: "denied" });
-        return;
-      }
-      const current = await Location.getLastKnownPositionAsync();
-      dispatch({ type: "LOCATION", permission: "granted" });
-      if (current)
-        void loadPublicSituation(
-          current.coords.latitude,
-          current.coords.longitude,
-        ).then(setSituation);
+  const change = useCallback((patch: Partial<Prefs>) => {
+    setPrefs((old) => {
+      const next = { ...old, ...patch };
+      void savePrefs(next);
+      return next;
     });
   }, []);
-  const onLocation = (
-    permission: "granted" | "denied",
-    coordinate?: Coordinate,
-  ) => {
-    dispatch({ type: "LOCATION", permission });
-    if (coordinate)
-      void loadPublicSituation(coordinate.latitude, coordinate.longitude).then(
-        setSituation,
-      );
+
+  // Pick up what was saved last time: language, onboarding, and a session (checked with the server).
+  useEffect(() => {
+    void Promise.all([loadPrefs(), auth.restore()]).then(([saved, restored]) => {
+      setPrefs(saved);
+      setAccount(restored);
+      setReady(true);
+    });
+  }, []);
+
+  const accountPanel = (
+    <AccountPanel
+      locale={locale}
+      account={account}
+      onLogin={async (username, password) => setAccount(await auth.login(username, password))}
+      onRegister={async (input) => setAccount(await auth.register(input))}
+      onLogout={async () => {
+        await auth.logout();
+        setAccount(null);
+      }}
+    />
+  );
+  const goToAccount = () => setTab("profile");
+  const go = (next: Tab) => {
+    setRouting(false);
+    setTab(next);
   };
-  const openAlert = (alert: PublicSituation["alerts"][number]) =>
-    dispatch({
-      type: "ALERT",
-      alert,
-      incident: situation.incidents.find(
-        (item) => item.id === alert.incidentId,
-      ),
-      zone: situation.zones.find((item) => item.id === alert.zoneId),
-    });
+
+  if (!ready)
+    return (
+      <View style={styles.loading}>
+        <Text style={styles.loadingMark}>◎</Text>
+      </View>
+    );
 
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
         <View style={[styles.app, Platform.OS === "web" && styles.webApp]}>
-          <View style={styles.content} accessibilityLiveRegion="polite">
-            {loading && (
-              <View style={styles.loading}>
-                <Text style={styles.loadingMark}>◎</Text>
-                <Text style={styles.loadingText}>
-                  {translate(locale, "loadingPublic")}
-                </Text>
-              </View>
-            )}
-            {!loading && state.tab === "map" && (
-              <MapScreen
-                situation={situation}
-                locale={locale}
-                selectedZone={state.selectedZone}
-                selectedIncident={state.selectedIncident}
-                saferRoute={state.saferRoute}
-                locationPermission={state.locationPermission}
-                onLocation={onLocation}
-                onZone={(zone) => dispatch({ type: "ZONE", zone })}
-                onIncident={(incident) =>
-                  dispatch({ type: "INCIDENT", incident })
-                }
-                onSaferRoute={(enabled) => dispatch({ type: "ROUTE", enabled })}
-                onReport={() => dispatch({ type: "TAB", tab: "report" })}
-              />
-            )}
-            {!loading && state.tab === "alerts" && (
-              <AlertsScreen
-                alerts={situation.alerts}
-                locale={locale}
-                onAlert={openAlert}
-                header={
-                  transport.demo ? undefined : (
-                    <MyAlerts
-                      locale={locale}
-                      signedIn={account !== null}
-                      alerts={myAlerts}
-                      onOpenAccount={goToAccount}
-                    />
-                  )
-                }
-              />
-            )}
-            {!loading && state.tab === "report" && (
-              <ReportScreen
-                locale={locale}
-                signedIn={account !== null}
-                demo={transport.demo}
-                submit={reports.submit}
-                onOpenAccount={goToAccount}
-                onViewMine={() => dispatch({ type: "TAB", tab: "activity" })}
-              />
-            )}
-            {!loading && state.tab === "activity" && (
-              <MyReportsScreen
-                locale={locale}
-                signedIn={account !== null}
-                demo={transport.demo}
-                queued={reports.queued}
-                mine={reports.mine}
-                error={reports.mineError}
-                loading={reports.loading}
-                onRefresh={reports.refresh}
-                onRetry={reports.retryNow}
-                onDiscard={reports.discard}
-                onAnswer={reports.answer}
-                onOpenAccount={goToAccount}
-              />
-            )}
-            {!loading && state.tab === "profile" && (
-              <ProfileScreen
-                locale={locale}
-                onLocale={setLocale}
-                savedAreas={state.savedAreas}
-                onSave={(area) => dispatch({ type: "SAVE_AREA", area })}
-                lowBandwidth={lowBandwidth}
-                onLowBandwidth={setLowBandwidth}
-                locationDenied={state.locationPermission === "denied"}
-                accountPanel={
-                  <AccountPanel
-                    locale={locale}
-                    account={account}
-                    onLogin={async (username, password) =>
-                      setAccount(await auth.login(username, password))
-                    }
-                    onRegister={async (input) =>
-                      setAccount(await auth.register(input))
-                    }
-                    onLogout={async () => {
-                      await auth.logout();
-                      setAccount(null);
-                    }}
-                  />
-                }
-              />
-            )}
-          </View>
-          <View style={styles.tabBar} accessibilityRole="tablist">
-            {tabs.map((tab) => {
-              const active = state.tab === tab.id;
-              const isReport = tab.id === "report";
-              return (
-                <Pressable
-                  key={tab.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={translate(locale, tab.id)}
-                  onPress={() => dispatch({ type: "TAB", tab: tab.id })}
-                  style={[styles.tab, isReport && styles.reportTab]}
-                >
-                  <View
-                    style={[
-                      styles.tabMarkWrap,
-                      isReport && styles.reportMarkWrap,
-                      active && !isReport && styles.activeMarkWrap,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.tabMark,
-                        isReport && styles.reportMark,
-                        active && !isReport && styles.activeMark,
-                      ]}
-                    >
-                      {tab.mark}
-                    </Text>
-                  </View>
-                  <Text style={[styles.tabLabel, active && styles.activeLabel]}>
-                    {translate(locale, tab.id)}
+          {!prefs.onboarded ? (
+            <Onboarding
+              locale={locale}
+              onLocale={(next: Locale) => change({ locale: next })}
+              accountPanel={accountPanel}
+              signedIn={account !== null}
+              onFinish={(guest) => change({ onboarded: true, guest })}
+            />
+          ) : (
+            <>
+              <View style={styles.content} accessibilityLiveRegion="polite">
+                {prefs.guest && !account && (
+                  <Text style={styles.guest} accessibilityRole="summary">
+                    {translate(locale, "guestBanner")}
                   </Text>
-                  {tab.id === "alerts" &&
-                    (myAlerts.unread > 0 || situation.alerts.some((item) => !item.read)) && (
-                      <View style={styles.unread} />
+                )}
+                {routing ? (
+                  <RouteScreen locale={locale} overview={city.overview} onBack={() => setRouting(false)} />
+                ) : (
+                  <>
+                    {tab === "home" && (
+                      <HomeScreen
+                        locale={locale}
+                        overview={city.overview}
+                        loading={city.loading}
+                        failed={city.failed}
+                        onReload={city.reload}
+                        onPlan={() => setRouting(true)}
+                        onReport={() => go("report")}
+                      />
                     )}
-                </Pressable>
-              );
-            })}
-          </View>
+                    {tab === "alerts" && (
+                      <AlertsTab
+                        locale={locale}
+                        overview={city.overview}
+                        signedIn={account !== null}
+                        mine={
+                          transport.demo ? null : (
+                            <MyAlerts
+                              locale={locale}
+                              signedIn={account !== null}
+                              alerts={myAlerts}
+                              onOpenAccount={goToAccount}
+                            />
+                          )
+                        }
+                      />
+                    )}
+                    {tab === "report" && (
+                      <ReportScreen
+                        locale={locale}
+                        signedIn={account !== null}
+                        demo={transport.demo}
+                        submit={reports.submit}
+                        mine={reports.mine}
+                        onRefresh={reports.refresh}
+                        onOpenAccount={goToAccount}
+                        onViewMine={() => go("activity")}
+                      />
+                    )}
+                    {tab === "activity" && (
+                      <MyReportsScreen
+                        locale={locale}
+                        signedIn={account !== null}
+                        demo={transport.demo}
+                        queued={reports.queued}
+                        mine={reports.mine}
+                        error={reports.mineError}
+                        loading={reports.loading}
+                        onRefresh={reports.refresh}
+                        onRetry={reports.retryNow}
+                        onDiscard={reports.discard}
+                        onAnswer={reports.answer}
+                        onOpenAccount={goToAccount}
+                      />
+                    )}
+                    {tab === "profile" && (
+                      <ProfileTab
+                        locale={locale}
+                        onLocale={(next) => change({ locale: next })}
+                        guest={prefs.guest && !account}
+                        accountPanel={accountPanel}
+                      />
+                    )}
+                  </>
+                )}
+              </View>
+              <View style={styles.tabBar} accessibilityRole="tablist">
+                {tabs.map((item) => {
+                  const active = tab === item.id;
+                  const isReport = item.id === "report";
+                  const label = translate(locale, item.id === "home" ? "home" : item.id);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={label}
+                      onPress={() => go(item.id)}
+                      style={[styles.tab, isReport && styles.reportTab]}
+                    >
+                      <View
+                        style={[
+                          styles.tabMarkWrap,
+                          isReport && styles.reportMarkWrap,
+                          active && !isReport && styles.activeMarkWrap,
+                        ]}
+                      >
+                        <Text
+                          style={[styles.tabMark, isReport && styles.reportMark, active && !isReport && styles.activeMark]}
+                        >
+                          {item.mark}
+                        </Text>
+                      </View>
+                      <Text style={[styles.tabLabel, active && styles.activeLabel]}>{label}</Text>
+                      {item.id === "alerts" && myAlerts.unread > 0 && <View style={styles.unread} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
         </View>
       </SafeAreaView>
     </SafeAreaProvider>
@@ -262,11 +232,18 @@ const styles = StyleSheet.create({
   },
   content: { flex: 1 },
   loading: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 100,
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#f7f9f8",
+  },
+  guest: {
+    backgroundColor: "#fff7e6",
+    color: palette.ink,
+    fontSize: 12,
+    fontWeight: "700",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
   loadingMark: { color: palette.teal, fontSize: 46 },
   loadingText: {
@@ -317,7 +294,7 @@ const styles = StyleSheet.create({
   tabLabel: {
     marginTop: 2,
     color: palette.muted,
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: "700",
   },
   activeLabel: { color: palette.teal },

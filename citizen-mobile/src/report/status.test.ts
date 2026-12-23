@@ -104,3 +104,17 @@ describe("what a citizen sees about a report", () => {
     expect(reportFromApi(row).incident?.resolution?.afterPhotoUrl).toBeNull();
   });
 });
+
+describe("photo check from the API", () => {
+  it("reads an assessed photo, strongest finding first", async () => {
+    const { photoAiFromApi } = await import("./mapping");
+    const ai = photoAiFromApi({ status: "assessed", detections: [{ class: "pothole", category: "ROAD_DAMAGE", confidence: 0.91 }] });
+    expect(ai).toEqual({ status: "assessed", detections: [{ label: "pothole", category: "ROAD_DAMAGE", confidence: 0.91 }] });
+  });
+  it("keeps pending, and shows nothing for a status it does not know or no photo", async () => {
+    const { photoAiFromApi } = await import("./mapping");
+    expect(photoAiFromApi({ status: "pending" })?.status).toBe("pending");
+    expect(photoAiFromApi({ status: "weird" })).toBeNull();
+    expect(photoAiFromApi(null)).toBeNull();
+  });
+});

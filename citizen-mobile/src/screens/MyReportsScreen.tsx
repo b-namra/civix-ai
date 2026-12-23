@@ -1,3 +1,4 @@
+import { PhotoAiCard } from "./PhotoAiCard";
 import { useState } from "react";
 import { Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton, SectionTitle, palette } from "../components/ui";
@@ -169,6 +170,7 @@ function ReportCard({
         ))}
       </View>
 
+      {report.photoAi && <PhotoAiCard locale={locale} ai={report.photoAi} />}
       {report.roadStatus && <RoadStatusLine locale={locale} status={report.roadStatus} />}
 
       {incident?.resolution && (

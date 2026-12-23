@@ -1,5 +1,5 @@
 /** Turn the API's "my reports" rows into the app's own shape. Pure, so it is tested alone. */
-import type { MyIncident, MyReport, RoadStatus } from "./status";
+import type { MyIncident, MyReport, PhotoAi, RoadStatus } from "./status";
 
 export interface MineRow {
   observation_id: string;
@@ -25,6 +25,25 @@ export interface MineRow {
     } | null;
   } | null;
   road_status?: RoadStatusRow | null;
+  photo_ai?: PhotoAiRow | null;
+}
+
+export interface PhotoAiRow {
+  status?: string;
+  detections?: { class?: string; category?: string | null; confidence?: number }[];
+}
+
+const AI_STATUSES = new Set(["assessed", "pending", "failed", "not_assessed"]);
+
+/** Read the photo check if the API sent one; an unknown status gives null (nothing shown). */
+export function photoAiFromApi(row: PhotoAiRow | null | undefined): PhotoAi | null {
+  if (!row || typeof row.status !== "string" || !AI_STATUSES.has(row.status)) return null;
+  return {
+    status: row.status as PhotoAi["status"],
+    detections: (row.detections ?? [])
+      .filter((d) => typeof d.confidence === "number")
+      .map((d) => ({ label: d.class ?? "", category: d.category ?? null, confidence: d.confidence as number })),
+  };
 }
 
 /** The road verdict as the API words it: reasons may be bare codes or `{code, text, ...}`. */
@@ -75,6 +94,7 @@ export function reportFromApi(row: MineRow): MyReport {
     observedAt: row.observed_at,
     receivedAt: row.received_at,
     incident: mapped,
+    photoAi: photoAiFromApi(row.photo_ai),
     roadStatus: roadStatusFromApi(row.road_status ?? (incident as { road_status?: RoadStatusRow } | null)?.road_status),
   };
 }

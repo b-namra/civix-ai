@@ -32,6 +32,8 @@ export const MAX_RETRY_MS = 60_000;
 export async function followStream(options: {
   open: (signal: AbortSignal) => Promise<Response>;
   onEvent: (event: SseEvent) => void;
+  /** Tells the caller when the stream is up and when it dropped (so it can poll meanwhile). */
+  onState?: (state: "live" | "reconnecting") => void;
   signal: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
 }): Promise<void> {
@@ -42,6 +44,7 @@ export async function followStream(options: {
       const response = await options.open(options.signal);
       if (response.status === 401 || response.status === 403) return;
       if (response.ok && response.body) {
+        options.onState?.("live");
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -60,6 +63,7 @@ export async function followStream(options: {
       /* offline or aborted */
     }
     if (options.signal.aborted) return;
+    options.onState?.("reconnecting");
     await sleep(delay);
     delay = Math.min(delay * 2, MAX_RETRY_MS);
   }

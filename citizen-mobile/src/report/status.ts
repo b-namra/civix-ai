@@ -10,6 +10,14 @@ export interface MyReport {
   receivedAt: string | null;
   incident: MyIncident | null;
   roadStatus?: RoadStatus | null;
+  /** What the photo check said, once it has run. Null when the report has no photo. */
+  photoAi?: PhotoAi | null;
+}
+
+export interface PhotoAi {
+  status: "assessed" | "pending" | "failed" | "not_assessed";
+  /** The strongest findings, best first. */
+  detections: { label: string; category: string | null; confidence: number }[];
 }
 
 export interface MyIncident {
