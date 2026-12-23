@@ -137,12 +137,16 @@ async def render(db: AsyncSession, book: AreaBook) -> list[dict[str, Any]]:
             continue  # nothing placed here and no boundary to place anything by
         areas.append(
             {
-                "municipality": {"code": municipality.code, "name": municipality.name},
+                "municipality": {
+                    "code": municipality.code,
+                    "name": municipality.name,
+                    "name_ne": municipality.name_ne,
+                },
                 **tally.as_dict(),
                 "wards_loaded": bool(loaded),
                 "wards": [
                     {
-                        "ward": {"code": ward.code, "name": ward.name},
+                        "ward": {"code": ward.code, "name": ward.name, "name_ne": ward.name_ne},
                         **book.wards.get(ward.id, Tally()).as_dict(),
                     }
                     for ward in sorted(loaded, key=lambda w: (len(w.code), w.code))
@@ -156,7 +160,7 @@ async def render(db: AsyncSession, book: AreaBook) -> list[dict[str, Any]]:
         areas.append(
             {
                 "municipality": None,
-                "note": "Not inside any loaded municipality boundary.",
+                "note": "Outside the service area: not inside any loaded municipality.",
                 **outside.as_dict(),
                 "wards_loaded": False,
                 "wards": None,

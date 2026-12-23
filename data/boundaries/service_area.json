@@ -1,0 +1,23 @@
+{
+  "about": "The municipalities Civix serves: the 18 of Kathmandu, Lalitpur and Bhaktapur districts. scripts/import_boundaries.py loads only these and unloads any other municipality boundary. Reports outside them are refused as outside the service area.",
+  "municipalities": [
+    {"osm_id": 12394677, "name": "Kathmandu Metropolitan City", "district": "Kathmandu"},
+    {"osm_id": 12394681, "name": "Budhanilkantha", "district": "Kathmandu"},
+    {"osm_id": 12394675, "name": "Chandragiri", "district": "Kathmandu"},
+    {"osm_id": 12394674, "name": "Dakshinkali", "district": "Kathmandu"},
+    {"osm_id": 12394682, "name": "Gokarneshwar", "district": "Kathmandu"},
+    {"osm_id": 12394683, "name": "Kageshwori Manohara", "district": "Kathmandu"},
+    {"osm_id": 12394676, "name": "Kirtipur", "district": "Kathmandu"},
+    {"osm_id": 12394678, "name": "Nagarjun", "district": "Kathmandu"},
+    {"osm_id": 12394684, "name": "Shankharapur", "district": "Kathmandu"},
+    {"osm_id": 12394679, "name": "Tarakeshwar", "district": "Kathmandu"},
+    {"osm_id": 12394680, "name": "Tokha", "district": "Kathmandu"},
+    {"osm_id": 10535034, "name": "Lalitpur Metropolitan City", "district": "Lalitpur"},
+    {"osm_id": 10535033, "name": "Godawari", "district": "Lalitpur"},
+    {"osm_id": 10535035, "name": "Mahalaxmi", "district": "Lalitpur"},
+    {"osm_id": 7715519, "name": "Bhaktapur", "district": "Bhaktapur"},
+    {"osm_id": 10534891, "name": "Changunarayan", "district": "Bhaktapur"},
+    {"osm_id": 7715169, "name": "Madhyapur Thimi", "district": "Bhaktapur"},
+    {"osm_id": 10534890, "name": "Suryabinayak", "district": "Bhaktapur"}
+  ]
+}
