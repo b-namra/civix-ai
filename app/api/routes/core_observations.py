@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.core_schemas import ObservationCreate
@@ -84,6 +84,13 @@ async def create_observation(
     service = get_routing_service()
 
     if payload.source_id:
+        # Two identical sends at the same moment (a double tap, a retry) must make one
+        # report: hold a lock on this source id for the rest of the transaction, so the
+        # second request waits and then finds the first one.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            {"key": f"observation:{municipality_id}:{payload.source_id}"},
+        )
         existing = await session.execute(
             select(Observation).where(
                 Observation.municipality_id == municipality_id,
