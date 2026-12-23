@@ -148,3 +148,22 @@ async def test_a_still_loading_overview_is_not_remembered() -> None:
     third = await cache.get(("k",), make)
     assert first["roads"]["loading"] and not second["roads"]["loading"]
     assert third is second and calls == 2
+
+
+async def test_a_loading_answer_is_marked_no_store_so_browsers_ask_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import Response
+
+    from app.api.routes import overview as route
+
+    async def fake_get(key: Any, make: Any) -> dict[str, Any]:
+        return {"roads": {"loading": state["loading"]}}
+
+    state = {"loading": True}
+    monkeypatch.setattr(route.overview_cache, "get", fake_get)
+    for loading, expected in ((True, "no-store"), (False, "public, max-age=")):
+        state["loading"] = loading
+        response = Response()
+        await route.city_overview(response, None, "7d", True, None)  # type: ignore[arg-type]
+        assert response.headers["cache-control"].startswith(expected)
