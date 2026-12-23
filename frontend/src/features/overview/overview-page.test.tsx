@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLang } from "@/lib/i18n";
+import { overviewTimeout } from "@/lib/api/overview";
 
 vi.mock("@/lib/api/client", async (original) => ({ ...(await original<typeof import("@/lib/api/client")>()), isDemoData: false }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
@@ -83,6 +84,29 @@ it("shows a loading state, then 'unavailable' with a retry when the API fails", 
   expect(screen.getByRole("status", { name: /Loading the city overview/ })).toBeInTheDocument();
   expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent("The city overview is unavailable right now");
   await user.click(screen.getByRole("button", { name: "Try again" }));
+});
+
+it("stops waiting for a request that never answers, and offers a retry", async () => {
+  const seen: AbortSignal[] = [];
+  let hang = true;
+  vi.stubGlobal("fetch", (_url: unknown, init?: RequestInit) => {
+    if (!hang) return Promise.resolve(new Response(JSON.stringify(overview()), { status: 200 }));
+    seen.push(init!.signal!);
+    return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+  });
+  overviewTimeout.ms = 150;
+  try {
+    const user = userEvent.setup();
+    view();
+    expect(screen.getByRole("status", { name: /Loading the city overview/ })).toBeInTheDocument();
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent("The city overview is unavailable right now");
+    expect(alert).toHaveTextContent(/taking too long/);
+    expect(seen).toHaveLength(1); // a timeout is not retried behind the user's back
+    hang = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Kathmandu now")).toBeInTheDocument();
+  } finally { overviewTimeout.ms = 30_000; }
 });
 
 it("switches to Nepali", async () => {

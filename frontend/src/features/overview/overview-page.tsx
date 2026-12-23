@@ -8,7 +8,7 @@ import { CitizenBar } from "@/components/shell/citizen-bar";
 import { Button, Card, Chip, EmptyState, ErrorState } from "@/components/ui/kit";
 import { formatClock, formatWhen } from "@/features/road-updates/geo";
 import { isDemoData } from "@/lib/api/client";
-import { getOverview, OVERVIEW_CATEGORIES, type Overview, type OverviewArea, type OverviewWindow } from "@/lib/api/overview";
+import { getOverview, isOverviewTimeout, OVERVIEW_CATEGORIES, type Overview, type OverviewArea, type OverviewWindow } from "@/lib/api/overview";
 import { searchPlaces } from "@/lib/api/places";
 import { useIsDesktop } from "@/features/ride/use-media";
 import { useT, type WordKey } from "@/lib/i18n";
@@ -136,7 +136,7 @@ export function OverviewPage() {
   const [view, setView] = useState<Box | null>(null);
   const [pinId, setPinId] = useState<string>();
   const mapBox = useRef<HTMLDivElement>(null);
-  const query = useQuery({ queryKey: ["overview", category, window], queryFn: ({ signal }) => getOverview({ category, window }, signal), enabled: !isDemoData, retry: 1, staleTime: 60_000, refetchInterval: 120_000, placeholderData: (previous) => previous });
+  const query = useQuery({ queryKey: ["overview", category, window], queryFn: ({ signal }) => getOverview({ category, window }, signal), enabled: !isDemoData, retry: (count, error) => count < 1 && !isOverviewTimeout(error), staleTime: 60_000, refetchInterval: 120_000, placeholderData: (previous) => previous });
   const data = query.data;
   // Single problems appear only when the map is zoomed in to street level.
   const pinsQuery = useQuery({ queryKey: ["public-pins", view ? boxKey(view) : null, category, window], queryFn: ({ signal }) => getPublicPins(view as Box, { category, window: window === "24h" ? "24h" : window === "7d" ? "7d" : "30d" }, signal), enabled: !isDemoData && !!view, retry: false, staleTime: 30_000, refetchInterval: 60_000, placeholderData: (previous) => previous });
@@ -153,7 +153,7 @@ export function OverviewPage() {
   const sum = data ? summarise(data) : null;
   const unavailable = isDemoData || (query.isError && !data);
   const side = <div className="flex flex-col gap-4">
-    {unavailable && <Card><ErrorState title={t("overviewUnavailable")} onRetry={isDemoData ? undefined : () => void query.refetch()}>{isDemoData ? "This copy of the app is showing sample data, which has no city overview." : t("overviewUnavailableHelp")}</ErrorState></Card>}
+    {unavailable && <Card><ErrorState title={t("overviewUnavailable")} onRetry={isDemoData ? undefined : () => void query.refetch()}>{isDemoData ? "This copy of the app is showing sample data, which has no city overview." : isOverviewTimeout(query.error) ? t("overviewSlowHelp") : t("overviewUnavailableHelp")}</ErrorState></Card>}
     {!unavailable && !data && <div role="status" aria-label={t("overviewLoading")} className="flex flex-col gap-3"><p className="text-sm text-ink-muted">{t("overviewLoading")}</p><div className="skeleton h-40" /><div className="skeleton h-24" /><div className="skeleton h-24" /></div>}
     {data && <>
       <NowCard o={data} />

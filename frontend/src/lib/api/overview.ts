@@ -66,12 +66,22 @@ export interface Overview {
   areas: OverviewArea[];
 }
 
+/** How long one overview request may take before the page stops waiting. Tests shorten it. */
+export const overviewTimeout = { ms: 30_000 };
+
+/** True when the request ran out of time, as opposed to the API answering with an error. */
+export function isOverviewTimeout(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "TimeoutError";
+}
+
 /**
  * GET /overview: public, the same for everyone. The first answer after the server starts
- * can take a while on a big road map, so it gets a generous time limit.
+ * can be slow on a big road map, so the limit is generous but not endless. The limit applies
+ * even when the caller (react-query) passes its own signal, which only cancels.
  */
 export function getOverview(opts: { category?: string | null; window: OverviewWindow }, signal?: AbortSignal): Promise<Overview> {
   const params = new URLSearchParams({ window: opts.window });
   if (opts.category) params.set("category", opts.category);
-  return apiRequest(`/overview?${params}`, { signal: signal ?? AbortSignal.timeout(90_000) });
+  const limit = AbortSignal.timeout(overviewTimeout.ms);
+  return apiRequest(`/overview?${params}`, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
 }
