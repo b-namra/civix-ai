@@ -979,6 +979,50 @@ native speaker. Answers are cacheable for 5 minutes and carry an `ETag`
 (`"help-v3"`). Section bodies are plain text. Edits are audit-logged
 (`admin.content.edit`, `admin.content.reset`). Migration `0021_content_pages`.
 
+## 23. Public incident drill-down (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /public/incidents?bbox=west,south,east,north` | anyone | incidents in view at street zoom |
+| `GET /public/incidents/{id}` | anyone | one incident's public page |
+| `POST /incidents/{id}/photos/{media_asset_id}/visibility` | staff who may see evidence and verify or publish | `{"public": true or false, "reason"?}` → `{"media_asset_id", "shown_publicly"}` |
+
+**List.** Query: `bbox`, `category` (repeatable), `window` (`24h`, `7d`, `30d`
+default, `90d`: updated within it, or still open). Only for a box at most 2 km wide
+and tall: a larger one answers `{"too_large": true, "max_box_m": 2000, "use_instead":
+"/public/map/heatmap", "message", "incidents": []}`, so the client shows the heatmap.
+Otherwise `{"too_large": false, "window", "count", "incidents": [{"id", "category",
+"report_category", "latitude", "longitude", "status", "report_count",
+"severity_band" (high, medium, low, unknown), "last_update"}]}`. Positions are
+rounded to about 50 m. Cacheable for 60 s.
+
+**Detail.** `{"id", "category", "report_category", "place_name" (nearest named
+place, else the road's name, else null), "latitude", "longitude" (rounded),
+"first_reported_at", "report_count", "status", "severity_band", "timeline":
+[{"step", "at"}], "responsible_office": {"name", "confirmed"} (confirmed is false
+for the system's draft suggestion), "due_at" (from the latest assignment, until
+fixed), "public_notes": [{"at", "text"}], "photos": [{"id", "url", "expires_at",
+"mime_type"}], "after_photo": {"url", "expires_at"} (once resolved), "summary":
+{"kind": "auto-summary", "text"}}`. Timeline steps: `reported`, `combined`,
+`verified`, `acknowledged`, `assigned`, `work_started`, `resolved`,
+`confirmed_by_reporter`, `reopened`. The summary is built from these fields by a
+template, e.g. "Road damage near Thamel Chowk was first reported on 20 Dec 2026 and
+has 3 reports. It has been assigned to a team by the Municipal Office, with a target
+date of 26 Dec 2026." Hidden and dismissed incidents answer `404`.
+
+**Never shown publicly:** who reported, what they wrote, report or observation ids,
+team names, assignment notes, notes not marked public, and photos staff didn't mark
+public. Photo links are signed and last 5 minutes.
+
+**Photos and notes for staff.** Report photos are hidden until staff with access to
+evidence and the right to verify or publish mark one public (check it for faces and
+number plates first); each change is audit-logged, and the inspector shows
+`shown_publicly` on each photo. The same approved photos now fill `public_media`
+in `/public/nearby`, `/public/incident/{id}` and `/reports/similar`, as signed links
+(it held stored keys before). `POST /incidents/{id}/reporter-notes` takes
+`"public": true` to show a note on the public page too; reporters see notes either
+way. Migration `0022_public_photos`.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

@@ -399,7 +399,12 @@ async def inspector(
         if show_photos:
             url, _ = signed_download(asset.storage_key, settings.after_photo_url_seconds)
         photos.setdefault(link.observation_id, []).append(
-            {"media_asset_id": str(asset.id), "url": url, "mime_type": asset.mime_type}
+            {
+                "media_asset_id": str(asset.id),
+                "url": url,
+                "mime_type": asset.mime_type,
+                "shown_publicly": asset.shown_publicly,
+            }
         )
     assessments: dict[uuid.UUID, list[PhotoAssessment]] = {}
     for row in await session.scalars(
@@ -476,6 +481,58 @@ async def inspector(
         "pending_merge_review": incident.operational_status == MERGE_REVIEW
         or any(link.fusion_decision is FusionDecision.POSSIBLE_MATCH for link, _ in links),
     }
+
+
+# ------------------------------------------------------------------- public photos
+
+
+class PhotoVisibility(BaseModel):
+    public: bool
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/incidents/{incident_id}/photos/{media_asset_id}/visibility")
+async def set_photo_visibility(
+    incident_id: str,
+    media_asset_id: uuid.UUID,
+    payload: PhotoVisibility,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Show one report photo publicly, or stop showing it. Check it for faces and plates first."""
+    if not principal.can(Permission.VIEW_SENSITIVE_EVIDENCE) or not (
+        principal.can(Permission.VERIFY_INCIDENT) or principal.can(Permission.PUBLISH_INCIDENT)
+    ):
+        raise HTTPException(status_code=403, detail="Not allowed to publish photos")
+    incident = await load_incident(session, incident_id, principal)
+    asset = await session.scalar(
+        select(MediaAsset)
+        .join(ObservationMedia, ObservationMedia.media_asset_id == MediaAsset.id)
+        .join(
+            IncidentObservation,
+            IncidentObservation.observation_id == ObservationMedia.observation_id,
+        )
+        .where(MediaAsset.id == media_asset_id, IncidentObservation.incident_id == incident.id)
+    )
+    if asset is None:
+        raise HTTPException(status_code=404, detail="That photo isn't part of this incident")
+    if payload.public and asset.processing_state.startswith("REJECTED"):
+        raise HTTPException(status_code=409, detail="A rejected upload can't be shown")
+    before = asset.shown_publicly
+    asset.shown_publicly = payload.public
+    asset.shown_publicly_by = principal.user_id if payload.public else None
+    asset.shown_publicly_at = datetime.now(UTC) if payload.public else None
+    lifecycle.audit(
+        session,
+        incident,
+        actor_user_id=principal.user_id,
+        action="incident.photo.show_publicly" if payload.public else "incident.photo.hide",
+        previous={"media_asset_id": str(asset.id), "shown_publicly": before},
+        new={"media_asset_id": str(asset.id), "shown_publicly": payload.public},
+        reason=payload.reason,
+    )
+    await session.commit()
+    return {"media_asset_id": str(asset.id), "shown_publicly": asset.shown_publicly}
 
 
 # ------------------------------------------------------------------- reject

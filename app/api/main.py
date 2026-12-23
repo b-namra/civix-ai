@@ -37,6 +37,7 @@ from app.api.routes import (
     overview,
     places,
     public,
+    public_incidents,
     replay,
     report_assist,
     reporter_response,
@@ -195,6 +196,7 @@ def create_app() -> FastAPI:
     app.include_router(staff_analytics.router, prefix=settings.api_v1_prefix)
     app.include_router(admin.router, prefix=settings.api_v1_prefix)
     app.include_router(content.router, prefix=settings.api_v1_prefix)
+    app.include_router(public_incidents.router, prefix=settings.api_v1_prefix)
 
     return app
 
