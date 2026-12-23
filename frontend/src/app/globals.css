@@ -171,10 +171,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .inspector-scroll { min-height: 0; flex: 1; overflow: auto; }
 .inspector-section { padding: 16px 17px; border-bottom: 1px solid var(--line); }
 .inspector-section > h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 12px; color: #4d626a; font-size: 13px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
-.metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 6px; }
 .metric-grid > div { min-width: 0; padding: 9px; border-radius: 9px; background: #f0f4f4; }
 .metric-grid span { display: block; color: #728289; font-size: 12px; }
-.metric-grid strong { display: block; margin-top: 4px; overflow: hidden; color: #253b44; font-size: 13px; text-overflow: ellipsis; }
+.metric-grid strong { display: block; margin-top: 4px; color: #253b44; font-size: 13px; overflow-wrap: break-word; }
 .details { display: grid; grid-template-columns: 90px 1fr; gap: 7px 12px; margin: 13px 0 0; font-size: 13px; }
 .details dt { color: #7a8a90; }.details dd { margin: 0; color: #354b54; }
 .evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
