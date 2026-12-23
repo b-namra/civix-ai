@@ -39,7 +39,7 @@ from app.alerts.push import NoPush, PushDelivery, PushMessage
 from app.domain.models import RoadUpdate
 from app.infrastructure.config import settings
 from app.roadevidence.models import RainCellTotal, RainFeedStatus, RoadAssessmentRow
-from app.roadevidence.rules import DEFAULT_PARAMS, Params
+from app.roadevidence.rules import Params
 
 logger = logging.getLogger(__name__)
 
@@ -424,12 +424,19 @@ async def run(
     factory: Callable[[], Any],
     *,
     now: datetime | None = None,
-    params: Params = DEFAULT_PARAMS,
+    params: Params | None = None,
     push: PushDelivery | None = None,
     publish: Publish | None = None,
     planner: planned.Planner | None = None,
 ) -> Outcome:
     now = now or datetime.now(UTC)
+    if params is None:
+        from app.roadevidence.rule_store import latest
+        from app.roadevidence.rule_store import params as stored_params
+
+        async with factory() as db:
+            row = await latest(db)
+        params = stored_params(row.values if row else None)
     async with factory() as db:
         cursor = await db.get(AlertCursor, CURSOR)
         since = (cursor.position - OVERLAP) if cursor else (now - FIRST_LOOK_BACK)

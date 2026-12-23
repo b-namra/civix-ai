@@ -891,6 +891,75 @@ CSV sections: `by_category`, `by_ward`, `over_time`, `resolution`, `sla`,
 Counts are of incidents (one problem however many people reported it); merged
 incidents are left out.
 
+## 21. Administration (new, SYSTEM_ADMIN only)
+
+Every route under `/admin` answers `403` to anyone but a system administrator, and
+every change is audit-logged.
+
+**Staff and roles**
+
+| Endpoint | Body or query | Answer |
+| --- | --- | --- |
+| `GET /admin/staff` | `role`, `municipality_code`, `active`, `limit` | staff accounts |
+| `POST /admin/staff` | `{"username", "role", "municipality_code"?, "display_name"?}` | `201` the account plus `temporary_password` |
+| `PATCH /admin/staff/{id}` | `{"role"?, "municipality_code"?, "display_name"?, "active"?, "reason"?}` | the account |
+| `POST /admin/staff/{id}/reset-password` | | `{"id", "username", "temporary_password"}` |
+
+An account: `{"id", "username", "display_name", "role", "municipality": {"code",
+"name"}, "active", "locked_until", "last_sign_in_at", "created_at"}`. The temporary
+password is shown once and never stored in plain text or logged; give it to the
+person over a safe channel. Deactivating or resetting ends every session of that
+person. An administrator can't change their own role or deactivate themselves;
+staff can't be made citizens; municipal staff need a municipality. Staff sign-ins
+are now audited too (`auth.sign_in`).
+
+**Municipalities, offices, service targets, wards**
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /admin/municipalities` | | `[{"id", "code", "name", "boundary_loaded", "wards"}]` |
+| `GET /admin/municipalities/{code}/offices` | | `{"offices": [{"key", "name_en", "name_ne"}], "categories", "road_classes", "overrides"}` |
+| `PUT /admin/municipalities/{code}/offices` | `{"offices": {"WARD_OFFICE": {"name_en", "name_ne"}}, "categories": {"ILLEGAL_DUMPING": "MUNICIPALITY"}, "road_classes": {"primary": "DEPARTMENT_OF_ROADS"}, "reason"?}` | the same as GET |
+| `GET /admin/municipalities/{code}/sla` | | `{"hours", "overrides", "defaults"}` |
+| `PUT /admin/municipalities/{code}/sla` | `{"hours": {"garbage": {"high": 12}}, "reason"?}` (1 to 2160 hours) | the same as GET |
+| `GET /admin/municipalities/{code}/wards` | | `[{"id", "code", "name", "area_km2", "source_version"}]` |
+| `POST /admin/boundaries/import` | `{"geojson": FeatureCollection, "source_version", "dry_run"?}` | counts read, and added, updated and unplaced |
+
+Office keys: `WARD_OFFICE`, `MUNICIPALITY`, `DEPARTMENT_OF_ROADS`, `WATER_UTILITY`,
+`ELECTRICITY_AUTHORITY`. The GeoJSON features need `kind` (`municipality` or
+`ward`), `name`, and for wards `ward` (number) and `municipality` (code or name),
+as for `scripts/import_boundaries.py` (§13).
+
+**Rules**
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /admin/rules` | | `{"version", "editable": {name: {"value", "default", "unit", "min", "max", "changed", "description"}}, "fixed", "note"}` |
+| `PUT /admin/rules` | `{"values": {"block_threshold": 0.6}, "reason"}` | the same, with the new `version` |
+| `GET /admin/rules/history` | `limit` | `[{"version", "values", "reason", "created_by", "created_at"}]` |
+
+Editable (in the units shown): `citizen_half_life`, `photo_half_life` (minutes),
+`max_age`, `new_account_age` (hours), `block_threshold`, `caution_threshold`,
+`new_account_factor` (shares), `likely_blocked_time_factor`, `caution_time_factor`
+(factors), `report_snap_max_m` (metres), `alert_quiet_period` (minutes),
+`alert_user_hourly_limit` (count). The caution threshold must stay below the
+block threshold, and the caution slowdown at or below the blocked one. Fixed:
+two independent citizens for LIKELY_BLOCKED, the photo cap, the risk-table caps
+and the most a reported verdict can slow a road. A change applies at once in this
+process, and other processes pick it up within 30 seconds (the alert job on its
+next run). Migration `0020_rule_sets`.
+
+**Audit**
+
+`GET /admin/audit`: `actor` (user id), `action` (a prefix, e.g. `incident.` or
+`admin.`), `resource_type`, `resource_id`, `from`, `to` (default the last 30
+days), `limit`, `offset`, `format` (`json` or `csv`). JSON: `{"from", "to",
+"count", "entries": [{"at", "source", "actor_user_id", "actor_username",
+"action", "resource_type", "resource_id", "previous", "new", "reason"}]}`, newest
+first, from the audit log and the road update history (`source:
+"road_update_events"`, actions `road_update.created`, `.edited`, `.ended_early`,
+`.extended`).
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

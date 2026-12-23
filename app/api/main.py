@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import (
+    admin,
     after_photo,
     alerts,
     area_alerts,
@@ -191,6 +192,7 @@ def create_app() -> FastAPI:
     app.include_router(road_clearance.router, prefix=settings.api_v1_prefix)
     app.include_router(area_alerts.router, prefix=settings.api_v1_prefix)
     app.include_router(staff_analytics.router, prefix=settings.api_v1_prefix)
+    app.include_router(admin.router, prefix=settings.api_v1_prefix)
 
     return app
 

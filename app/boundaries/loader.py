@@ -154,8 +154,15 @@ def read_geojson(path: Path) -> list[Area]:
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as handle:
         body = json.load(handle)
+    return geojson_areas(body, f"geojson:{path.name}")
+
+
+def geojson_areas(body: dict[str, Any], label: str) -> list[Area]:
+    """Areas from a GeoJSON FeatureCollection (``kind``, ``name``, ``code``, ...)."""
+    if not isinstance(body, dict) or not isinstance(body.get("features"), list):
+        raise BoundaryError("Expected a GeoJSON FeatureCollection")
     areas = []
-    for index, feature in enumerate(body.get("features", [])):
+    for index, feature in enumerate(body["features"]):
         props = feature.get("properties") or {}
         kind = str(props.get("kind", "")).lower()
         if kind not in {"municipality", "ward"}:
@@ -163,17 +170,21 @@ def read_geojson(path: Path) -> list[Area]:
         name = str(props.get("name") or "")
         if not name:
             raise BoundaryError(f"Feature {index}: name is required")
+        try:
+            geometry = _multi(shape(feature["geometry"]))
+        except Exception as exc:  # noqa: BLE001 - any bad shape is the caller's error
+            raise BoundaryError(f"Feature {index}: not a polygon ({exc})") from exc
         areas.append(
             Area(
                 kind=kind,
                 name=name,
-                geometry=_multi(shape(feature["geometry"])),
+                geometry=geometry,
                 code=props.get("code"),
                 ward=ward_number(str(props.get("ward") or props.get("code") or name))
                 if kind == "ward"
                 else None,
                 parent=props.get("municipality"),
-                source=f"geojson:{path.name}#{index}",
+                source=f"{label}#{index}",
                 names=[name],
             )
         )
