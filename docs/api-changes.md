@@ -616,6 +616,35 @@ the overview's areas, the ward scoreboard and ward offices place incidents by wa
 The project's OSM extract (`map-data/kathmandu-valley.osm.gz` on `data/osm-map`)
 holds roads only and no administrative relations, so a boundary file is still needed.
 
+## 14. My account (new, signed in)
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /me` | | profile: `id`, `role`, `display_name`, `municipality {code, name}`, `created_at`, `notification_settings` |
+| `PATCH /me` | `display_name`?, `language` (`en`/`ne`)?, `municipality_code`? (citizens only) | the profile |
+| `GET /me/notification-settings` | | the settings below |
+| `PUT /me/notification-settings` | `{"language", "push_enabled", "alerts": {"road_reports", "official", "rain", "report_updates"}, "quiet_hours": {"start": "22:00", "end": "07:00", "allow_official": true} or null, "timezone"}` | the settings |
+| `GET /me/places` | | saved places, home and work first |
+| `POST /me/places` | `{"name", "kind": "HOME"/"WORK"/"OTHER", "lat", "lon", "address"?}` | `201` the place (at most 20) |
+| `PATCH /me/places/{id}`, `DELETE /me/places/{id}` | | the place, `204` |
+| `GET /me/export` | | a JSON copy of everything kept about the person |
+| `DELETE /me` | `{"password", "confirm": "DELETE MY ACCOUNT"}` | `{"erased": true, counts}`; citizens only |
+
+**Settings and alerts.** A kind turned off is not filed. During quiet hours an alert
+is filed and shown in the app and the live stream, but no push is sent
+(`push_status: "QUIET_HOURS"`), except official ones when `allow_official` is true.
+With push off, `push_status` is `"PUSH_OFF"`. Quiet hours may cross midnight.
+
+**Erasing.** The person's reports stay (incident counts and history don't change)
+but lose the link to them, the description, the client id and the raw request. A
+photo is deleted, with its stored files, unless an incident that isn't dismissed
+still uses it; then it stays without any link to them. Their road reports lose the
+reporter, account age, hashes and note (migration `0016_citizen_account` lets the
+append-only table blank exactly those). Subscriptions, alerts, phones, saved places,
+settings, the sign-in and all sessions are removed, and an audit entry records the
+counts. The account stays only as an inactive record with no name or contact. Staff
+accounts are removed by an administrator.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

@@ -23,6 +23,7 @@ from app.api.routes import (
     health,
     incidents,
     map_products,
+    me,
     media,
     municipalities,
     my_reports,
@@ -177,6 +178,7 @@ def create_app() -> FastAPI:
     app.include_router(places.router, prefix=settings.api_v1_prefix)
     app.include_router(overview.router, prefix=settings.api_v1_prefix)
     app.include_router(municipalities.router, prefix=settings.api_v1_prefix)
+    app.include_router(me.router, prefix=settings.api_v1_prefix)
 
     return app
 
