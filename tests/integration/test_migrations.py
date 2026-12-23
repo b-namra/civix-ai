@@ -53,6 +53,7 @@ EXPECTED_TABLES = {
     "road_clearances",
     "area_alerts",
     "rule_sets",
+    "content_page_versions",
 }
 
 
@@ -84,4 +85,4 @@ async def test_alembic_version_is_recorded(db_engine: object) -> None:  # type: 
         result = await conn.execute(text("SELECT version_num FROM alembic_version"))
         version = result.scalar_one_or_none()
     assert version is not None
-    assert version == "0020_rule_sets"
+    assert version == "0021_content_pages"

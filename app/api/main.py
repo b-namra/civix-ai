@@ -18,6 +18,7 @@ from app.api.routes import (
     alerts,
     area_alerts,
     complaints,
+    content,
     core_observations,
     duplicates,
     environment,
@@ -193,6 +194,7 @@ def create_app() -> FastAPI:
     app.include_router(area_alerts.router, prefix=settings.api_v1_prefix)
     app.include_router(staff_analytics.router, prefix=settings.api_v1_prefix)
     app.include_router(admin.router, prefix=settings.api_v1_prefix)
+    app.include_router(content.router, prefix=settings.api_v1_prefix)
 
     return app
 

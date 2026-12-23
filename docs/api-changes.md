@@ -960,6 +960,25 @@ first, from the audit log and the road update history (`source:
 "road_update_events"`, actions `road_update.created`, `.edited`, `.ended_early`,
 `.extended`).
 
+## 22. Help and about content (new)
+
+| Endpoint | Who | Answer |
+| --- | --- | --- |
+| `GET /content` | anyone | `[{"key", "version", "title": {"en", "ne"}, "updated_at"}]` |
+| `GET /content/{key}` | anyone | `{"key", "version", "updated_at", "en": {"title", "sections": [{"id", "heading", "body"}]}, "ne": {...}}`; `lang=en` or `ne` for one language |
+| `PUT /admin/content/{key}` | administrators | `{"en", "ne", "reason"?}` (same section ids in the same order) |
+| `POST /admin/content/{key}/reset` | administrators | back to the default text, as a new version |
+| `GET /admin/content/{key}/history` | administrators | versions, newest first |
+
+Pages: `help` (reporting, Me too, road colours, alerts and quiet hours, if sending
+fails, using the app without an account, deleting the account) and `about` (what
+the app is, how AI is used, what it is not, including emergency numbers, and data
+credits). `version` 0 means the default text, which matches what the backend does
+today. The Nepali default text is a first translation and should be checked by a
+native speaker. Answers are cacheable for 5 minutes and carry an `ETag`
+(`"help-v3"`). Section bodies are plain text. Edits are audit-logged
+(`admin.content.edit`, `admin.content.reset`). Migration `0021_content_pages`.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
