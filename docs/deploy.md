@@ -61,6 +61,10 @@ docker compose ... run --rm api python -m app.security.admin \
 Then load the road map (`scripts/import_osm.py`, see `docs/routing-architecture.md`).
 The map itself is never in git.
 
+Municipality and ward boundaries are loaded the same way, from a file kept out of
+git: `python scripts/import_boundaries.py boundaries.osm.gz` (or a `.geojson`; see
+`app/boundaries/loader.py`). Add `--dry-run` to see what a file holds first.
+
 ### Demo data for a presentation (synthetic)
 
 ```

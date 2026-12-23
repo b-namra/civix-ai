@@ -599,6 +599,23 @@ order: `road_damage`, `garbage`, `illegal_dumping`, `waterlogging`, `obstruction
   [`docs/photo-ai.md`](photo-ai.md).
 - **Database.** Migration `0015_garbage_category` adds `GARBAGE`. No row is changed.
 
+## 13. Municipalities and boundaries (new)
+
+`GET /municipalities` (public, cached 5 minutes) lists every municipality by name:
+`{"code", "name", "boundary_loaded", "wards"}`. A sign-up form shows `name` and sends
+`code` as `municipality_code` to `POST /auth/register`.
+
+Boundaries are loaded by `scripts/import_boundaries.py <file>` (see
+`app/boundaries/loader.py`), from OSM XML with `boundary=administrative` relations
+(municipalities at `admin_level=7`, wards at `9`, both changeable) or from GeoJSON
+features with `kind`, `name` and, for wards, `ward` and `municipality`. It matches
+KMC, LMC and BMC by name, adds other municipalities, places each ward in the
+municipality it lies in, and replaces geometries on a rerun. With boundaries loaded,
+the overview's areas, the ward scoreboard and ward offices place incidents by ward.
+
+The project's OSM extract (`map-data/kathmandu-valley.osm.gz` on `data/osm-map`)
+holds roads only and no administrative relations, so a boundary file is still needed.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
