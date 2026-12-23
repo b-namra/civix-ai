@@ -108,10 +108,10 @@ def note_text(note: str) -> templates.AlertText:
     )
 
 
-def rejected_text(reason: str) -> templates.AlertText:
+def rejected_text(reason_en: str, reason_ne: str | None = None) -> templates.AlertText:
     return templates.AlertText(
         title_en="Your report was closed",
         title_ne="तपाईंको रिपोर्ट बन्द गरियो",
-        body_en=f"The office closed it without action. Reason: {reason}",
-        body_ne=f"कार्यालयले काम नगरी बन्द गर्‍यो। कारण: {reason}",
+        body_en=f"The office closed it without action. Reason: {reason_en}",
+        body_ne=f"कार्यालयले काम नगरी बन्द गर्‍यो। कारण: {reason_ne or reason_en}",
     )

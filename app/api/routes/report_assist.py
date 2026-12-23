@@ -265,15 +265,16 @@ async def me_too(
     )
     incident.observation_count += 1
     incident.last_seen_at = max(incident.last_seen_at or now, now)
-    lifecycle.record(
-        session,
-        incident,
-        event_type="observation_attached",
-        previous_state=incident.status.value,
-        new_state=incident.status.value,
-        actor_user_id=None,
-        explanation="me_too",
-        metadata={"observation_id": str(observation.id), "outcome": "ME_TOO"},
+    session.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="observation_attached",
+            previous_state=incident.status.value,
+            new_state=incident.status.value,
+            explanation="me_too",
+            event_metadata={"observation_id": str(observation.id), "outcome": "ME_TOO"},
+            timestamp=now,
+        )
     )
     await session.commit()
     return {
@@ -321,6 +322,8 @@ def _step(event: IncidentEvent, observation_id: str) -> dict[str, Any] | None:
         step["after_photo_recorded"] = bool(metadata.get("after_photo_media_asset_id"))
     elif kind in {"rejected", "note"}:
         step["note"] = event.explanation
+        if kind == "rejected":
+            step["reason_code"] = metadata.get("reason_code")
     elif kind == "reopened":
         step["by_reporter"] = bool(metadata.get("by_reporter"))
     return step
@@ -424,6 +427,7 @@ async def add_reporter_note(
         actor_user_id=principal.user_id,
         explanation=text,
         event_metadata={"visible_to_reporter": True},
+        timestamp=datetime.now(UTC),
     )
     session.add(event)
     lifecycle.audit(
