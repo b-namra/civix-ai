@@ -68,13 +68,13 @@ export function SignInPanel({ onDone, title, reason }: { onDone: () => void; tit
       <label className="text-sm font-semibold">Password<input className={`${inputClass} mt-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "in" ? "current-password" : "new-password"} /></label>
       {signingUp && <label className="text-sm font-semibold">Municipality
         <select className={`${inputClass} mt-1`} value={municipality} onChange={(e) => { chosenByPerson.current = true; setMunicipality(e.target.value); }}>
-          <option value="">{municipalities.isPending ? "Loading municipalities…" : "Not sure (use the default)"}</option>
+          <option value="" disabled>{municipalities.isPending ? "Loading municipalities…" : "Choose your municipality"}</option>
           {choices.map((m) => <option key={m.code} value={m.code}>{shortMunicipalityName(m.name)}</option>)}
         </select>
-        <span className="mt-1 block text-xs font-normal text-ink-muted">{municipalities.isError ? "Could not load the list. You can still sign up: your account will use the default municipality." : "We preselect it from your location if you allow it. You can change it."}</span>
+        <span className="mt-1 block text-xs font-normal text-ink-muted">{municipalities.isError ? "Could not load the list of municipalities. Check your connection and try again." : "We preselect it from your location if you allow it. You can change it."}</span>
       </label>}
       {problem && <p role="alert" className="text-sm font-semibold text-status-closed">{problem}</p>}
-      <Button busy={busy} disabled={username.trim().length < 3 || !password || nameProblem !== null} onClick={submit}>{mode === "in" ? "Sign in" : "Create account"}</Button>
+      <Button busy={busy} disabled={username.trim().length < 3 || !password || nameProblem !== null || (signingUp && !municipality)} onClick={submit}>{mode === "in" ? "Sign in" : "Create account"}</Button>
       <Button variant="ghost" onClick={() => { setMode(mode === "in" ? "up" : "in"); setProblem(undefined); }}>{mode === "in" ? "Create a new account" : "I already have an account"}</Button>
     </section>
   </Card>;

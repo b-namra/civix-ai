@@ -23,19 +23,18 @@ const view = () => render(<QueryClientProvider client={new QueryClient({ default
 beforeEach(() => sessionStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
-it("lists municipalities by name and sends none when the person does not choose", async () => {
+it("lists municipalities by name and asks the person to choose one (the server needs it)", async () => {
   serve(); view();
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   expect(screen.queryByText(/Municipality code/)).not.toBeInTheDocument();
   const select = await screen.findByRole("combobox", { name: /Municipality/ });
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Not sure (use the default)", "Bhaktapur", "Kathmandu", "Lalitpur"]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose your municipality", "Bhaktapur", "Kathmandu", "Lalitpur"]);
   await userEvent.type(screen.getByLabelText("Username"), "asha_k");
   await userEvent.type(screen.getByLabelText("Password"), "a-long-password");
   expect(select).toHaveValue("");
-  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-  const sent = JSON.parse(calls.find((c) => c.url.includes("/auth/register"))!.body!);
-  expect(sent).toEqual({ username: "asha_k", password: "a-long-password" });
+  expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+  expect(calls.some((c) => c.url.includes("/auth/register"))).toBe(false);
 });
 
 it("sends the chosen municipality code", async () => {
@@ -58,11 +57,11 @@ it("explains a username with spaces and blocks sending", async () => {
   expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
 });
 
-it("still lets people sign up when the list cannot load", async () => {
+it("says so when the list cannot load, and does not send a sign-up the server would refuse", async () => {
   serve((url) => (url.includes("/municipalities") ? new Response("{}", { status: 503 }) : undefined)); view();
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   expect(await screen.findByText(/Could not load the list/, {}, { timeout: 8000 })).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Username"), "asha_k");
   await userEvent.type(screen.getByLabelText("Password"), "a-long-password");
-  expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
 });
