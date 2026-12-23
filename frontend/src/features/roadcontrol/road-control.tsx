@@ -188,7 +188,7 @@ export function RoadControlScreen() {
     <RoutingMap vectorTiles ariaLabel="Road updates map" showGrid={false} showRoads={false} onPick={onPick} closures={closures} selection={selection}
       handles={handles} onHandleDrag={onHandleDrag} arrows={arrows} satelliteUrl={SATELLITE_URL} showSatellite={satellite && !!SATELLITE_URL} flyTo={fly} />
     {SATELLITE_URL && <div role="group" aria-label="Map type" className="absolute right-3 top-3 z-10 flex border border-line bg-white text-sm">
-      {[[false, t("rcMap")], [true, t("rcSatellite")]].map(([v, label]) => <button key={String(v)} type="button" aria-pressed={satellite === v} onClick={() => setSatellite(v as boolean)} className={`min-h-10 px-3 font-semibold ${satellite === v ? "bg-ink text-white" : ""}`}>{label as string}</button>)}
+      {[[false, t("rcMap")], [true, t("rcSatellite")]].map(([v, label]) => <button key={String(v)} type="button" aria-pressed={satellite === v} onClick={() => setSatellite(v as boolean)} className={`min-h-10 px-3 font-semibold ${satellite === v ? "bg-slate-900 text-white" : ""}`}>{label as string}</button>)}
     </div>}
     {incidentId && photo?.url && <aside aria-label={t("rcPhotoTitle")} className="absolute bottom-3 right-3 z-10 w-[min(360px,calc(100%-1.5rem))] border border-line bg-white p-3 shadow-sm">
       <h2 className="mb-1 text-sm font-bold">{t("rcPhotoTitle")}</h2><PhotoNotes src={photo.url} /></aside>}
@@ -224,7 +224,7 @@ export function RoadControlScreen() {
           </div>
           {detail && detail.alternatives.length > 1 && !whole && <div role="radiogroup" aria-label={t("rcWaysTitle")} className="space-y-1 border border-line p-2">
             <p className="text-xs font-semibold">{t("rcWaysTitle")}</p>
-            {detail.alternatives.map((o, i) => <label key={i} className="flex items-center gap-2 text-sm"><input type="radio" name="way" checked={alt === i} onChange={() => setAlt(i)} />{t("rcWayOption", { roads: o.roads.join(", "), m: Math.round(o.length_m) })}</label>)}
+            {detail.alternatives.map((o, i) => <label key={i} className="flex items-center gap-2 text-sm"><input type="radio" name="way" checked={alt === i} onChange={() => setAlt(i)} />{t("rcWayOption", { roads: o.roads.filter((r) => r !== "an unnamed road").join(", ") || t("rcUnnamed"), m: Math.round(o.length_m) })}</label>)}
           </div>}
           {detail && detail.other_roads_near_start.length > 0 && <p className="text-xs text-status-caution">{t("rcNearOther", { roads: detail.other_roads_near_start.join(", ") })}</p>}
           {fieldErr("pick")}
@@ -234,7 +234,7 @@ export function RoadControlScreen() {
         <fieldset className="space-y-2">
           <legend className="text-sm font-bold">{t("rcStepWhat")}</legend>
           <div role="radiogroup" aria-label={t("rcStepWhat")} className="grid grid-cols-3 gap-1">
-            {([["CLOSED", "rcClosed"], ["ONE_WAY", "rcOneWay"], ["SLOW", "rcCaution"]] as const).map(([v, w]) => <button key={v} type="button" role="radio" aria-checked={what === v} onClick={() => { setWhat(v); setDir(null); }} className={`${button} ${what === v ? "border-ink bg-ink text-white" : "border-line"}`}>{t(w)}</button>)}
+            {([["CLOSED", "rcClosed"], ["ONE_WAY", "rcOneWay"], ["SLOW", "rcCaution"]] as const).map(([v, w]) => <button key={v} type="button" role="radio" aria-checked={what === v} onClick={() => { setWhat(v); setDir(null); }} className={`${button} ${what === v ? "border-slate-900 bg-slate-900 text-white" : "border-line"}`}>{t(w)}</button>)}
           </div>
           {what === "ONE_WAY" && <p className="text-xs text-ink-muted">{dir ? t("rcTowards", { place: towards ?? "" }) : t("rcOneWayPick")}</p>}
           {fieldErr("direction")}
@@ -250,7 +250,7 @@ export function RoadControlScreen() {
         <fieldset className="space-y-1">
           <legend className="text-sm font-bold">{t("rcStepUntil")}</legend>
           <div role="radiogroup" aria-label={t("rcStepUntil")} className="grid grid-cols-3 gap-1">
-            {UNTIL.map((u) => <button key={u} type="button" role="radio" aria-checked={until === u} onClick={() => setUntil(u)} className={`${button} ${until === u ? "border-ink bg-ink text-white" : "border-line"}`}>{t(UNTIL_WORD[u])}</button>)}
+            {UNTIL.map((u) => <button key={u} type="button" role="radio" aria-checked={until === u} onClick={() => setUntil(u)} className={`${button} ${until === u ? "border-slate-900 bg-slate-900 text-white" : "border-line"}`}>{t(UNTIL_WORD[u])}</button>)}
           </div>
           {until === "pick" && <input aria-label={t("rcUPick")} type="datetime-local" className={input} value={picked} onChange={(e) => setPicked(e.target.value)} />}
           {endIso && until !== "pick" && <p className="text-xs text-ink-muted">{whenWords(endIso, now)}</p>}
@@ -262,13 +262,13 @@ export function RoadControlScreen() {
           <label className="mt-2 block">{t("rcNote")}<textarea className={input} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         </details>
 
-        {sentence && <div className="space-y-2 border border-ink p-3">
+        {sentence && <div className="space-y-2 border border-slate-900 p-3">
           <h2 className="text-sm font-bold">{t("rcConfirmTitle")}</h2>
           <p className="text-sm font-semibold" aria-live="polite">{sentence}</p>
           {metres > 1000 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmLong} onChange={(e) => setConfirmLong(e.target.checked)} />{t("rcLongConfirm", { m: Math.round(metres) })}</label>}
           {fieldErr("long")}
           {saveError && <p role="alert" className="text-sm text-status-closed">{saveError}</p>}
-          <button type="button" disabled={busy} onClick={save} className={`${button} w-full border-ink bg-ink text-white`}>{busy ? t("rcSaving") : t("rcSave")}</button>
+          <button type="button" disabled={busy} onClick={save} className={`${button} w-full border-slate-900 bg-slate-900 text-white`}>{busy ? t("rcSaving") : t("rcSave")}</button>
         </div>}
         {!sentence && saveError && <p role="alert" className="text-sm text-status-closed">{saveError}</p>}
       </section>}
