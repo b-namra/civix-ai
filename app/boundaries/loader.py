@@ -42,9 +42,10 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, MultiPolygon, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
-from app.domain.core_models import Municipality, Ward
+from app.domain.core_models import Municipality, User, Ward
 
 MUNICIPALITY_LEVEL = "7"
 WARD_LEVEL = "9"
@@ -296,6 +297,78 @@ def read(path: str | Path, **levels: str) -> list[Area]:
     raise BoundaryError("Give an .osm(.gz) or .geojson file")
 
 
+def _osm_id(area: Area) -> int | None:
+    if area.source.startswith("osm:relation/"):
+        try:
+            return int(area.source.rsplit("/", 1)[1])
+        except ValueError:
+            return None
+    return None
+
+
+def read_rules(path: str | Path | None) -> dict[str, Any]:
+    """A corrections or service-area file (JSON), or {} when there is none."""
+    if path is None:
+        return {}
+    path = Path(path)
+    if not path.exists():
+        return {}
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(body, dict) or not isinstance(body.get("municipalities"), list):
+        raise BoundaryError(f"{path.name}: expected an object with a municipalities list")
+    return body
+
+
+def apply_corrections(areas: list[Area], corrections: dict[str, Any]) -> list[str]:
+    """Fix municipality names by OSM relation id; returns what was changed."""
+    fixes = {
+        int(item["osm_id"]): item
+        for item in corrections.get("municipalities", [])
+        if isinstance(item, dict) and item.get("osm_id") is not None
+    }
+    done = []
+    for area in areas:
+        fix = fixes.get(_osm_id(area) or -1) if area.kind == "municipality" else None
+        if fix is None:
+            continue
+        if fix.get("name_ne"):
+            wrong = area.name_ne
+            area.name_ne = clean(fix["name_ne"])
+            area.names = [n for n in area.names if n != wrong]
+            if area.name_ne and area.name_ne not in area.names:
+                area.names.append(area.name_ne)
+            done.append(f"{area.name}: name_ne {wrong} -> {area.name_ne}")
+        if fix.get("name") and _latin(fix["name"]):
+            area.name = str(clean(fix["name"]))
+            if area.name not in area.names:
+                area.names.append(area.name)
+    return done
+
+
+def keep_service_area(
+    areas: list[Area], service_area: dict[str, Any]
+) -> tuple[list[Area], list[str]]:
+    """Only the listed municipalities (by OSM relation id) and the wards inside them.
+
+    Returns the areas kept and the names of the municipalities left out."""
+    wanted = {
+        int(item["osm_id"])
+        for item in service_area.get("municipalities", [])
+        if isinstance(item, dict) and item.get("osm_id") is not None
+    }
+    if not wanted:
+        return areas, []
+    kept = [a for a in areas if a.kind == "municipality" and _osm_id(a) in wanted]
+    dropped = [a.name for a in areas if a.kind == "municipality" and _osm_id(a) not in wanted]
+    names = {_key(n) for a in kept for n in [a.name, *a.names] if _key(n)}
+    for ward in (a for a in areas if a.kind == "ward"):
+        point = ward.geometry.representative_point()
+        by_name = ward.parent is not None and _key(str(ward.parent)) in names
+        if by_name or any(m.geometry.covers(point) for m in kept):
+            kept.append(ward)
+    return kept, dropped
+
+
 def _key(text: str) -> str:
     """A name to match on: English without "municipality" and the like, or the Nepali as is."""
     text = clean(text) or ""
@@ -315,6 +388,39 @@ def _code_for(name: str) -> str:
         flags=re.IGNORECASE,
     )
     return re.sub(r"[^A-Z0-9]+", "-", text.upper()).strip("-")[:64]
+
+
+async def unload_outside(db: Any, keep_codes: set[str]) -> tuple[list[str], list[str]]:
+    """Remove every other municipality that has a boundary: its wards always go, and
+    the row too unless users, incidents, observations or road updates still refer to
+    it, in which case only its boundary is cleared (so nothing is placed there).
+    Returns (removed codes, cleared codes). The caller commits."""
+    removed, cleared = [], []
+    others = (
+        await db.execute(
+            select(Municipality).where(
+                Municipality.boundary.is_not(None), Municipality.code.not_in(sorted(keep_codes))
+            )
+        )
+    ).scalars()
+    for row in list(others.all()):
+        await db.execute(delete(Ward).where(Ward.municipality_id == row.id))
+        # Users would silently lose their municipality (the key is ON DELETE SET NULL).
+        has_users = await db.scalar(select(User.id).where(User.municipality_id == row.id).limit(1))
+        if has_users is not None:
+            row.boundary = None
+            cleared.append(row.code)
+            continue
+        try:
+            async with db.begin_nested():
+                await db.delete(row)
+                await db.flush()
+            removed.append(row.code)
+        except IntegrityError:
+            row.boundary = None
+            cleared.append(row.code)
+    await db.flush()
+    return removed, cleared
 
 
 @dataclass

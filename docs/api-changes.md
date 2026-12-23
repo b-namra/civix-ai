@@ -1036,8 +1036,9 @@ python scripts/import_boundaries.py data/boundaries/kathmandu_valley_municipalit
     data/boundaries/kathmandu_valley_wards.geojson
 ```
 
-That gives 30 municipalities and 303 wards. KMC, LMC and BMC keep their codes; the others
-get codes from their English names (`KIRTIPUR`, `MADHYAPUR-THIMI`, ...). The loader now
+With `service_area.json` (section 26) that loads 18 municipalities and 227 wards; without
+it, the files hold 30 and 303. KMC, LMC and BMC keep their codes; the others get codes from
+their English names (`KIRTIPUR`, `MADHYAPUR-THIMI`, ...). The loader now
 reads this GeoJSON shape (`admin_level`, `parent_municipality`, `name:ne`, `osm_id`),
 drops invisible characters from names, and places a ward in a municipality loaded in an
 earlier run.
@@ -1059,9 +1060,8 @@ answer adds `"placement": {"status", "municipality_code", "ward"}`:
 - A report outside the service area is refused with `422` and
   `{"code": "OUTSIDE_SERVICE_AREA", "message", "message_ne"}`. The service area is the
   valley box the boundaries were fetched for (`SERVICE_AREA_BBOX`, default
-  `[85.18, 27.57, 85.56, 27.83]`) and inside some municipality. Municipalities on the
-  box edge have only their wards inside the box, so their land outside it is out of the
-  service area.
+  `[85.18, 27.57, 85.56, 27.83]`) and inside one of the loaded municipalities, which
+  are the 18 of the three valley districts (section 26).
 - With no boundaries loaded nothing changes: the report goes to the reporter's
   municipality and `status` is `NO_BOUNDARIES`.
 
@@ -1098,6 +1098,33 @@ An account with no wards works as before, across its municipality. One with ward
 An incident's ward is now the ward saved on it or, as the pipeline doesn't save one, the
 ward its point lies in. That also fixes `ward` in the queue and inspector and `by_ward`
 in analytics, which were always empty or "unplaced". Migration `0024_staff_wards`.
+
+## 26. The service area is the 18 municipalities of the three valley districts (changed)
+
+The importer now applies two files from `data/boundaries/` (see its README):
+
+- `service_area.json` lists the 18 municipalities of Kathmandu, Lalitpur and Bhaktapur
+  districts by OSM relation id. Only they and their wards are loaded, and any other
+  municipality boundary is unloaded. The 12 edge municipalities from the box (Banepa,
+  Belkotgadhi, Dhulikhel, Dhunibesi, Indrasarowar, Kakani, Mandandeupur, Melamchi,
+  Panchkhal, Panauti, Shivapuri, Thaha) are gone.
+- `corrections.json` fixes names by OSM relation id; wards follow their municipality's
+  corrected Nepali name. It fixes Dhulikhel's Nepali name (OSM has Dudhauli's).
+
+What the apps see:
+
+- `POST /observations` outside the 18 answers `422 OUTSIDE_SERVICE_AREA` with the same
+  English and Nepali message as before (section 24).
+- `GET /municipalities` lists only municipalities with a loaded boundary once any is
+  loaded, so a sign-up form offers the 18. Before any boundary is loaded it lists all.
+- `/overview` areas: each municipality and ward adds `name_ne`; the last entry for
+  incidents outside every boundary now says "Outside the service area".
+
+| District | Municipalities (wards loaded) |
+| --- | --- |
+| Kathmandu | KMC (30 of 32: 24 and 25 missing), Budhanilkantha 13, Chandragiri 15, Dakshinkali 9, Gokarneshwar 9, Kageshwori Manohara 9, Kirtipur 10, Nagarjun 10, Shankharapur 9, Tarakeshwar 11, Tokha 11 |
+| Lalitpur | LMC 29, Godawari 14, Mahalaxmi 10 |
+| Bhaktapur | Bhaktapur 10, Changunarayan 9, Madhyapur Thimi 9, Suryabinayak 10 |
 
 ## Server settings the apps may notice
 

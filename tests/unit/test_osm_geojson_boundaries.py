@@ -6,7 +6,14 @@ from typing import Any
 
 import pytest
 
-from app.boundaries.loader import BoundaryError, clean, geojson_areas, ward_name_ne
+from app.boundaries.loader import (
+    BoundaryError,
+    apply_corrections,
+    clean,
+    geojson_areas,
+    keep_service_area,
+    ward_name_ne,
+)
 from app.boundaries.placement import in_service_box
 
 
@@ -86,3 +93,55 @@ def test_service_box() -> None:
     box = (85.18, 27.57, 85.56, 27.83)
     assert in_service_box(85.3240, 27.7172, box)  # Kathmandu
     assert not in_service_box(83.9856, 28.2096, box)  # Pokhara
+
+
+def _two_municipalities() -> dict[str, Any]:
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            _feature(
+                {"name": "धुलिखेल", "name:ne": "दुधौली नगरपालिका", "admin_level": 7, "osm_id": 1},
+                85.5,
+                27.6,
+                0.1,
+            ),
+            _feature(
+                {"name": "Kirtipur", "name:ne": "कीर्तिपुर नगरपालिका", "admin_level": 7, "osm_id": 2},
+                85.2,
+                27.6,
+                0.1,
+            ),
+            _feature(
+                {"name": "Dhulikhel-01", "admin_level": 9, "ward": 1, "parent_municipality": "X"},
+                85.51,
+                27.61,
+                0.01,
+            ),
+            _feature(
+                {"name": "Kirtipur-01", "admin_level": 9, "ward": 1, "parent_municipality": "Y"},
+                85.21,
+                27.61,
+                0.01,
+            ),
+        ],
+    }
+
+
+def test_corrections_fix_a_nepali_name_by_osm_id() -> None:
+    areas = geojson_areas(_two_municipalities(), "test")
+    done = apply_corrections(
+        areas,
+        {"municipalities": [{"osm_id": 1, "name": "Dhulikhel", "name_ne": "धुलिखेल नगरपालिका"}]},
+    )
+    dhulikhel = next(a for a in areas if a.source == "osm:relation/1")
+    assert dhulikhel.name_ne == "धुलिखेल नगरपालिका" and dhulikhel.name == "Dhulikhel"
+    assert "दुधौली नगरपालिका" not in dhulikhel.names
+    assert len(done) == 1
+
+
+def test_service_area_keeps_listed_municipalities_and_their_wards() -> None:
+    areas = geojson_areas(_two_municipalities(), "test")
+    kept, dropped = keep_service_area(areas, {"municipalities": [{"osm_id": 2}]})
+    assert {a.name for a in kept} == {"Kirtipur", "Kirtipur-01"}
+    assert len(dropped) == 1
+    assert keep_service_area(areas, {})[0] == areas  # no file: everything stays
