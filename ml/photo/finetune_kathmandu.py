@@ -657,7 +657,9 @@ def cmd_train(args):
 
     model = YOLO(cfg["weights"])  # stage 1: 4-class RDD weights, head rebuilt for 2 classes; stage 2: the stage-1 model
     add_ram_guard(model)
-    model.train(data=str(data), imgsz=640, epochs=cfg["epochs"], batch=args.batch, workers=args.workers, amp=True, device=0,
+    device = 0 if args.device == "0" else args.device
+    model.train(data=str(data), imgsz=640, epochs=cfg["epochs"], batch=args.batch, workers=args.workers,
+                amp=device != "cpu", device=device,
                 project=str(RUNS), name=cfg["run"], exist_ok=False, save_period=1, lr0=cfg["lr0"], freeze=cfg["freeze"],
                 seed=42, deterministic=False, patience=args.patience, plots=True, cache=False)
 
@@ -764,14 +766,14 @@ def read_truth(label_file):
     return out
 
 
-def predict_photos(model, folder, names, agnostic=True):
+def predict_photos(model, folder, names, agnostic=True, device=0):
     """Run a model on every photo in a folder at a very low cut-off; keep all boxes for later filtering."""
     files = sorted(folder.glob("*.jpg"))
     out = {}
     for start in range(0, len(files), 16):
         batch = files[start:start + 16]
         for f, res in zip(batch, model.predict([str(p) for p in batch], imgsz=640, conf=0.05, agnostic_nms=agnostic,
-                                               device=0, verbose=False)):
+                                               device=device, verbose=False)):
             preds = []
             for box, c, s in zip(res.boxes.xyxyn.tolist(), res.boxes.cls.tolist(), res.boxes.conf.tolist()):
                 name = names.get(int(c))
@@ -806,7 +808,7 @@ def cmd_evaluate(args):
         sets = {}
         for split in ("val", "test", "fa"):
             folder = ds / "images" / split
-            preds = predict_photos(model, folder, names) if folder.exists() else {}
+            preds = predict_photos(model, folder, names, device=0 if args.device == "0" else args.device) if folder.exists() else {}
             sets[split] = {s: {"gt": read_truth(ds / "labels" / split / f"{s}.txt"), "preds": p} for s, p in preds.items()}
         conf = choose_conf(sets["val"])
         cache[label] = (sets, conf)
@@ -866,9 +868,11 @@ def main():
     t.add_argument("--batch", type=int, default=8)
     t.add_argument("--workers", type=int, default=1, help="1: each Windows worker costs ~1.9 GB RAM")
     t.add_argument("--patience", type=int, default=15)
+    t.add_argument("--device", default="0", help="0 = first GPU; cpu = no GPU (slow, no mixed precision)")
     t.add_argument("--weights", default=str(DATA / "runs" / "yolo" / "rdd_base" / "weights" / "best.pt"), help="stage 1 start")
     e = sub.add_parser("evaluate")
     e.add_argument("--name", required=True)
+    e.add_argument("--device", default="0", help="0 = first GPU; cpu = no GPU")
     args = parser.parse_args()
     {"strip": cmd_strip, "prepare": cmd_prepare, "audit": cmd_audit, "train": cmd_train, "evaluate": cmd_evaluate}[args.cmd](args)
 
