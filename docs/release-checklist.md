@@ -3,20 +3,18 @@
 How to take `integration/trust-stack` to `main` and stand up a fresh server. Run the
 steps in order. Each step says what you should see; stop if you don't.
 
-State on 23 December 2026: `integration/trust-stack` is at `0ffdae7` (PR #49). The
+State on 23 December 2026: `integration/trust-stack` is at `813efa5` (PR #50). The
 migration chain ends at `0024_staff_wards`. The security review is in
 `docs/security-checklist.md`.
 
 ## 1. Merge PR #6 (citizen app) into integration: squash
 
 PR #6 (`feat/citizen-app` → `integration/trust-stack`) holds the citizen mobile app and
-web changes, `docs/phone-test.md`, `tests/integration/test_my_reports.py` and a
-`.gitignore` addition. A trial squash merge onto `0ffdae7` had no conflicts and its
-backend test passed.
-
-Decide first: PR #6 adds 11 files under `docs/citizen-app-screenshots/` (10 PNG
-screenshots). The project keeps images out of git. Either remove them from the PR
-before merging, or keep them on purpose as documentation.
+web dashboard changes, `docs/phone-test.md`, a note in `docs/merge-plan.md` and a
+`.gitignore` addition. It changes no backend code and adds no images: its screenshots
+were removed on 23 December. A trial squash merge of its head `cf738d4` onto `813efa5`
+had no conflicts (249 files), and the backend tests passed. If the branch has moved
+since, look over the new commits before merging.
 
 1. On GitHub, open PR #6, choose **Ready for review**, then **Squash and merge**.
    Title: `Citizen app: sign-in, GPS, clean photos, offline queue, My reports (EN/NE)`.
