@@ -1,3 +1,4 @@
+import { inLocale } from "../report/queue";
 import { PhotoAiCard } from "./PhotoAiCard";
 import { useState } from "react";
 import { Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -87,7 +88,7 @@ export function MyReportsScreen({
           </Text>
           {item.lastError && (
             <Text style={shared.meta}>
-              {say("qLastProblem")}: {item.lastError}
+              {say("qLastProblem")}: {inLocale(item.lastError, locale)}
             </Text>
           )}
           <View style={shared.row}>

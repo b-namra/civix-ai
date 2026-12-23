@@ -9,19 +9,21 @@ export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 export async function errorFrom(response: Response): Promise<HttpError> {
   let message = "";
   let code: string | undefined;
+  let messageNe: string | undefined;
   try {
     const { detail } = (await response.json()) as {
-      detail?: string | { code?: string; message?: string };
+      detail?: string | { code?: string; message?: string; message_ne?: string };
     };
     if (typeof detail === "string") message = detail;
     else if (detail) {
       message = detail.message ?? "";
       code = detail.code;
+      messageNe = detail.message_ne;
     }
   } catch {
     /* no JSON body */
   }
-  return new HttpError(response.status, message, code);
+  return new HttpError(response.status, message, code, messageNe);
 }
 
 /**

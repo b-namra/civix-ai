@@ -6,7 +6,8 @@ import { capturePhoto } from "../report/capture";
 import { readDeviceFix } from "../report/deviceLocation";
 import { isLowAccuracy, type Fix, type FixResult } from "../report/location";
 import type { SendResult } from "../useReports";
-import type { StoredReport } from "../report/queue";
+import { inLocale, type StoredReport } from "../report/queue";
+import { outsideServiceArea } from "../account/model";
 import type { MyReport } from "../report/status";
 import { GeoMap } from "../components/GeoMap";
 import { PhotoAiCard, aiPending } from "./PhotoAiCard";
@@ -156,7 +157,7 @@ export function ReportScreen({
             : result.reason === "sign_in"
               ? say("signInToSend")
               : result.reason === "rejected"
-                ? (result.detail ?? "")
+                ? inLocale(result.detail ?? "", locale)
                 : say("resultQueuedBody")}
         </Text>
         {sent && result.demo && <Text style={shared.error}>{say("resultDemo")}</Text>}
@@ -282,6 +283,7 @@ export function ReportScreen({
       )}
 
       {!position && <Text style={shared.meta}>{say("needLocation")}</Text>}
+      {position && outsideServiceArea(position.latitude, position.longitude) && <Text style={shared.error}>{say("outsideArea")}</Text>}
       {!enoughToSend && <Text style={shared.meta}>{say("needPhotoOrText")}</Text>}
       <PrimaryButton label={say("sendReport")} onPress={send} disabled={!position || !enoughToSend} />
     </ScrollView>

@@ -1,28 +1,31 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SectionTitle, palette } from "../components/ui";
-import type { Locale, TranslationKey } from "../i18n";
+import type { Locale } from "../i18n";
+import { DeleteAccountCard, NotificationSettingsCard, SavedPlacesCard } from "./AccountExtras";
+import { ContentScreen } from "./ContentScreen";
 import { shared, t } from "./shared";
-
-const SOON: [TranslationKey, TranslationKey][] = [
-  ["soonSavedPlaces", "soonSavedPlacesHint"],
-  ["soonNotifications", "soonNotificationsHint"],
-  ["soonDelete", "soonDeleteHint"],
-];
 
 /** Profile: account, language, sign out (inside the account panel), privacy, and what is coming. */
 export function ProfileTab({
   locale,
   onLocale,
   guest,
+  signedIn,
+  onDeleted,
   accountPanel,
 }: {
   locale: Locale;
   onLocale: (locale: Locale) => void;
   guest: boolean;
+  signedIn: boolean;
+  /** The account was erased on the server: sign out here too. */
+  onDeleted: () => void;
   accountPanel: ReactNode;
 }) {
   const say = t(locale);
+  const [page, setPage] = useState<"help" | "about" | null>(null);
+  if (page) return <ContentScreen locale={locale} pageKey={page} onBack={() => setPage(null)} />;
   return (
     <ScrollView style={shared.page} contentContainerStyle={shared.content}>
       <SectionTitle eyebrow={say("preferences")} title={say("profile")} />
@@ -46,20 +49,22 @@ export function ProfileTab({
         </View>
       </View>
 
-      {SOON.map(([title, hint]) => (
-        <View key={title} style={[shared.card, styles.soon]} accessibilityState={{ disabled: true }}>
-          <View style={shared.row}>
-            <Text style={[shared.title, shared.flex]}>{say(title)}</Text>
-            <Text style={styles.badge}>{say("soonLabel")}</Text>
-          </View>
-          <Text style={shared.meta}>{say(hint)}</Text>
-        </View>
-      ))}
+      {signedIn && <SavedPlacesCard locale={locale} />}
+      {signedIn && <NotificationSettingsCard locale={locale} />}
+
+      <View style={[shared.card, shared.row]}>
+        {(["help", "about"] as const).map((key) => (
+          <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
+            <Text style={{ color: palette.teal, fontWeight: "800", fontSize: 15 }}>{say(key === "help" ? "helpLink" : "aboutLink")}</Text>
+          </Pressable>
+        ))}
+      </View>
 
       <View style={shared.card}>
         <Text style={shared.title}>{say("privacyTitle")}</Text>
         <Text style={shared.meta}>{say("privacyNote")}</Text>
       </View>
+      {signedIn && <DeleteAccountCard locale={locale} onDeleted={onDeleted} />}
     </ScrollView>
   );
 }
@@ -78,16 +83,4 @@ const styles = StyleSheet.create({
   langOn: { backgroundColor: palette.teal, borderColor: palette.teal },
   langText: { color: palette.ink, fontSize: 15, fontWeight: "700" },
   langTextOn: { color: "#fff", fontSize: 15, fontWeight: "800" },
-  soon: { opacity: 0.7, borderStyle: "dashed" },
-  badge: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    overflow: "hidden",
-    backgroundColor: palette.tealPale,
-    color: palette.teal,
-    fontSize: 11,
-    fontWeight: "800",
-  },
 });

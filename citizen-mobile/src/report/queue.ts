@@ -49,6 +49,15 @@ export type Sender = (
 
 const KEY = "civix.report-queue.v1";
 
+const SEP = "\u001f";
+/** One stored string that holds both languages, so the queue can keep a message the server wrote twice. */
+export const bilingual = (en: string, ne: string) => `${en}${SEP}${ne}`;
+/** The part of a stored message that is in the person's language. */
+export const inLocale = (text: string, locale: "en" | "ne") => {
+  const [en, ne] = text.split(SEP);
+  return locale === "ne" && ne ? ne : (en ?? "");
+};
+
 /** A failed HTTP call, carrying the status so we can tell "try later" from "never". */
 export class HttpError extends Error {
   constructor(
@@ -56,6 +65,8 @@ export class HttpError extends Error {
     readonly detail: string,
     /** The API's machine-readable `detail.code`, when it sent one. */
     readonly code?: string,
+    /** The Nepali text of the message, when the API sends one (`detail.message_ne`). */
+    readonly detailNe?: string,
   ) {
     super(`Civix returned ${status}`);
     this.name = "HttpError";
@@ -70,7 +81,10 @@ export function classifyFailure(error: unknown): SendOutcome {
     if (error.code === "NOT_UPLOADED") return { kind: "retry", reason: error.detail || "Photo not uploaded" };
     if (error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500)
       return { kind: "retry", reason: `Server problem (${error.status})` };
-    return { kind: "rejected", reason: error.detail || `Rejected (${error.status})` };
+    return {
+      kind: "rejected",
+      reason: error.detailNe ? bilingual(error.detail, error.detailNe) : error.detail || `Rejected (${error.status})`,
+    };
   }
   // fetch() throws a TypeError when there is no connection.
   return { kind: "retry", reason: error instanceof Error ? error.message : "No connection" };

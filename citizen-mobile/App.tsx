@@ -107,7 +107,7 @@ export default function App() {
                   </Text>
                 )}
                 {routing ? (
-                  <RouteScreen locale={locale} overview={city.overview} avoid={avoid} onBack={() => { setRouting(false); setAvoid(undefined); }} />
+                  <RouteScreen locale={locale} overview={city.overview} avoid={avoid} signedIn={account !== null} onBack={() => { setRouting(false); setAvoid(undefined); }} />
                 ) : (
                   <>
                     {tab === "home" && (
@@ -176,6 +176,11 @@ export default function App() {
                         locale={locale}
                         onLocale={(next) => change({ locale: next })}
                         guest={prefs.guest && !account}
+                        signedIn={account !== null}
+                        onDeleted={async () => {
+                          await auth.logout().catch(() => undefined);
+                          setAccount(null);
+                        }}
                         accountPanel={accountPanel}
                       />
                     )}

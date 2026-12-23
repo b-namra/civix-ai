@@ -25,6 +25,7 @@ import {
 import { usePlaceSearch } from "../routing/usePlaceSearch";
 import { useTrip } from "../routing/useTrip";
 import { RerouteBanner } from "./RerouteBanner";
+import { TripAlertCard } from "./TripAlertCard";
 import { colourOf, RoadCard } from "./RoadCard";
 import { shared, t } from "./shared";
 
@@ -32,7 +33,7 @@ type Field = "from" | "to";
 const VEHICLE_WORDS: Record<Vehicle, TranslationKey> = { CAR: "vehCar", MOTORCYCLE: "vehMoto", FOOT: "vehFoot" };
 
 /** Plan a route between two places, see the roads on it, and follow it with live reroute offers. */
-export function RouteScreen({ locale, overview, avoid, onBack }: { locale: Locale; overview?: Overview; /** A problem to steer around. */ avoid?: { lat: number; lon: number }; onBack: () => void }) {
+export function RouteScreen({ locale, overview, avoid, signedIn = false, onBack }: { locale: Locale; overview?: Overview; signedIn?: boolean; /** A problem to steer around. */ avoid?: { lat: number; lon: number }; onBack: () => void }) {
   const say = t(locale);
   const [from, setFrom] = useState<Stop>();
   const [to, setTo] = useState<Stop>();
@@ -393,6 +394,8 @@ export function RouteScreen({ locale, overview, avoid, onBack }: { locale: Local
                 <Text style={shared.meta}>{roads.slice(0, 12).join(" › ")}</Text>
               </>
             )}
+
+            {from && to && !tripOn && <TripAlertCard locale={locale} from={from} to={to} vehicle={vehicle} safer={avoidNote === "avoidChanged"} signedIn={signedIn} />}
 
             {tripOn ? (
               <>
