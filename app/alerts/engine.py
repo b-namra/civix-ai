@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, array
@@ -164,6 +164,19 @@ def _active(now: datetime) -> Any:
 # ---------------------------------------------------------------------- writing
 
 
+class AlertTarget(Protocol):
+    """Who an alert is for: a subscription, or a reporter with no subscription."""
+
+    @property
+    def user_id(self) -> uuid.UUID: ...
+
+    @property
+    def id(self) -> uuid.UUID | None: ...
+
+    @property
+    def trip_id(self) -> Any: ...
+
+
 class AlertWriter:
     """Stores alerts with the quiet period and hourly limit, then sends delivered ones."""
 
@@ -183,7 +196,7 @@ class AlertWriter:
 
     async def add(
         self,
-        sub: AlertSubscription,
+        sub: AlertTarget,
         *,
         kind: str,
         key: str,

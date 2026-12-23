@@ -35,6 +35,7 @@ from app.api.routes import (
     places,
     public,
     replay,
+    report_assist,
     reporter_response,
     responsible_office,
     road_updates,
@@ -179,6 +180,7 @@ def create_app() -> FastAPI:
     app.include_router(overview.router, prefix=settings.api_v1_prefix)
     app.include_router(municipalities.router, prefix=settings.api_v1_prefix)
     app.include_router(me.router, prefix=settings.api_v1_prefix)
+    app.include_router(report_assist.router, prefix=settings.api_v1_prefix)
 
     return app
 
