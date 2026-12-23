@@ -364,3 +364,18 @@ html[data-theme="dark"] .legacy {
 .legacy [class*="border-[#"] { border-color: var(--line) !important; }
 /* Older screens' warning words were light-on-dark; in light mode give them the readable meaning colours. */
 html:not([data-theme="dark"]) .legacy { --color-red-200: #c62828; --color-red-300: #c62828; --color-red-400: #c62828; --color-orange-200: #b8410c; --color-orange-300: #b8410c; --color-amber-200: #7a5a00; --color-amber-300: #7a5a00; --color-amber-400: #7a5a00; }
+
+/* Headers never push the page sideways: the menu scrolls inside the header when there is no room. */
+.product-header { overflow: hidden; }
+.product-header nav { min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.product-header nav::-webkit-scrollbar { display: none; }
+.product-header .header-actions { flex-shrink: 0; }
+.app-header { min-width: 0; overflow: hidden; }
+.app-header nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.app-header nav::-webkit-scrollbar { display: none; }
+.app-header > :not(nav) { flex-shrink: 0; }
+/* Touch screens: every control is at least 44 px tall, so it is easy to hit with a finger. */
+@media (pointer: coarse) {
+  button, [role="button"], [role="tab"], [role="radio"], summary, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), a.inline-flex, a.flex { min-height: 44px; }
+  .icon-button, .header-actions > button, .header-actions > a, .maplibregl-ctrl-group button { min-width: 44px; min-height: 44px; }
+}
