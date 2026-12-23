@@ -39,7 +39,7 @@ uv sync --locked
 cp .env.example .env   # adjust DATABASE_URL / credentials
 uv run alembic upgrade head
 uv run python scripts/build_kathmandu_routing_data.py --osm-file /path/to/kathmandu-valley.osm.gz
-uv run uvicorn app.api.main:app --reload
+uv run python scripts/run_api.py --reload   # the same on Windows, macOS and Linux
 ```
 
 Or with Docker:

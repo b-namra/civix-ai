@@ -157,8 +157,11 @@ async def _flood_prone_ranked(network: Any, risk: Any) -> list[tuple[int, int]]:
     if _ranked is not None and _ranked[0] == key():
         return _ranked[1]
     found: list[tuple[int, int]] = []
+    # A database source answers for every stretch in one query; asking stretch by stretch
+    # (93,000 queries on the valley map) took about eleven minutes.
+    every = await risk.latest_many() if hasattr(risk, "latest_many") else None
     for index, stretch in enumerate(network.stretches):
-        reading = await risk.latest(stretch.id)
+        reading = every.get(stretch.id) if every is not None else await risk.latest(stretch.id)
         if reading is None or not reading.assessed:
             continue
         percentile = round(100 * min(1.0, max(0.0, reading.risk)))
