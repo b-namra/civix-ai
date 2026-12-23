@@ -137,6 +137,43 @@ class SplitTests(Base):
         with self.assertRaisesRegex(SystemExit, "LEAK"):
             ft.plan(mly, meta, phone, test_in_trained_area)
 
+    def test_mly_val_holdout_moves_whole_blocks_cuts_shared_sequences_and_is_stable(self):
+        def e(name, block, seq):
+            return {"name": name, "split": "train", "group": block, "sequence": seq, "block": block}
+        def world():
+            w = [e("p_x", "3_3", ""), e("m_c", "3_3", "sC")]                    # 3_3 holds a phone photo: stays train
+            w += [e(f"m_n{i}", f"9_{i}", f"s{i}") for i in range(200)]
+            w += [e(f"m_k{i}", f"8_{i}", "sLong") for i in range(40)]          # one sequence across 40 blocks
+            return w
+        entries = world()
+        held, dropped = ft.mly_val_holdout(entries, 0.2)
+        role = {x["name"]: x["split"] for x in entries}
+        self.assertEqual((role["m_c"], role["p_x"]), ("train", "train"))
+        share = sum(role.get(f"m_n{i}") == "val" for i in range(200)) / 200
+        self.assertTrue(0.1 < share < 0.3)
+        self.assertNotIn("3_3", held)
+        self.assertTrue(dropped and all(n.startswith("m_k") for n in dropped))   # train side of sLong is dropped
+        self.assertFalse(any(x["split"] == "train" and x["sequence"] == "sLong" for x in entries))
+        self.assertEqual(ft.mly_val_holdout(world(), 0.2)[0], held)            # seeded: same blocks every time
+        self.assertEqual(ft.mly_val_holdout(world(), 0.0), (set(), []))
+        ft.check_no_leak(entries, {})                                           # no block or sequence in two roles
+
+    def test_extra_normals_train_without_boxes_and_never_touch_held_out_areas(self):
+        meta, rows = self.world()
+        mly, phone = self.items(["m1", "m2", "m3"]), self.items(["p1", "p2", "p3"])
+        extra = [{"file": "x.jpg", "id": "x1", "block": "1_2", "sequence": "s7"},
+                 {"file": "y.jpg", "id": "m1", "block": "1_1", "sequence": "s1"}]   # already reviewed: skipped
+        entries = ft.plan(mly, meta, phone, rows, extra_normals=extra)
+        x = next(en for en in entries if en["name"] == "x_x1")
+        self.assertEqual((x["split"], x["boxes"], x["provenance"]), ("train", [], "ai_unreviewed"))
+        self.assertFalse(any(en["name"] == "x_m1" for en in entries))
+        in_fa_block = [{"file": "z.jpg", "id": "z1", "block": "5_5", "sequence": "s8"}]
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, meta, phone, rows, extra_normals=in_fa_block)
+        in_fa_sequence = [{"file": "z.jpg", "id": "z1", "block": "1_2", "sequence": "s9"}]
+        with self.assertRaisesRegex(SystemExit, "LEAK"):
+            ft.plan(mly, meta, phone, rows, extra_normals=in_fa_sequence)
+
 
 class ScoringTests(Base):
     def test_iou_and_matching_rules(self):

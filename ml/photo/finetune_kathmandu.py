@@ -11,6 +11,8 @@ Roles of the data (decided with the project owner):
   train  = reviewed Mapillary TRAIN-area photos (damage + hard negatives: paving, shutters, brick,
            shadows) + phone photos from TRAIN blocks. Hard negatives are repeated --hardneg-repeat times.
   val    = phone photos from VAL blocks. Used only to pick the confidence cut-off and the checkpoint.
+           While there are none, --mly-val-share F moves a seeded share F of whole Mapillary TRAIN areas
+           (blocks joined by shared sequences) to val instead. Those labels are AI-made: a weaker val.
   test   = phone photos from TEST blocks. The MAIN accuracy test: scored once, never used to choose anything.
   fa     = the Mapillary validation photos (held-out areas). A FALSE-ALARM test: false boxes per 100 photos.
 Everything is split by AREA (blocks of 2 x 2 cells, as in mapillary_sample.py), never by photo.
@@ -35,6 +37,7 @@ CLASSES = ["pothole", "crack"]
 LONG_EDGE = 1024
 IOU_MATCH = 0.5
 PHONE_SEED, TEST_SHARE, VAL_SHARE = "civix-phone-1", 0.30, 0.15
+MLY_VAL_SEED = "civix-mly-val-1"
 MIN_TEST_BLOCKS, MIN_TEST_BOXES = 3, 30
 RDD_MAP = {0: "crack", 1: "crack", 2: "crack", 3: "pothole"}  # D00, D10, D20 -> crack, D40 -> pothole
 WORK = DATA / "finetune"
@@ -421,7 +424,41 @@ def cmd_audit(args):
 
 
 # ---------------------------------------------------------------- prepare
-def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
+def load_extra_normals(path):
+    """Extra Mapillary photos picked as 'normal road, no damage' (AI-picked, unchecked).
+    CSV columns: file, mapillary_image_id, lat, lon, sequence_id. They can only ever be train (or held-out val
+    with their whole area); a photo in a false-alarm block or sequence is refused as a LEAK."""
+    with Path(path).open(newline="", encoding="utf-8") as f:
+        return [{"file": r["file"], "id": r["mapillary_image_id"], "block": block_name(r["lat"], r["lon"]),
+                 "sequence": r["sequence_id"]} for r in csv.DictReader(f)]
+
+
+def mly_val_holdout(entries, share, seed=MLY_VAL_SEED):
+    """Move whole Mapillary TRAIN blocks to val when no phone validation photos exist.
+
+    Blocks are chosen by a seeded hash of the block name (a fixed rule, never a hand-picked photo); a block
+    that holds phone photos stays train (a phone block has one role). A Mapillary sequence that would then
+    sit in both val and train is cut on the train side: those train photos are DROPPED (not moved), so no
+    block or sequence feeds two roles. Changes `entries` in place; returns (val blocks, dropped names)."""
+    if share <= 0:
+        return set(), []
+    mly = [e for e in entries if e["name"].startswith(("m_", "x_")) and e["split"] == "train"]
+    phone_blocks = {e["block"] for e in entries if e["name"].startswith("p_")}
+    held = set()
+    for blk in {e["group"] for e in mly} - phone_blocks:
+        if int(hashlib.sha1(f"{seed}:{blk}".encode()).hexdigest(), 16) % 1000 / 1000 < share:
+            held.add(blk)
+    for e in mly:
+        if e["group"] in held:
+            e["split"] = "val"
+    val_seq = {e["sequence"] for e in mly if e["split"] == "val" and e["sequence"]}
+    dropped = [e["name"] for e in mly if e["split"] == "train" and e["sequence"] in val_seq]
+    gone = set(dropped)
+    entries[:] = [e for e in entries if e["name"] not in gone]
+    return held, dropped
+
+
+def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3, extra_normals=(), mly_val_share=0.0):
     """Decide where every usable photo goes. Pure function: no files are touched.
 
     Returns a list of entries {src, name, split, group, boxes, hard}. Raises SystemExit on any leak."""
@@ -443,6 +480,16 @@ def plan(mly_items, mly_meta, phone_items, phone_rows, hardneg_repeat=3):
         entries.append({"src": PHONE / "images_nogps" / row["file"], "name": f"p_{stem}", "split": row["split"],
                         "group": f"{row['block']}|{row['date']}", "block": row["block"], "sequence": "",
                         "boxes": item["boxes"], "hard": False, "provenance": item["provenance"]})
+    known = {e["name"] for e in entries}
+    for x in extra_normals:
+        if f"m_{x['id']}" in known or x["id"] in mly_meta:
+            continue  # already in the reviewed sample: the reviewed label wins
+        entries.append({"src": MLY / "extra_areas" / "normal_upload" / x["file"], "name": f"x_{x['id']}", "split": "train",
+                        "group": x["block"], "sequence": x["sequence"], "boxes": [], "hard": False,
+                        "provenance": "ai_unreviewed"})
+    _, dropped = mly_val_holdout(entries, mly_val_share)
+    if dropped:
+        print(f"--mly-val-share: {len(dropped)} train photos dropped because their Mapillary sequence also runs through a val block")
     check_no_leak(entries, mly_meta)
     for e in entries:
         e["repeat"] = hardneg_repeat if (e["hard"] and e["split"] == "train") else 1
@@ -454,12 +501,17 @@ def check_no_leak(entries, mly_meta):
     names = [e["name"] for e in entries]
     if len(names) != len(set(names)):
         raise SystemExit("LEAK: the same photo appears twice.")
-    mly = [e for e in entries if e["name"].startswith("m_")]
+    mly = [e for e in entries if e["name"].startswith(("m_", "x_"))]
     train_seq = {e["sequence"] for e in mly if e["split"] == "train"}
     train_blk = {e["group"] for e in mly if e["split"] == "train"}
     for e in mly:
-        if e["split"] == "fa" and (e["sequence"] in train_seq or e["group"] in train_blk):
-            raise SystemExit(f"LEAK: Mapillary validation photo {e['name']} shares a block or sequence with training photos.")
+        if e["split"] in ("fa", "val") and (e["sequence"] in train_seq or e["group"] in train_blk):
+            raise SystemExit(f"LEAK: Mapillary {e['split']} photo {e['name']} shares a block or sequence with training photos.")
+    val_seq = {e["sequence"] for e in mly if e["split"] == "val"}
+    val_blk = {e["group"] for e in mly if e["split"] == "val"}
+    for e in mly:
+        if e["split"] == "fa" and (e["sequence"] in val_seq or e["group"] in val_blk):
+            raise SystemExit(f"LEAK: Mapillary false-alarm photo {e['name']} shares a block or sequence with val photos.")
     phone = [e for e in entries if e["name"].startswith("p_")]
     roles = defaultdict(set)
     for e in phone:
@@ -489,13 +541,19 @@ def warnings_for(summary):
     notes = []
     if summary["val"]["photos"] == 0:
         notes.append("no phone VAL photos: nothing to choose the confidence cut-off or checkpoint with")
+    else:
+        vprov = summary["val"].get("label_provenance", {})
+        vai = vprov.get("ai_unreviewed", 0) + vprov.get("ai_confirmed", 0)
+        if vai:
+            notes.append(f"{vai} of {summary['val']['photos']} val labels are AI-generated: the checkpoint and cut-off are "
+                         f"chosen against AI labels ({summary['val']['photos_with_damage']} val photos with damage)")
     test = summary["test"]
     if test["blocks"] < MIN_TEST_BLOCKS or sum(test["boxes"].values()) < MIN_TEST_BOXES:
         notes.append(f"phone TEST is small ({test['blocks']} blocks, {sum(test['boxes'].values())} boxes; want >= "
                      f"{MIN_TEST_BLOCKS} blocks and >= {MIN_TEST_BOXES} boxes): scores will be very noisy")
     if summary["fa"]["photos"] == 0:
         notes.append("no reviewed Mapillary validation photos: no false-alarm test")
-    for split, what in (("fa", "the false-alarm test"), ("train", "training")):
+    for split, what in (("test", "the phone test"), ("fa", "the false-alarm test"), ("train", "training")):
         prov = summary[split].get("label_provenance", {})
         ai = prov.get("ai_unreviewed", 0) + prov.get("ai_confirmed", 0)
         if ai:
@@ -544,7 +602,8 @@ def cmd_prepare(args):
         phone_items = parse_ls_export(args.phone_export, args.phone_auto_log)
         with Path(args.phone_manifest).open(newline="", encoding="utf-8") as f:
             phone_rows = list(csv.DictReader(f))
-    entries = plan(mly_items, mly_meta, phone_items, phone_rows, args.hardneg_repeat)
+    extras = load_extra_normals(args.extra_normals) if args.extra_normals else []
+    entries = plan(mly_items, mly_meta, phone_items, phone_rows, args.hardneg_repeat, extras, args.mly_val_share)
     summary = summarise(entries)
     audit = audit_status(mly_items)
     print(json.dumps({"summary": summary, "warnings": warnings_for(summary), "audit_of_ai_labels": audit,
@@ -555,7 +614,8 @@ def cmd_prepare(args):
             raise SystemExit(f"Not preparing: {msg}. (--require-audit)")
         print(f"WARNING: {msg}. Where you changed an AI label, your version is used; the rest is still the AI label.")
     if summary["val"]["photos"] == 0:
-        raise SystemExit("Not preparing: no phone VAL photos yet. Waiting for the phone photos.")
+        raise SystemExit("Not preparing: no phone VAL photos yet. Waiting for the phone photos "
+                         "(or use --mly-val-share to hold out whole Mapillary areas as val).")
     if args.dry:
         return
     if out.exists():
@@ -733,7 +793,9 @@ def cmd_evaluate(args):
     weights = {"rdd_base (cracks merged)": (RUNS / "rdd_base" / "weights" / "best.pt", RDD_MAP),
                f"ft_{args.name}_s1 (head only)": (RUNS / f"ft_{args.name}_s1" / "weights" / "best.pt", None),
                f"ft_{args.name}_s2 (last stages unfrozen)": (RUNS / f"ft_{args.name}_s2" / "weights" / "best.pt", None)}
-    report = {"dataset": args.name, "warnings": manifest["warnings"], "summary": manifest["summary"], "models": {}}
+    report = {"dataset": args.name, "warnings": manifest["warnings"], "summary": manifest["summary"], "models": {},
+              "val_source": ("Mapillary held-out areas (AI labels)" if any(e["split"] == "val" and e["name"][:2] in ("m_", "x_")
+                             for e in manifest["entries"]) else "phone")}
     cache = {}
     for label, (path, names) in weights.items():
         if not path.exists():
@@ -782,6 +844,10 @@ def main():
     p.add_argument("--dry", action="store_true", help="print the counts and checks, write nothing")
     p.add_argument("--auto-log", default=str(AUTO_LOG), help="log written by labelstudio_autosubmit.py (finds the AI annotations)")
     p.add_argument("--require-audit", action="store_true", help="refuse to prepare until every audit photo has been reviewed")
+    p.add_argument("--extra-normals", help="CSV of extra AI-picked normal Mapillary photos (file, mapillary_image_id, lat, lon, "
+                   "sequence_id); images in mapillary/extra_areas/normal_upload")
+    p.add_argument("--mly-val-share", type=float, default=0.0,
+                   help="hold out this share of whole Mapillary train areas as val (only while there are no phone val photos)")
     a = sub.add_parser("audit")
     a.add_argument("--export", required=True, help="Label Studio JSON export of the review project (after you did the audit)")
     a.add_argument("--auto-log", default=str(AUTO_LOG))
