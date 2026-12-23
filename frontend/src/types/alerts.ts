@@ -30,4 +30,4 @@ export interface FollowedArea {
   expires_at: string | null;
 }
 
-export interface Account { username: string; display_name: string | null; role: string; municipality_name: string | null }
+export interface Account { username: string; display_name: string | null; role: string; municipality_name: string | null; ward_codes?: string[] }

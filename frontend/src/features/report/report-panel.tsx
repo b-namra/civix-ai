@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/kit";
 import { inputClass, SignInPanel } from "@/features/account/sign-in-panel";
 import { nearestPlace } from "@/lib/api/places";
 import { whoAmI } from "@/lib/api/alerts";
-import { photoProblem, REPORT_CATEGORIES, ReportError, submitReport, uploadReportPhoto, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
+import { outsideServiceArea, photoProblem, REPORT_CATEGORIES, ReportError, submitReport, uploadReportPhoto, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
 import { officialToken } from "@/lib/api/road-updates";
 import { useT } from "@/lib/i18n";
 import type { GpsStatus } from "@/features/ride/use-geolocation";
@@ -85,6 +85,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
     : upload.status === "failed" ? t("hintPhotoFailed")
     : null;
   const ready = !busy && signedIn && hint === null;
+  const areaWarning = !!at && outsideServiceArea(at.lat, at.lon);
   const send = async () => {
     if (!category || !at) return;
     setBusy(true); setProblem(undefined);
@@ -93,7 +94,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
       setSent(result); onSent?.(result);
     } catch (error) {
       if (error instanceof ReportError && error.kind === "sign_in") setToken(null);
-      setProblem(error instanceof Error ? error.message : "The report could not be sent.");
+      setProblem(error instanceof ReportError && error.code === "OUTSIDE_SERVICE_AREA" && lang === "ne" && error.messageNe ? error.messageNe : error instanceof Error ? error.message : "The report could not be sent.");
     } finally { setBusy(false); }
   };
 
@@ -162,6 +163,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
     <label className="flex flex-col gap-1 text-sm font-bold">{t("detailsOptional")}
       <textarea className={`${inputClass} min-h-20 py-2 font-normal`} maxLength={500} value={details} onChange={(e) => setDetails(e.target.value)} />
     </label>
+    {areaWarning && <p role="status" id="area-warning" className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">{t("outsideArea")}</p>}
     {problem && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-status-closed">{problem}</p>}
     {hint && <p id="send-hint" role="status" className={`rounded-xl px-3 py-2 text-sm font-semibold ${dark ? "bg-slate-800 text-slate-200" : "bg-amber-50 text-amber-900"}`}>{hint}</p>}
     <Button size="lg" busy={busy} disabled={!ready} aria-describedby={hint ? "send-hint" : undefined} onClick={send}>{busy ? t("sending") : t("send")}</Button>

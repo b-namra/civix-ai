@@ -1,5 +1,6 @@
 "use client";
 
+import { pollUnlessLive, useStreamState } from "@/lib/api/staff-events";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitMerge, Undo2 } from "lucide-react";
@@ -47,7 +48,8 @@ function DuplicateCard({ item, onMerged }: { item: DuplicateItem; onMerged: (res
 /** Possible duplicates: merge, keep apart, and undo a merge made in this session. */
 export function DuplicatesPanel() {
   const queries = useQueryClient();
-  const list = useQuery({ queryKey: ["duplicates"], queryFn: listDuplicates, enabled: !isDemoData, refetchInterval: 15_000, retry: false });
+  const stream = useStreamState();
+  const list = useQuery({ queryKey: ["duplicates"], queryFn: listDuplicates, enabled: !isDemoData, refetchInterval: pollUnlessLive(stream), retry: false });
   const [merges, setMerges] = useState<MergeResult[]>([]);
   const [undoReason, setUndoReason] = useState("");
   const undo = useMutation({

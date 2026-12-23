@@ -1,5 +1,6 @@
 "use client";
 
+import { pollUnlessLive, useStreamState } from "@/lib/api/staff-events";
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -17,6 +18,7 @@ import {
   type RoadUpdateEvent, type RoadUpdateKind, type SelectedStretch,
 } from "@/types/road-updates";
 import type { Coordinate, Vehicle } from "@/types/routing";
+import { ActiveClearances, RoadCheck } from "@/features/staff/road-checks";
 import { formatWhen, isoToLocalInput, localInputToIso, selectionToFeatures, updatesToFeatures } from "./geo";
 
 const input = "w-full min-h-10 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink";
@@ -37,7 +39,8 @@ function RoadUpdatesScreen() {
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
-  const list = useQuery({ queryKey: ["official-road-updates"], queryFn: listRoadUpdates, refetchInterval: 15_000, retry: false });
+  const stream = useStreamState();
+  const list = useQuery({ queryKey: ["official-road-updates"], queryFn: listRoadUpdates, refetchInterval: pollUnlessLive(stream), retry: false });
   const updates = useMemo(() => list.data ?? [], [list.data]);
   const refresh = useCallback(async () => { await list.refetch(); }, [list]);
 
@@ -82,7 +85,11 @@ function RoadUpdatesScreen() {
       {list.error && !(list.error instanceof ApiError && list.error.status === 401) && <p role="alert" className="text-xs text-status-closed">{list.error.message}</p>}
       {notice && <p role="status" className="text-xs text-status-open">{notice}</p>}
 
+      {picked.length > 0 && <section aria-label={t("rcTitle")} className="space-y-1"><h2 className="text-sm font-bold text-ink-muted">{t("rcTitle")}</h2>{picked.map((p) => <RoadCheck key={p.stretch_id} stretchId={p.stretch_id} name={p.name || p.stretch_id} />)}</section>}
+
       {picked.length > 0 && <NewUpdateForm picked={picked} setPicked={setPicked} onSaved={async (saved) => { setPicked([]); setNotice(`Saved: ${saved.road_names.join(", ")}. Open trips are checked now.`); await refresh(); }} />}
+
+      <ActiveClearances />
 
       {(["ACTIVE", "PLANNED", "ENDED"] as const).map((key) => <section key={key} aria-label={`${key.toLowerCase()} updates`} className="space-y-2">
         <h2 className="text-sm font-bold text-ink-muted">{{ ACTIVE: t("activeNow"), PLANNED: t("plannedWord"), ENDED: t("endedWord") }[key]} ({groups[key].length})</h2>

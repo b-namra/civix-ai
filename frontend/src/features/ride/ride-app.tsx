@@ -23,6 +23,7 @@ import { TurnBanner, TurnList } from "./navigation-ui";
 import { routeProgress } from "./progress";
 import { RerouteBanner } from "./reroute-banner";
 import { RideMap, type CameraMode, type MapClosure, type MapRoute, type UserDot } from "./ride-map";
+import { TripAlert } from "./trip-alert";
 import { RouteChoice, type RouteKind } from "./route-choice";
 import { closureIconPoint, closuresOnRoute, formatKm, formatMin, routePassesNear, sameRoute } from "./route-options";
 import { gpsStop, SearchPanel, type Field } from "./search-panel";
@@ -334,6 +335,7 @@ export function RideApp() {
                 {onRoute.map((c) => <p key={c.id} className="rounded-xl bg-rose-50 p-2 text-sm text-rose-900"><b>{c.road}</b>: {KIND_LABELS[c.kind].toLowerCase()}, {CAUSE_LABELS[c.cause].toLowerCase()}{c.status === "PLANNED" ? `, starts ${formatWhen(c.starts_at)}` : ""}. Expected to end {formatWhen(c.expected_end_at)}.</p>)}
               </>}
         </section>
+        <TripAlert from={from} to={to} vehicle={vehicle} safer={kind === "safer" && distinct} />
         <button type="button" onClick={start} className="h-14 rounded-2xl bg-brand-600 text-lg font-black text-white">Start</button>
       </div>
     </Sheet>}

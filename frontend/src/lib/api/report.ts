@@ -37,8 +37,12 @@ export interface ReportResult {
   roadStatus: string | null;
 }
 
+/** The server's default service area (SERVICE_AREA_BBOX): west, south, east, north. A hint only; the server decides. */
+export const SERVICE_AREA_BBOX = [85.18, 27.57, 85.56, 27.83] as const;
+export const outsideServiceArea = (lat: number, lon: number) => lon < SERVICE_AREA_BBOX[0] || lat < SERVICE_AREA_BBOX[1] || lon > SERVICE_AREA_BBOX[2] || lat > SERVICE_AREA_BBOX[3];
+
 export class ReportError extends Error {
-  constructor(message: string, readonly kind: "sign_in" | "photo" | "other") {
+  constructor(message: string, readonly kind: "sign_in" | "photo" | "other", readonly messageNe?: string, readonly code?: string) {
     super(message);
     this.name = "ReportError";
   }
@@ -94,6 +98,7 @@ export async function submitReport(input: ReportInput): Promise<ReportResult> {
     const status = (error as { status?: number }).status;
     if (status === 401) { officialToken.clear(); throw new ReportError("Your sign-in has ended. Sign in again to send the report.", "sign_in"); }
     if ((error as { code?: string }).code === "UPLOAD_REJECTED") throw new ReportError("The photo was rejected. Take it again.", "photo");
-    throw new ReportError(error instanceof Error ? error.message : "The report could not be sent.", "other");
+    const apiError = error as { code?: string; details?: { message_ne?: string } };
+    throw new ReportError(error instanceof Error ? error.message : "The report could not be sent.", "other", apiError.details?.message_ne, apiError.code);
   }
 }

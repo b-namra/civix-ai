@@ -13,6 +13,8 @@ import { whoAmI } from "@/lib/api/alerts";
 import { ApiError } from "@/lib/api/http";
 import { officialToken } from "@/lib/api/road-updates";
 import { isStaffRole, staffSignOut } from "@/lib/api/staff-session";
+import { StaffEventsBridge } from "@/components/shell/staff-events-bridge";
+import { useStreamState } from "@/lib/api/staff-events";
 import { LangToggle } from "@/components/ui/lang-toggle";
 import { useT, type WordKey } from "@/lib/i18n";
 
@@ -21,13 +23,14 @@ export const STAFF_NAV: ReadonlyArray<readonly [WordKey, string]> = [["navComman
 const subscribe = (l: () => void) => { window.addEventListener("storage", l); window.addEventListener("civix-auth", l); return () => { window.removeEventListener("storage", l); window.removeEventListener("civix-auth", l); }; };
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kathmandu" });
 
-/** How fresh the staff data is. The server has no staff event stream yet, so it is polled. */
+/** How fresh the staff data is: live while the event stream is connected, otherwise polled. */
 function Freshness() {
   const { t } = useT();
   const { dataUpdatedAt, isFetching, isError } = useCivixDataset();
-  return <span role="status" aria-label="Data freshness" title={isError ? t("notUpdating") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")} className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-2 text-xs font-semibold text-ink-muted">
+  const stream = useStreamState();
+  return <span role="status" aria-label="Data freshness" title={isError ? t("notUpdating") : stream === "live" ? t("streamLive") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")} className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-2 text-xs font-semibold text-ink-muted">
     <span className={`h-2 w-2 rounded-full ${isError ? "bg-status-closed" : isFetching ? "bg-status-caution" : "bg-status-open"}`} aria-hidden />
-    <span className="hidden 2xl:inline">{isError ? t("notUpdating") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")}</span>
+    <span className="hidden 2xl:inline">{isError ? t("notUpdating") : stream === "live" ? t("streamLive") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")}</span>
   </span>;
 }
 
@@ -55,6 +58,7 @@ function Chrome({ children }: { children: ReactNode }) {
         {!isDemoData && <button onClick={() => void signOut()} aria-label={t("signOut")}><LogOut /></button>}
       </div>
     </header>
+    <StaffEventsBridge />
     <main>{children}</main>
     <CommandPalette />
   </div>;

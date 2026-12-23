@@ -12,6 +12,7 @@ import { allPhotos, getInspectorReports, setPhotoPublic } from "@/lib/api/staff-
 import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
 import { severityWord, statusWord } from "@/lib/staff-labels";
+import { InspectorOfficial } from "@/features/staff/inspector-official";
 
 const TEAMS = ["Ward rapid response", "Road repair crew", "Drainage crew", "Sanitation team"];
 const writeRoles = new Set(["SYSTEM_ADMIN", "MUNICIPAL_ADMIN", "REVIEWER", "OPERATOR"]);
@@ -116,9 +117,12 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
       </InspectorSection>
       <InspectorSection title={t("inspReview")} icon={ShieldCheck}>
         {!canWrite && <p className="permission-note"><ShieldCheck size={15} />{t("readOnlyRole")}</p>}
-        <div className="button-grid"><button disabled={!canWrite} onClick={verify} className="primary-action">{t("btnVerify")}</button><button disabled={!canWrite} onClick={() => setOverrideOpen(!overrideOpen)}>{t("btnModify")}</button><button disabled={!canWrite} onClick={() => execute(reviewIncident(incident.id, "REJECTED", "Rejected by municipal reviewer"), t("insMsgRejected"))}>{t("btnReject")}</button><button disabled={!canWrite} onClick={() => execute(reviewIncident(incident.id, "NEEDS_EVIDENCE", "Additional independent evidence requested"), t("insMsgEvidence"))}>{t("insRequestEvidence")}</button></div>
+        <div className="button-grid"><button disabled={!canWrite} onClick={verify} className="primary-action">{t("btnVerify")}</button><button disabled={!canWrite} onClick={() => setOverrideOpen(!overrideOpen)}>{t("btnModify")}</button><button disabled={!canWrite} onClick={() => document.getElementById("official-actions")?.scrollIntoView({ block: "center" })}>{t("btnReject")}</button><button disabled={!canWrite} onClick={() => execute(reviewIncident(incident.id, "NEEDS_EVIDENCE", "Additional independent evidence requested"), t("insMsgEvidence"))}>{t("insRequestEvidence")}</button></div>
         {overrideOpen && <div className="form-panel"><label>{t("insCorrectedCategory")}<select defaultValue={incident.category}><option>{incident.category}</option><option>ROAD_OBSTRUCTION</option><option>WATERLOGGING</option><option>FLOOD</option></select></label><label>{t("insCorrectedSeverity")}<select defaultValue={incident.severity}><option>critical</option><option>high</option><option>moderate</option><option>low</option></select></label><label>{t("insOverrideNote")}<textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("insOverridePlaceholder")} /></label><button disabled={note.trim().length < 8} onClick={() => { setOverrideOpen(false); act(t("insMsgCorrection")); }}>{t("insSaveCorrection")}</button></div>}
       </InspectorSection>
+      {!isDemoData && <div id="official-actions"><InspectorSection title={t("offTitle")} icon={ShieldCheck}>
+        <InspectorOfficial incidentId={incident.id} enabled={canPublish} onDone={act} />
+      </InspectorSection></div>}
       <InspectorSection title={t("inspVisibility")} icon={Eye}>
         <div className="public-state"><span>{t("insPublicState")}</span><strong>{publicState.replaceAll("_", " ")}</strong></div>
         <div className="citizen-preview"><small>{t("insCitizensSee")}</small><strong>{publicState === "PRIVATE_REVIEW" || publicState === "SUPPRESSED" ? t("insNotPublic") : `${incident.title} · ${reviewState === "VERIFIED" ? t("insVerifiedByMun") : t("insNotVerified")}`}</strong></div>

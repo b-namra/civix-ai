@@ -2,7 +2,7 @@ import { apiRequest } from "./http";
 import { searchPlaces } from "./places";
 import type { Coordinate } from "@/types/routing";
 
-export interface MunicipalityChoice { code: string; name: string }
+export interface MunicipalityChoice { code: string; name: string; name_ne?: string; wards?: number }
 
 /** "Kathmandu Metropolitan City" -> "Kathmandu", for a short list. */
 export function shortMunicipalityName(name: string): string {
@@ -12,8 +12,8 @@ export function shortMunicipalityName(name: string): string {
 
 /** GET /municipalities: public, every municipality by name. Sign-up sends the `code`. */
 export async function listMunicipalities(signal?: AbortSignal): Promise<MunicipalityChoice[]> {
-  const rows = await apiRequest<Array<{ code: string; name: string }>>("/municipalities", { signal: signal ?? AbortSignal.timeout(15_000) });
-  return rows.map((m) => ({ code: m.code, name: m.name })).sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
+  const rows = await apiRequest<Array<{ code: string; name: string; name_ne?: string; wards?: number }>>("/municipalities", { signal: signal ?? AbortSignal.timeout(15_000) });
+  return rows.map((m) => ({ code: m.code, name: m.name, name_ne: m.name_ne, wards: m.wards })).sort((a, b) => shortMunicipalityName(a.name).localeCompare(shortMunicipalityName(b.name)));
 }
 
 const EARTH_M = 6_371_000;
