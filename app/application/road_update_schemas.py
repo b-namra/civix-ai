@@ -176,6 +176,8 @@ class SelectRequest(BaseModel):
     span: bool = False
     #: Which road to take when the two points can be joined in more than one way.
     alternative: int = Field(default=0, ge=0, le=5)
+    #: With span: cut the selection back, or carry it on along the road, to this length.
+    length_m: float | None = Field(default=None, gt=0, le=5000)
 
 
 class SelectResponse(BaseModel):

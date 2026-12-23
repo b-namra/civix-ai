@@ -126,6 +126,7 @@ async def select_stretches(
                 RoutePoint(payload.start.lat, payload.start.lon),
                 RoutePoint(payload.end.lat, payload.end.lon),
                 alternative=payload.alternative,
+                length_m=payload.length_m,
             )
             return SelectResponse(
                 stretches=found["segments"],

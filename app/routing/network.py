@@ -63,6 +63,8 @@ from app.routing.types import (
 EARTH_RADIUS_M = 6_371_000.0
 DEG_M = math.pi / 180 * EARTH_RADIUS_M  # metres per degree of latitude
 GRID_CELL_M = 250.0
+#: Shortest part of a road that can be selected, metres.
+MIN_SELECTION_M = 1.0
 VEHICLES = (Vehicle.CAR, Vehicle.MOTORCYCLE, Vehicle.FOOT)
 ACCESS_NO, ACCESS_YES, ACCESS_UNKNOWN = 0, 1, 2
 _ACCESS_CODE = {"no": ACCESS_NO, "yes": ACCESS_YES, "unknown": ACCESS_UNKNOWN}
@@ -1121,6 +1123,85 @@ class RoadNetwork:
                 return name
         return None
 
+    def _fit_length(
+        self, pieces: list[tuple[int, float, float, bool]], target: float
+    ) -> list[tuple[int, float, float, bool]]:
+        """Cut the selection back, or carry it on along the same road, to ``target`` metres.
+
+        Carrying on follows the road of the same name at each junction, or else the
+        straightest way on; it stops where the road ends."""
+        target = max(target, MIN_SELECTION_M)
+        pieces = list(pieces)
+        total = sum(high - low for _, low, high, _f in pieces)
+        while total > target + 1e-6 and pieces:
+            stretch, low, high, forward = pieces[-1]
+            cut = min(high - low, total - target)
+            # the selection's far end is `high` when travelling start->end, else `low`
+            pieces[-1] = (
+                (stretch, low, high - cut, forward)
+                if forward
+                else (stretch, low + cut, high, forward)
+            )
+            total -= cut
+            if pieces[-1][2] - pieces[-1][1] < 0.5:
+                pieces.pop()
+        used = {p[0] for p in pieces}
+        while total < target - 1e-6 and pieces:
+            stretch, low, high, forward = pieces[-1]
+            item = self.stretches[stretch]
+            if (forward and high < item.length_m - 0.5) or (not forward and low > 0.5):
+                grow = min(target - total, (item.length_m - high) if forward else low)
+                pieces[-1] = (
+                    (stretch, low, high + grow, forward)
+                    if forward
+                    else (stretch, low - grow, high, forward)
+                )
+                total += grow
+                continue
+            node = item.end if forward else item.start
+            heading = self._heading_into(item, forward)
+            best: tuple[float, int, bool] | None = None
+            for nxt, _other, nxt_forward, _w in self._undirected_graph().get(node, ()):
+                if nxt in used or nxt == stretch:
+                    continue
+                turn = abs(
+                    ((self._heading_out(self.stretches[nxt], nxt_forward) - heading) + 180) % 360
+                    - 180
+                )
+                same = (
+                    self.road_name(nxt) == self.road_name(stretch)
+                    and self.road_name(nxt) != "an unnamed road"
+                )
+                score = turn - (90.0 if same else 0.0)
+                if best is None or score < best[0]:
+                    best = (score, nxt, nxt_forward)
+            if best is None:
+                break
+            _, nxt, nxt_forward = best
+            used.add(nxt)
+            length = self.stretches[nxt].length_m
+            grow = min(target - total, length)
+            pieces.append(
+                (nxt, 0.0, grow, True) if nxt_forward else (nxt, length - grow, length, False)
+            )
+            total += grow
+        return pieces
+
+    def _end_of(self, piece: tuple[int, float, float, bool], *, near: bool) -> dict[str, float]:
+        """Where a piece of the selection begins (``near``) or finishes, in travel order."""
+        stretch, low, high, forward = piece
+        offset = (low if forward else high) if near else (high if forward else low)
+        point = self._position(self.stretches[stretch], offset)
+        return {"lat": point.latitude, "lon": point.longitude}
+
+    def _heading_out(self, item: _Stretch, forward: bool) -> float:
+        a, b = (item.coords[0], item.coords[1]) if forward else (item.coords[-1], item.coords[-2])
+        return math.degrees(math.atan2((b[0] - a[0]) * self.cos_ref, b[1] - a[1])) % 360
+
+    def _heading_into(self, item: _Stretch, forward: bool) -> float:
+        a, b = (item.coords[-2], item.coords[-1]) if forward else (item.coords[1], item.coords[0])
+        return math.degrees(math.atan2((b[0] - a[0]) * self.cos_ref, b[1] - a[1])) % 360
+
     def select_span(
         self,
         a: RoutePoint,
@@ -1128,6 +1209,7 @@ class RoadNetwork:
         *,
         alternative: int = 0,
         max_snap_m: float = 40.0,
+        length_m: float | None = None,
     ) -> dict[str, Any]:
         """The part of the road network between two clicks, and nothing more.
 
@@ -1172,6 +1254,8 @@ class RoadNetwork:
         chosen = pieces_for[min(max(alternative, 0), len(pieces_for) - 1)]
         if not chosen:
             raise RoutingError("ZERO_LENGTH", "Start and end are at the same place.")
+        if length_m is not None:
+            chosen = self._fit_length(chosen, length_m)
         segments: list[dict[str, Any]] = []
         for stretch, low, high, forward in chosen:
             item = self.stretches[stretch]
@@ -1221,8 +1305,8 @@ class RoadNetwork:
             "alternatives": options,
             "segments": segments,
             "length_m": round(sum(float(seg["length_m"]) for seg in segments), 1),
-            "start_point": {"lat": sa.point.latitude, "lon": sa.point.longitude},
-            "end_point": {"lat": sb.point.latitude, "lon": sb.point.longitude},
+            "start_point": self._end_of(chosen[0], near=True),
+            "end_point": self._end_of(chosen[-1], near=False),
             "snap_distance_m": round(max(sa.distance_m, sb.distance_m), 1),
             "towards_end": self._towards(ahead, main_road),
             "towards_start": self._towards(behind, main_road),

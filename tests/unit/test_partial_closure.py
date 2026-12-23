@@ -303,3 +303,22 @@ def test_overlapping_updates_on_the_same_road_are_refused_but_neighbours_are_fin
     store._check_overlaps(
         draft((10.0, 40.0)), existing.id, now
     )  # editing itself is fine  # type: ignore[attr-defined]
+
+
+def test_a_typed_length_cuts_the_selection_back_or_carries_it_on_along_the_road(
+    network: RoadNetwork,
+) -> None:
+    start, end = at(LON0 + 0.70 * DEG), at(LON0 + 2.25 * DEG)  # 152 m, two junctions
+    shorter = network.select_span(start, end, length_m=100.0)
+    assert shorter["length_m"] == pytest.approx(100.0, abs=0.6)
+    assert shorter["start_point"]["lon"] == pytest.approx(LON0 + 0.70 * DEG, abs=2e-6)
+    longer = network.select_span(at(LON0 + 1.40 * DEG), at(LON0 + 1.60 * DEG), length_m=130.0)
+    assert longer["length_m"] == pytest.approx(130.0, abs=0.6)
+    assert [s["name"] for s in longer["segments"]] == [
+        "Main Marg",
+        "Main Marg",
+    ]  # on past a junction
+    assert longer["end_point"]["lon"] > LON0 + 2.0 * DEG
+    # at the end of the road it stops rather than inventing road
+    capped = network.select_span(at(LON0 + 3.5 * DEG), at(LON0 + 3.9 * DEG), length_m=5000.0)
+    assert capped["length_m"] < 5000.0
