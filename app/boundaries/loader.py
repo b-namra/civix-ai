@@ -42,6 +42,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, MultiPolygon, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
+from shapely.validation import make_valid
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -112,6 +113,10 @@ def fill_english_names(areas: list[Area]) -> None:
 
 
 def _multi(geometry: BaseGeometry) -> MultiPolygon:
+    """A MultiPolygon, repaired if the outline crosses itself: an invalid boundary in
+    the database makes the point-in-ward checks fail for every report near it."""
+    if not geometry.is_valid:
+        geometry = make_valid(geometry)
     if isinstance(geometry, Polygon):
         return MultiPolygon([geometry])
     if isinstance(geometry, MultiPolygon):

@@ -37,6 +37,7 @@ async def get_observations(
         limit=limit,
         offset=offset,
         municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
+        ward_ids=principal.ward_ids,
     )
     return items
 
@@ -52,6 +53,7 @@ async def get_observation_by_id(
         session,
         observation_id,
         municipality_id=str(principal.municipality_id) if principal.municipality_id else None,
+        ward_ids=principal.ward_ids,
     )
     if observation is None:
         raise HTTPException(status_code=404, detail="Observation not found")

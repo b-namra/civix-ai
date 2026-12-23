@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -16,9 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.account import preferences
 from app.account.erase import erase, export
 from app.account.models import SavedPlace, UserPreferences
+from app.boundaries.placement import is_served
 from app.domain.core_models import Municipality, User
 from app.domain.enums import UserRole
 from app.domain.models import OfficialCredential
+from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.security.auth import get_principal
 from app.security.passwords import verify_password
@@ -85,7 +87,7 @@ async def change_me(
                 select(Municipality).where(Municipality.code == payload.municipality_code)
             )
         ).scalar_one_or_none()
-        if municipality is None:
+        if municipality is None or not await is_served(db, municipality):
             raise HTTPException(422, detail="Unknown municipality code")
         user.municipality_id = municipality.id
     if payload.language is not None:
@@ -314,7 +316,23 @@ async def erase_me(
     if payload.confirm != ERASE_CONFIRMATION:
         raise HTTPException(422, detail=f'Type "{ERASE_CONFIRMATION}" to confirm')
     credential = await db.get(OfficialCredential, user.id)
-    if credential is None or not verify_password(payload.password, credential.password_hash):
+    if credential is None:
+        raise HTTPException(403, detail="The password is not right")
+    # Wrong passwords count toward the same lockout as signing in, so a stolen session
+    # can't be used to guess the password here.
+    now = datetime.now(UTC)
+    if credential.locked_until is not None and credential.locked_until > now:
+        raise HTTPException(
+            429, detail={"code": "TOO_MANY_ATTEMPTS", "message": "Try again later."}
+        )
+    if not verify_password(payload.password, credential.password_hash):
+        credential.failed_attempts += 1
+        if credential.failed_attempts >= settings.official_login_max_failures:
+            credential.locked_until = now + timedelta(
+                minutes=settings.official_login_lockout_minutes
+            )
+            credential.failed_attempts = 0
+        await db.commit()
         raise HTTPException(403, detail="The password is not right")
     counts = await erase(db, user)
     await db.commit()

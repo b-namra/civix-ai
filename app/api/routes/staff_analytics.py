@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.csv_safe import cell
 from app.domain.core_models import Ward
 from app.domain.report_categories import incident_category, report_category
 from app.infrastructure.database import get_db
@@ -99,7 +100,7 @@ async def staff_analytics(
     )
     writer.writeheader()
     for row in rows:
-        writer.writerow({k: ("" if row.get(k) is None else row.get(k)) for k in columns})
+        writer.writerow({k: cell(row.get(k)) for k in columns})
     name = f"civix-{section}-{start.date().isoformat()}-{end.date().isoformat()}.csv"
     return Response(
         out.getvalue(),

@@ -36,7 +36,7 @@ def _calls(dependant: Any) -> list[Any]:
 
 def _staff_only(call: Any) -> bool:
     """Is this dependency one that a citizen can never pass?"""
-    if call is get_official:
+    if call is get_official or getattr(call, "staff_only", False):
         return True
     name = getattr(call, "__qualname__", "")
     if name.startswith("require_official.<locals>"):

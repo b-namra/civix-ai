@@ -60,6 +60,32 @@ async def require_incident(db: AsyncSession, principal: Principal, incident: Inc
         raise HTTPException(status_code=403, detail=OUTSIDE)
 
 
+async def require_incident_ids(
+    db: AsyncSession, principal: Principal, ids: list[uuid.UUID]
+) -> None:
+    """Every incident named must lie in the account's wards (unknown ids are left to
+    the caller, which answers 404 for them)."""
+    if not principal.ward_ids or not ids:
+        return
+    # Count rather than negate: in_wards() can be NULL (no saved ward), and NOT NULL
+    # is NULL in SQL, so "not in the wards" would quietly match nothing.
+    found = set((await db.scalars(select(Incident.id).where(Incident.id.in_(ids)))).all())
+    inside = set(
+        (
+            await db.scalars(
+                select(Incident.id).where(Incident.id.in_(ids), in_wards(principal.ward_ids))
+            )
+        ).all()
+    )
+    if found - inside:
+        raise HTTPException(status_code=403, detail=OUTSIDE)
+
+
+def point_in_wards(ward_ids: frozenset[uuid.UUID], location: Any) -> ColumnElement[bool]:
+    """SQL: a point (an observation's location) lies in one of these wards."""
+    return exists().where(Ward.id.in_(sorted(ward_ids)), func.ST_Covers(Ward.geometry, location))
+
+
 def require_ward(principal: Principal, ward: Ward) -> None:
     """A ward the request names must be one of the account's wards."""
     if principal.ward_ids and ward.id not in principal.ward_ids:

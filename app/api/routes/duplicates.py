@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable
 from typing import Any, TypeVar
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.core_models import AuditLog
+from app.domain.models import Incident, Observation
 from app.infrastructure.database import get_db
+from app.security import ward_scope
 from app.security.auth import require_permission
 from app.security.rbac import Permission, Principal
 from app.services import duplicate_review
@@ -46,7 +51,26 @@ async def list_duplicates(
     session: AsyncSession = Depends(get_db),
     principal: Principal = Depends(_official),
 ) -> list[dict[str, Any]]:
-    return await _commit(session, duplicate_review.list_possible_duplicates(session, principal))
+    items = await _commit(session, duplicate_review.list_possible_duplicates(session, principal))
+    if not principal.ward_ids:
+        return items
+    # A ward-limited account sees pairs only within its wards.
+    ids = {uuid.UUID(i["id"]) for i in items} | {
+        uuid.UUID(c["id"]) for i in items for c in i.get("candidates", [])
+    }
+    inside = set(
+        (
+            await session.scalars(
+                ward_scope.scoped(select(Incident.id).where(Incident.id.in_(ids)), principal)
+            )
+        ).all()
+    )
+    kept = []
+    for item in items:
+        if uuid.UUID(item["id"]) in inside:
+            candidates = [c for c in item.get("candidates", []) if uuid.UUID(c["id"]) in inside]
+            kept.append({**item, "candidates": candidates})
+    return kept
 
 
 @router.post("/{incident_id}/merge", status_code=201)
@@ -57,6 +81,9 @@ async def merge(
     principal: Principal = Depends(_official),
 ) -> dict[str, Any]:
     """Move this incident's reports onto ``target_incident_id``."""
+    await ward_scope.require_incident_ids(
+        session, principal, [incident_id, command.target_incident_id]
+    )
     return await _commit(
         session,
         duplicate_review.merge_incidents(
@@ -76,6 +103,7 @@ async def keep_separate(
     session: AsyncSession = Depends(get_db),
     principal: Principal = Depends(_official),
 ) -> dict[str, Any]:
+    await ward_scope.require_incident_ids(session, principal, [incident_id])
     return await _commit(
         session,
         duplicate_review.keep_separate(
@@ -91,6 +119,13 @@ async def undo(
     session: AsyncSession = Depends(get_db),
     principal: Principal = Depends(_official),
 ) -> dict[str, Any]:
+    if principal.ward_ids:
+        entry = await session.get(AuditLog, merge_id)
+        snapshot = (entry.previous_value or {}) if entry is not None else {}
+        ids = [snapshot.get("source_id"), snapshot.get("target_id")]
+        await ward_scope.require_incident_ids(
+            session, principal, [uuid.UUID(str(i)) for i in ids if i]
+        )
     return await _commit(
         session,
         duplicate_review.undo_merge(session, principal, merge_id=merge_id, reason=command.reason),
@@ -105,6 +140,13 @@ async def split(
     principal: Principal = Depends(_official),
 ) -> dict[str, Any]:
     """Undo an automatic merge: this report becomes an incident of its own."""
+    if principal.ward_ids:
+        incident_id = await session.scalar(
+            select(Observation.incident_id).where(Observation.id == observation_id)
+        )
+        await ward_scope.require_incident_ids(
+            session, principal, [incident_id] if incident_id else []
+        )
     return await _commit(
         session,
         duplicate_review.split_observation(

@@ -145,3 +145,25 @@ def test_service_area_keeps_listed_municipalities_and_their_wards() -> None:
     assert {a.name for a in kept} == {"Kirtipur", "Kirtipur-01"}
     assert len(dropped) == 1
     assert keep_service_area(areas, {})[0] == areas  # no file: everything stays
+
+
+def test_a_self_crossing_outline_is_repaired() -> None:
+    bowtie = {
+        "type": "Feature",
+        "properties": {"name": "Bow", "admin_level": 7},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+                [[85.3, 27.7], [85.31, 27.71], [85.31, 27.7], [85.3, 27.71], [85.3, 27.7]]
+            ],
+        },
+    }
+    [area] = geojson_areas({"type": "FeatureCollection", "features": [bowtie]}, "test")
+    assert area.geometry.is_valid and area.geometry.area > 0
+
+
+def test_csv_cells_dont_start_formulas() -> None:
+    from app.application.csv_safe import cell
+
+    assert cell("=1+1") == "'=1+1" and cell("@SUM(A1)") == "'@SUM(A1)"
+    assert cell("Ward 5") == "Ward 5" and cell(-3) == -3 and cell(None) == ""

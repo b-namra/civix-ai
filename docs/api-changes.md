@@ -1126,6 +1126,23 @@ What the apps see:
 | Lalitpur | LMC 29, Godawari 14, Mahalaxmi 10 |
 | Bhaktapur | Bhaktapur 10, Changunarayan 9, Madhyapur Thimi 9, Suryabinayak 10 |
 
+## 27. Security review fixes (changed)
+
+- **Ward-limited staff:** `/duplicates` lists only pairs inside the account's wards, and
+  merge, keep separate, undo and split answer `403` for an incident outside them.
+  `GET /observations` and `/observations/{id}` keep to the wards too (404 outside).
+- **`DELETE /me`:** wrong passwords count toward the sign-in lockout. After 5, it answers
+  `429 {"code": "TOO_MANY_ATTEMPTS"}` for 15 minutes, even with the right password.
+- **`/staff/events`:** at most 3 open streams per account, then
+  `429 {"code": "TOO_MANY_STREAMS"}`. A stream checks its sign-in every minute, and if the
+  sign-in has ended or the account's role, municipality or wards changed, it sends
+  `event: ended` (`{"reason": "SIGN_IN_CHANGED"}`) and closes. The dashboard should sign
+  in again, not reconnect with the old token.
+- **CSV exports** (analytics, audit): a text cell that starts with `=`, `+`, `-` or `@`
+  now starts with an apostrophe.
+- **Sign-up and `PATCH /me`:** once boundaries are loaded, a municipality outside the
+  service area answers like an unknown code (422).
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
