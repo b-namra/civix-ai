@@ -31,6 +31,8 @@ from typing import Any
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, array
 
+from app.account import preferences
+from app.account.models import UserPreferences
 from app.alerts import planned, templates
 from app.alerts.models import AlertCursor, AlertSubscription, UserAlert
 from app.alerts.push import NoPush, PushDelivery, PushMessage
@@ -71,6 +73,8 @@ class Outcome:
     repeats: int = 0
     rain: int = 0
     planned: int = 0
+    #: Not filed: the person turned this kind of alert off.
+    muted: int = 0
     alert_ids: list[str] = field(default_factory=list)
 
 
@@ -170,6 +174,12 @@ class AlertWriter:
         self.push, self.publish = push, publish
         self.outcome = Outcome()
         self._pending: list[tuple[UserAlert, str | None]] = []
+        self._prefs: dict[uuid.UUID, UserPreferences | None] = {}
+
+    async def _preferences(self, user_id: uuid.UUID) -> UserPreferences | None:
+        if user_id not in self._prefs:
+            self._prefs[user_id] = await self.db.get(UserPreferences, user_id)
+        return self._prefs[user_id]
 
     async def add(
         self,
@@ -183,6 +193,10 @@ class AlertWriter:
         status: str | None = None,
         data: dict[str, Any] | None = None,
     ) -> UserAlert | None:
+        prefs = await self._preferences(sub.user_id)
+        if not preferences.allows(prefs, kind, source):
+            self.outcome.muted += 1
+            return None
         same = or_(
             UserAlert.created_at > self.now - self.params.alert_quiet_period,
             # The run re-reads a little before its cursor: never alert twice on one change.
@@ -221,7 +235,11 @@ class AlertWriter:
             body_ne=text.body_ne,
             data=data or {},
             delivery="DELIVERED" if delivered else "RATE_LIMITED",
-            push_status=None if delivered else "HELD_BACK",
+            push_status=(
+                preferences.push_allowed(prefs, kind, source, self.now)
+                if delivered
+                else "HELD_BACK"
+            ),
             created_at=self.now,
         )
         self.db.add(alert)
@@ -238,6 +256,17 @@ class AlertWriter:
     async def send(self) -> None:
         """After commit: the phone interface, then the live stream."""
         for alert, trip_id in self._pending:
+            if alert.push_status in {"PUSH_OFF", "QUIET_HOURS"}:
+                # In the app's list and live stream, but not on the phone.
+                if self.publish is not None:
+                    await self.publish(
+                        {
+                            "user_id": str(alert.user_id),
+                            "trip_id": trip_id,
+                            "alert": alert_view(alert),
+                        }
+                    )
+                continue
             try:
                 alert.push_status = await self.push.send(
                     PushMessage(
