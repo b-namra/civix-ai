@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +14,11 @@ from app.security.ward_scope import require_incident
 
 
 async def load_incident(session: AsyncSession, incident_id: str, principal: Principal) -> Incident:
-    result = await session.execute(select(Incident).where(Incident.id == incident_id))
+    try:  # a malformed id is simply "not found", not a server error
+        wanted = uuid.UUID(str(incident_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Incident not found") from None
+    result = await session.execute(select(Incident).where(Incident.id == wanted))
     incident = result.scalars().first()
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
