@@ -5,6 +5,7 @@ import { STAFF_WORDS } from "./i18n-staff";
 import { ROUND_WORDS } from "./i18n-round";
 import { ADMIN_WORDS } from "./i18n-admin";
 import { OFFICIAL_WORDS } from "./i18n-staff2";
+import { ROADCONTROL_WORDS } from "./i18n-roadcontrol";
 
 /** The two languages of the citizen screens. Staff screens stay in English. */
 export type Lang = "en" | "ne";
@@ -184,8 +185,8 @@ const WORDS = {
   allQuiet: { en: "All quiet", ne: "सबै शान्त छ" },
   newBadge: { en: "New", ne: "नयाँ" },
 } as const;
-type Keys = keyof typeof WORDS | keyof typeof STAFF_WORDS | keyof typeof ROUND_WORDS | keyof typeof ADMIN_WORDS | keyof typeof OFFICIAL_WORDS;
-const ALL_WORDS = { ...WORDS, ...STAFF_WORDS, ...ROUND_WORDS, ...ADMIN_WORDS, ...OFFICIAL_WORDS } as Record<Keys, { en: string; ne: string }>;
+type Keys = keyof typeof WORDS | keyof typeof STAFF_WORDS | keyof typeof ROUND_WORDS | keyof typeof ADMIN_WORDS | keyof typeof OFFICIAL_WORDS | keyof typeof ROADCONTROL_WORDS;
+const ALL_WORDS = { ...WORDS, ...STAFF_WORDS, ...ROUND_WORDS, ...ADMIN_WORDS, ...OFFICIAL_WORDS, ...ROADCONTROL_WORDS } as Record<Keys, { en: string; ne: string }>;
 export type WordKey = Keys;
 
 export const tr = (lang: Lang, key: WordKey, vars?: Record<string, string | number>): string => {

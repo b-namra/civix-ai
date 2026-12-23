@@ -19,13 +19,22 @@ type Props = {
   selection?: GeoJSON.FeatureCollection;
   /** Points an official clicked while selecting. */
   pins?: Coordinate[];
+  /** Start and end of a part-selection as markers staff can drag. Replaces the plain pins. */
+  handles?: Array<{ at: Coordinate; label: string; name: string }>;
+  onHandleDrag?: (index: number, at: Coordinate) => void;
+  /** Arrows on the road staff can click to choose a direction (one-way). */
+  arrows?: Array<{ at: Coordinate; bearing: number; label: string; active: boolean; onClick: () => void }>;
+  /** Raster tiles of satellite imagery (a URL template), and whether to show them. */
+  satelliteUrl?: string; showSatellite?: boolean;
+  /** Move the map here. A new `nonce` moves it again. */
+  flyTo?: { at: Coordinate; zoom: number; nonce: number };
   ariaLabel?: string;
   /** Draw on the self-hosted Kathmandu vector tiles (light style) instead of the old raster tiles. */
   vectorTiles?: boolean;
 };
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, ariaLabel = "Kathmandu routing map", vectorTiles = false }: Props) {
+export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, handles, onHandleDrag, arrows, satelliteUrl, showSatellite = false, flyTo, ariaLabel = "Kathmandu routing map", vectorTiles = false }: Props) {
   const host = useRef<HTMLDivElement>(null); const mapRef = useRef<MapLibreMap | null>(null); const pickRef = useRef(onPick);
   useEffect(() => { pickRef.current = onPick; }, [onPick]);
   useEffect(() => {
@@ -37,6 +46,10 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
     if (!vectorTiles) map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.on("click", (event) => pickRef.current({ lat: event.lngLat.lat, lon: event.lngLat.lng }));
     map.on("load", () => {
+      if (satelliteUrl) {
+        map.addSource("satellite", { type: "raster", tiles: [satelliteUrl], tileSize: 256, maxzoom: 19, attribution: "Imagery by the map provider" });
+        map.addLayer({ id: "satellite-raster", type: "raster", source: "satellite", layout: { visibility: "none" } });
+      }
       map.addSource("risk", { type: "geojson", data: empty() }); map.addLayer({ id: "risk-fill", type: "fill", source: "risk", paint: { "fill-color": ["interpolate", ["linear"], ["get", "risk_score"], 0, "#35c79a", .5, "#e6aa48", 1, "#ef5350"], "fill-opacity": .38, "fill-outline-color": "#d8e3ea" } });
       map.addSource("roads", { type: "geojson", data: empty() }); map.addLayer({ id: "roads-line", type: "line", source: "roads", paint: { "line-color": ["interpolate", ["linear"], ["get", "risk"], 0, "#4fd1c5", .5, "#f7b955", 1, "#ff5c68"], "line-width": 4, "line-opacity": .85 } });
       map.addSource("fastest", { type: "geojson", data: empty() }); map.addLayer({ id: "fastest-line", type: "line", source: "fastest", paint: { "line-color": "#e8edf1", "line-width": 7, "line-opacity": .7, "line-dasharray": [1.5, 1.5] } });
@@ -69,7 +82,7 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       (map.getSource("proposed") as GeoJSONSource).setData(feature(proposedRoute));
       (map.getSource("closures") as GeoJSONSource).setData(closures ?? empty());
       (map.getSource("selection") as GeoJSONSource).setData(selection ?? empty());
-      (map.getSource("pins") as GeoJSONSource).setData({ type: "FeatureCollection", features: (pins ?? []).map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) });
+      (map.getSource("pins") as GeoJSONSource).setData({ type: "FeatureCollection", features: (handles ? [] : pins ?? []).map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) });
       const point = (role: string, at?: Coordinate): GeoJSON.Feature[] => at ? [{ type: "Feature", properties: { role }, geometry: { type: "Point", coordinates: [at.lon, at.lat] } }] : [];
       (map.getSource("ends") as GeoJSONSource).setData({ type: "FeatureCollection", features: [...point("origin", origin), ...point("destination", destination)] });
       (map.getSource("nav") as GeoJSONSource).setData({ type: "FeatureCollection", features: navigationPoint ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: navigationPoint } }] : [] });
@@ -77,6 +90,41 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
     };
     if (map.isStyleLoaded()) update(); else map.once("load", update);
     return () => { map.off("load", update); };
-  }, [context, grid, routes, showGrid, showRoads, navigationPoint, liveRoute, origin, destination, liveBlocked, proposedRoute, closures, selection, pins]);
+  }, [context, grid, routes, showGrid, showRoads, navigationPoint, liveRoute, origin, destination, liveBlocked, proposedRoute, closures, selection, pins, handles]);
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    const apply = () => { if (map.getLayer("satellite-raster")) map.setLayoutProperty("satellite-raster", "visibility", showSatellite ? "visible" : "none"); };
+    if (map.isStyleLoaded()) apply(); else map.once("load", apply);
+  }, [showSatellite]);
+  useEffect(() => { const map = mapRef.current; if (map && flyTo) map.easeTo({ center: [flyTo.at.lon, flyTo.at.lat], zoom: flyTo.zoom, duration: 400 }); }, [flyTo]);
+  // Draggable ends of a part-selection.
+  const dragRef = useRef(onHandleDrag);
+  useEffect(() => { dragRef.current = onHandleDrag; }, [onHandleDrag]);
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !handles) return;
+    const markers = handles.map((handle, index) => {
+      const el = document.createElement("button");
+      el.type = "button"; el.textContent = handle.label; el.setAttribute("aria-label", handle.name); el.dataset.handle = String(index);
+      el.style.cssText = "width:28px;height:28px;border-radius:14px;border:2px solid #fff;background:#111;color:#fff;font:600 13px sans-serif;cursor:grab;box-shadow:0 1px 4px rgba(0,0,0,.5)";
+      el.addEventListener("click", (event) => event.stopPropagation());
+      const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([handle.at.lon, handle.at.lat]).addTo(map);
+      marker.on("dragend", () => { const at = marker.getLngLat(); dragRef.current?.(index, { lat: at.lat, lon: at.lng }); });
+      return marker;
+    });
+    return () => markers.forEach((marker) => marker.remove());
+  }, [handles]);
+  // Direction arrows for a one-way choice.
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !arrows) return;
+    const markers = arrows.map((arrow) => {
+      const el = document.createElement("button");
+      el.type = "button"; el.setAttribute("aria-label", arrow.label); el.setAttribute("aria-pressed", String(arrow.active)); el.dataset.arrow = arrow.label;
+      el.style.cssText = `width:34px;height:34px;border-radius:17px;border:2px solid #fff;background:${arrow.active ? "#111" : "#6b6b6b"};color:#fff;font:700 18px sans-serif;line-height:1;cursor:pointer;transform:rotate(${arrow.bearing - 90}deg);box-shadow:0 1px 4px rgba(0,0,0,.5)`;
+      el.textContent = "➤";
+      el.addEventListener("click", (event) => { event.stopPropagation(); arrow.onClick(); });
+      return new maplibregl.Marker({ element: el, rotationAlignment: "map" }).setLngLat([arrow.at.lon, arrow.at.lat]).addTo(map);
+    });
+    return () => markers.forEach((marker) => marker.remove());
+  }, [arrows]);
   return <div ref={host} aria-label={ariaLabel} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} />;
 }

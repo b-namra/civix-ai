@@ -2,7 +2,7 @@ import { apiRequest } from "./http";
 import type { Where } from "@/lib/where";
 
 const cache = new Map<string, Promise<Where>>();
-let queue: Array<{ key: string; lat: number; lon: number; done: (w: Where) => void; fail: (e: unknown) => void }> = [];
+const queue: Array<{ key: string; lat: number; lon: number; done: (w: Where) => void; fail: (e: unknown) => void }> = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Rounded to about 10 m, so points close together share one answer. */

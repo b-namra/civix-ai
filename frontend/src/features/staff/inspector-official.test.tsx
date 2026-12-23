@@ -27,12 +27,8 @@ it("will not reject without a reason of at least five characters, then sends the
   expect(JSON.parse(String(init.body))).toEqual({ reason_code: "ALREADY_FIXED", reason: "abcde The pothole was filled" });
 });
 
-it("pre-fills a closure from the server's suggestion and says when no road is near", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "NO_ROAD_NEARBY", message: "none" } }), { status: 409 })));
+it("sends staff to Road control to choose the part of the road, with the incident's photo", () => {
   show();
-  await userEvent.click(screen.getByRole("button", { name: /Create road closure/ }));
-  expect(screen.getByRole("dialog", { name: "Create road closure" })).toBeInTheDocument();
-  expect(await screen.findByRole("alert")).toHaveTextContent("no mapped road close to this incident");
-  await userEvent.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  const link = screen.getByRole("link", { name: /Create road closure/ });
+  expect(link).toHaveAttribute("href", "/staff/roads?incident=inc-1");
 });
