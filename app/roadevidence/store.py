@@ -319,6 +319,7 @@ class RoadEvidenceBoard:
         rain: RainSource | None = None,
         officials: OfficialEffects | None = None,
         clearances: ClearanceSource | None = None,
+        rules: Callable[[], Awaitable[Params]] | None = None,
         params: Params = DEFAULT_PARAMS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         refresh_seconds: float = 30.0,
@@ -330,6 +331,8 @@ class RoadEvidenceBoard:
         self.officials = officials
         #: Staff checks that a road is clear. With none, nothing is cleared.
         self.clearances: ClearanceSource = clearances or NoClearances()
+        #: The stored rule values (an administrator may change some); read on refresh.
+        self.rules = rules
         self.params = params
         self.clock = clock
         self.refresh_seconds = refresh_seconds
@@ -460,6 +463,11 @@ class RoadEvidenceBoard:
 
     async def refresh(self) -> None:
         """Re-assess every stretch with recent evidence; routing sees the result."""
+        if self.rules is not None:
+            try:
+                self.params = await self.rules()
+            except Exception:
+                logger.exception("Could not read the stored rules; keeping the current ones")
         now = self.clock()
         effects: list[StretchEffect] = []
         stretches = set(await self.repository.stretches_since(now - self.params.max_age))

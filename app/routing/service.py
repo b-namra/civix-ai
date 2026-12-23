@@ -398,6 +398,7 @@ def build_live_service() -> RoutingService:
             return await load_network(session)
 
     from app.roadevidence.risk_table import FileRiskSource, SqlRiskSource
+    from app.roadevidence.rule_store import RuleCache
     from app.roadevidence.store import RoadEvidenceBoard, SqlClearances, SqlRepository
 
     def session() -> Any:
@@ -414,6 +415,7 @@ def build_live_service() -> RoutingService:
         risk=risk,
         officials=updates.effects,
         clearances=SqlClearances(session),
+        rules=RuleCache(session).params,
     )
     service = RoutingService(
         provider=LiveNetworkProvider(load, latest),
