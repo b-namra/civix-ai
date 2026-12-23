@@ -39,7 +39,11 @@ export function useAlertsFeed() {
       signal: stream.signal,
       open: openAlertStream,
       onState: setLive,
-      onEvent: () => void client.invalidateQueries({ queryKey: [...KEY, "list"] }),
+      onEvent: () => {
+        void client.invalidateQueries({ queryKey: [...KEY, "list"] });
+        // An alert usually means something changed: a report moved on, or a road's status did.
+        for (const key of ["my-reports", "public-road-updates", "overview"]) void client.invalidateQueries({ queryKey: [key] });
+      },
     }).then((end) => { if (end === "signed-out") { officialToken.clear(); setToken(null); } });
     return () => { stream.abort(); setLive("off"); };
   }, [signedIn, client]);

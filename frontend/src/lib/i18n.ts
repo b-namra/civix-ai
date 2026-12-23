@@ -85,6 +85,18 @@ const WORDS = {
   quietCity: { en: "No problems reported right now", ne: "अहिले कुनै समस्या रिपोर्ट भएको छैन" },
   quietCityHelp: { en: "No closed or blocked roads, and no open reports in view.", ne: "कुनै बन्द वा अवरुद्ध सडक र खुला रिपोर्ट छैन।" },
   noAreaLocation: { en: "This area has no place on the map yet.", ne: "यो क्षेत्रको स्थान नक्सामा भेटिएन।" },
+  // my reports and profile
+  myReports: { en: "My reports", ne: "मेरा रिपोर्टहरू" },
+  profile: { en: "Profile", ne: "प्रोफाइल" },
+  noReportsYet: { en: "You have not reported anything yet.", ne: "तपाईंले अहिलेसम्म केही रिपोर्ट गर्नुभएको छैन।" },
+  reportOne: { en: "Report a problem", ne: "समस्या रिपोर्ट गर्नुहोस्" },
+  signInForReports: { en: "Sign in to see your reports", ne: "आफ्ना रिपोर्ट हेर्न साइन इन गर्नुहोस्" },
+  reportsLoadFailed: { en: "Your reports could not be loaded", ne: "तपाईंका रिपोर्ट लोड हुन सकेनन्" },
+  afterPhoto: { en: "See the after photo", ne: "मर्मतपछिको फोटो हेर्नुहोस्" },
+  roadNow: { en: "Road now", ne: "सडकको अवस्था" },
+  language: { en: "Language", ne: "भाषा" },
+  yourAccount: { en: "Your account", ne: "तपाईंको खाता" },
+  municipalityLabel: { en: "Municipality", ne: "नगरपालिका" },
   // report
   reportTitle: { en: "Report a problem", ne: "समस्या रिपोर्ट गर्नुहोस्" },
   whatHappened: { en: "What is the problem?", ne: "समस्या के हो?" },

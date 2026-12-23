@@ -47,7 +47,7 @@ function DuplicateCard({ item, onMerged }: { item: DuplicateItem; onMerged: (res
 /** Possible duplicates: merge, keep apart, and undo a merge made in this session. */
 export function DuplicatesPanel() {
   const queries = useQueryClient();
-  const list = useQuery({ queryKey: ["duplicates"], queryFn: listDuplicates, enabled: !isDemoData, refetchInterval: 60_000, retry: false });
+  const list = useQuery({ queryKey: ["duplicates"], queryFn: listDuplicates, enabled: !isDemoData, refetchInterval: 15_000, retry: false });
   const [merges, setMerges] = useState<MergeResult[]>([]);
   const [undoReason, setUndoReason] = useState("");
   const undo = useMutation({

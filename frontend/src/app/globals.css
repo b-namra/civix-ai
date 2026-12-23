@@ -91,7 +91,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .product-brand strong { font-size: 19px; letter-spacing: -.03em; }
 .product-brand small { margin-left: 2px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--muted); font-weight: 600; }
 .product-header nav { display: flex; align-self: stretch; gap: 2px; }
-.product-header nav a { display: flex; align-items: center; padding: 0 14px; color: #52656d; font-size: 13px; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
+.product-header nav a { white-space: nowrap; display: flex; align-items: center; padding: 0 14px; color: #52656d; font-size: 13px; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
 .product-header nav a:hover, .product-header nav a.active { color: #0e6569; border-bottom-color: #16868a; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
 .header-actions > button, .header-actions > a.notification-button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; color: #52656d; background: transparent; }

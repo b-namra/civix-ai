@@ -13,10 +13,10 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const closePalette = () => { setCommandOpen(false); setQuery(""); };
   const actions = useMemo(() => [
-    ...(data?.incidents ?? []).map((incident) => ({ label: incident.title, meta: incident.locationName, icon: AlertTriangle, run: () => { setSelectedIncidentId(incident.id); router.push("/"); } })),
-    ...(data?.facilities ?? []).map((facility) => ({ label: facility.name, meta: facility.type, icon: Building2, run: () => router.push("/infrastructure") })),
-    ...[["Open observations", "/observations"], ["Open live map", "/map"], ["Open incidents", "/incidents"]].map(([label, href]) => ({ label, meta: "Navigation", icon: MapPin, run: () => router.push(href) })),
-    ...(["weather", "flood", "traffic", "boundaries"] as MapLayer[]).map((layer) => ({ label: `Toggle ${layer} layer`, meta: "Map layer", icon: Layers3, run: () => { toggleLayer(layer); router.push("/"); } })),
+    ...(data?.incidents ?? []).map((incident) => ({ label: incident.title, meta: incident.locationName, icon: AlertTriangle, run: () => { setSelectedIncidentId(incident.id); router.push("/staff/incidents"); } })),
+    ...(data?.facilities ?? []).map((facility) => ({ label: facility.name, meta: facility.type, icon: Building2, run: () => router.push("/staff/infrastructure") })),
+    ...[["Open observations", "/staff/observations"], ["Open live map", "/staff/map"], ["Open incidents", "/staff/incidents"], ["Open road control", "/staff/roads"]].map(([label, href]) => ({ label, meta: "Navigation", icon: MapPin, run: () => router.push(href) })),
+    ...(["weather", "flood", "traffic", "boundaries"] as MapLayer[]).map((layer) => ({ label: `Toggle ${layer} layer`, meta: "Map layer", icon: Layers3, run: () => { toggleLayer(layer); router.push("/staff/map"); } })),
   ], [data, router, setSelectedIncidentId, toggleLayer]);
   const filtered = actions.filter((item) => `${item.label} ${item.meta}`.toLowerCase().includes(query.toLowerCase())).slice(0, 9);
   if (!commandOpen) return null;

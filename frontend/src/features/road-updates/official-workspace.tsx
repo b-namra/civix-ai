@@ -73,7 +73,7 @@ function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSi
   const [notice, setNotice] = useState<string>();
 
   const signOut = useCallback(async () => { await officialLogout().catch(() => undefined); onSignedOut(); }, [onSignedOut]);
-  const list = useQuery({ queryKey: ["official-road-updates"], queryFn: listRoadUpdates, refetchInterval: 60_000, retry: false });
+  const list = useQuery({ queryKey: ["official-road-updates"], queryFn: listRoadUpdates, refetchInterval: 15_000, retry: false });
   const updates = useMemo(() => list.data ?? [], [list.data]);
   const refresh = useCallback(async () => { await list.refetch(); }, [list]);
   useEffect(() => {

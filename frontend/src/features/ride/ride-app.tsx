@@ -68,9 +68,9 @@ export function RideApp() {
   const [trip, setTrip] = useState<{ id: string; route: LiveRoute }>();
   const departAt = localInputToIso(departInput) ?? undefined;
 
-  const updates = useQuery({ queryKey: ["public-road-updates"], queryFn: getPublicRoadUpdates, refetchInterval: 60_000, retry: false });
+  const updates = useQuery({ queryKey: ["public-road-updates"], queryFn: getPublicRoadUpdates, refetchInterval: 15_000, retry: false });
   // Every road that is not OK, from the city overview (the heatmap and areas are not needed here).
-  const overview = useQuery({ queryKey: ["overview", null, "7d"], queryFn: ({ signal }) => getOverview({ window: "7d" }, signal), refetchInterval: 120_000, staleTime: 60_000, retry: false });
+  const overview = useQuery({ queryKey: ["overview", null, "7d"], queryFn: ({ signal }) => getOverview({ window: "7d" }, signal), refetchInterval: 30_000, staleTime: 15_000, retry: false });
   const statusLines = useMemo<GeoJSON.FeatureCollection | undefined>(() => overview.data?.roads?.layer ?? undefined, [overview.data]);
   const statusCount = (overview.data?.roads?.layer?.features.length ?? 0);
   const options = useRouteOptions(toCoord(from), toCoord(to), vehicle, departAt, screen === "choose" || screen === "preview");

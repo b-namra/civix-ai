@@ -2,7 +2,14 @@ import type { Coordinate } from "@/types/routing";
 import type { LoginResult, Official, PublicRoadUpdate, RoadUpdate, RoadUpdateEvent, RoadUpdateInput, Selection, TripStatus } from "@/types/road-updates";
 import { API_URL, apiRequest } from "./http";
 
-const TOKEN_KEY = "civix.official.token";
+const CITIZEN_TOKEN_KEY = "civix.official.token";
+const STAFF_TOKEN_KEY = "civix.staff.token";
+
+/**
+ * Two isolated apps share one backend: the citizen portal and the staff dashboard under /staff.
+ * Each keeps its own session, so signing in to one never signs in to the other.
+ */
+const tokenKey = () => (typeof window !== "undefined" && window.location.pathname.startsWith("/staff") ? STAFF_TOKEN_KEY : CITIZEN_TOKEN_KEY);
 
 /**
  * The session token lives in sessionStorage: it is gone when the tab closes and is never
@@ -10,9 +17,9 @@ const TOKEN_KEY = "civix.official.token";
  * so the server also expires sessions after a few hours and on logout.
  */
 export const officialToken = {
-  get: (): string | null => (typeof window === "undefined" ? null : window.sessionStorage.getItem(TOKEN_KEY)),
-  set: (token: string) => window.sessionStorage.setItem(TOKEN_KEY, token),
-  clear: () => window.sessionStorage.removeItem(TOKEN_KEY),
+  get: (): string | null => (typeof window === "undefined" ? null : window.sessionStorage.getItem(tokenKey())),
+  set: (token: string) => { window.sessionStorage.setItem(tokenKey(), token); window.dispatchEvent(new Event("civix-auth")); },
+  clear: () => { window.sessionStorage.removeItem(tokenKey()); window.dispatchEvent(new Event("civix-auth")); },
 };
 
 function authed<T>(path: string, init?: RequestInit): Promise<T> {

@@ -49,7 +49,10 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       map.addSource("pins", { type: "geojson", data: empty() }); map.addLayer({ id: "pins-point", type: "circle", source: "pins", paint: { "circle-radius": 6, "circle-color": "#e879f9", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
       map.addSource("nav", { type: "geojson", data: empty() }); map.addLayer({ id: "nav-point", type: "circle", source: "nav", paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-color": "#39c8d7", "circle-stroke-width": 4 } });
     });
-    mapRef.current = map; return () => { map.remove(); mapRef.current = null; };
+    mapRef.current = map;
+    // Lets the browser checks find roads on screen. Not in production builds.
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __civixMap?: typeof map }).__civixMap = map;
+    return () => { map.remove(); mapRef.current = null; };
     // The map is made once; switching tile sources later would mean making a new map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
