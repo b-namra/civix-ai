@@ -1,8 +1,9 @@
+import type { WordKey } from "@/lib/i18n";
 import type { Incident, Severity } from "@/types";
 
 export type StatusGroup = "ALL" | "NEW" | "VERIFIED" | "ASSIGNED" | "DONE";
-export const STATUS_GROUPS: Array<{ id: StatusGroup; label: string }> = [
-  { id: "ALL", label: "All" }, { id: "NEW", label: "New" }, { id: "VERIFIED", label: "Verified" }, { id: "ASSIGNED", label: "In hand" }, { id: "DONE", label: "Closed" },
+export const STATUS_GROUPS: Array<{ id: StatusGroup; label: WordKey }> = [
+  { id: "ALL", label: "groupAll" }, { id: "NEW", label: "groupNew" }, { id: "VERIFIED", label: "groupVerified" }, { id: "ASSIGNED", label: "groupInHand" }, { id: "DONE", label: "groupClosed" },
 ];
 const GROUP_OF: Record<string, StatusGroup> = {
   DETECTED: "NEW", UNVERIFIED: "NEW", REOPENED: "NEW", VERIFIED: "VERIFIED", ACKNOWLEDGED: "VERIFIED", ASSIGNED: "ASSIGNED", IN_PROGRESS: "ASSIGNED", RESOLVED: "DONE", DISMISSED: "DONE",

@@ -1,84 +1,44 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { History, LogOut, MousePointerClick, Route, Trash2 } from "lucide-react";
+import { History, MousePointerClick, Route, Trash2 } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { RoutingMap } from "@/features/routing/routing-map";
 import { ApiError } from "@/lib/api/http";
 import {
-  createRoadUpdate, editRoadUpdate, endRoadUpdate, extendRoadUpdate, getOfficial, listRoadUpdates,
-  officialLogin, officialLogout, officialToken, roadUpdateHistory, selectStretches,
+  createRoadUpdate, editRoadUpdate, endRoadUpdate, extendRoadUpdate, listRoadUpdates,
+  roadUpdateHistory, selectStretches,
 } from "@/lib/api/road-updates";
 import {
-  CAUSE_LABELS, KIND_LABELS, type Official, type RoadUpdate, type RoadUpdateCause, type RoadUpdateDirection,
+  CAUSE_LABELS, KIND_LABELS, type RoadUpdate, type RoadUpdateCause, type RoadUpdateDirection,
   type RoadUpdateEvent, type RoadUpdateKind, type SelectedStretch,
 } from "@/types/road-updates";
 import type { Coordinate, Vehicle } from "@/types/routing";
 import { formatWhen, isoToLocalInput, localInputToIso, selectionToFeatures, updatesToFeatures } from "./geo";
 
-const input = "w-full border border-line bg-white rounded-lg px-2 py-1 text-xs text-ink";
-const button = "border px-2 py-1 text-[11px] font-bold";
+const input = "w-full min-h-10 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink";
+const button = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border bg-white px-3 text-sm font-semibold";
 const message = (exc: unknown) => (exc instanceof Error ? exc.message : "Something went wrong.");
 const VEHICLES: Array<[Vehicle, string]> = [["CAR", "Cars"], ["MOTORCYCLE", "Motorbikes"], ["FOOT", "People on foot"]];
 
-/** The official road-updates screen. There is no sign-up here: accounts are made by an administrator. */
-export function OfficialWorkspace() {
-  const [official, setOfficial] = useState<Official | null>();
-  useEffect(() => {
-    let alive = true;
-    const check = async () => {
-      let found: Official | null = null;
-      if (officialToken.get()) {
-        try { found = await getOfficial(); } catch { officialToken.clear(); }
-      }
-      if (alive) setOfficial(found);
-    };
-    void check();
-    return () => { alive = false; };
-  }, []);
-  if (official === undefined) return <p className="p-6 text-sm text-ink-muted">Checking your sign-in…</p>;
-  if (official === null) return <LoginForm onSignedIn={setOfficial} />;
-  return <RoadUpdatesScreen official={official} onSignedOut={() => setOfficial(null)} />;
-}
-
-function LoginForm({ onSignedIn }: { onSignedIn: (official: Official) => void }) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true); setError(undefined);
-    try { onSignedIn((await officialLogin(username, password)).official); }
-    catch (exc) { setError(message(exc)); }
-    finally { setBusy(false); setPassword(""); }
-  };
-  return <form onSubmit={submit} aria-label="Official sign-in" className="mx-auto mt-16 w-[min(360px,90%)] space-y-3 border border-line bg-white rounded-2xl shadow-sm p-5 text-ink">
-    <h1 className="text-sm font-black uppercase tracking-wide">Municipality road updates</h1>
-    <p className="text-xs text-ink-muted">For municipal staff only. Travellers can plan routes without signing in.</p>
-    <label className="block text-[11px] text-ink">Username<input className={input} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></label>
-    <label className="block text-[11px] text-ink">Password<input className={input} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-    {error && <p role="alert" className="text-xs text-status-closed">{error}</p>}
-    <button type="submit" disabled={busy} className={`${button} border-brand-500 text-brand-700`}>{busy ? "Signing in…" : "Sign in"}</button>
-  </form>;
-}
+/** Road control. The staff header (and its sign-out) comes from the staff shell. */
+export function OfficialWorkspace() { return <RoadUpdatesScreen />; }
 
 type Pick = SelectedStretch & { chosen: RoadUpdateDirection };
 
-function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSignedOut: () => void }) {
+function RoadUpdatesScreen() {
+  const { t } = useT();
   const [mode, setMode] = useState<"road" | "between">("road");
   const [pins, setPins] = useState<Coordinate[]>([]);
   const [picked, setPicked] = useState<Pick[]>([]);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
-  const signOut = useCallback(async () => { await officialLogout().catch(() => undefined); onSignedOut(); }, [onSignedOut]);
   const list = useQuery({ queryKey: ["official-road-updates"], queryFn: listRoadUpdates, refetchInterval: 15_000, retry: false });
   const updates = useMemo(() => list.data ?? [], [list.data]);
   const refresh = useCallback(async () => { await list.refetch(); }, [list]);
-  useEffect(() => {
-    if (list.error instanceof ApiError && list.error.status === 401) { officialToken.clear(); onSignedOut(); }
-  }, [list.error, onSignedOut]);
 
   const add = (stretches: SelectedStretch[]) => setPicked((current) => {
     const known = new Set(current.map((p) => p.stretch_id));
@@ -106,19 +66,17 @@ function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSi
   return <section className="relative h-full min-h-[640px] overflow-hidden bg-white rounded-lg">
     <RoutingMap vectorTiles ariaLabel="Road updates map" showGrid={false} showRoads={false} onPick={onPick} closures={closures} selection={selection} pins={pins} />
     <aside className="absolute left-3 top-3 z-10 max-h-[calc(100%-1.5rem)] w-[min(420px,calc(100%-1.5rem))] space-y-3 overflow-y-auto border border-line bg-white rounded-2xl shadow-sm/95 p-4 text-ink">
-      <header className="flex items-start justify-between gap-2">
-        <div>
-          <h1 className="text-sm font-black uppercase tracking-wide">Road updates</h1>
-          <p className="text-[11px] text-ink-muted">{official.display_name ?? official.username} · {official.municipality_name ?? "All municipalities"}</p>
-        </div>
-        <button type="button" onClick={signOut} className={`${button} flex items-center gap-1 border-line text-ink`}><LogOut size={12} />Sign out</button>
+      <header>
+        <h1 className="text-lg font-bold">{t("roadControlTitle")}</h1>
+        <p className="text-sm text-ink-muted">{t("roadControlHelp")}</p>
+        <Link href="/staff/roads/routing" className="text-sm font-semibold text-brand-700 underline">{t("routingTools")}</Link>
       </header>
 
-      <div role="radiogroup" aria-label="How to select" className="grid grid-cols-2 gap-1">
-        <button type="button" role="radio" aria-checked={mode === "road"} onClick={() => { setMode("road"); setPins([]); }} className={`${button} flex items-center justify-center gap-1 ${mode === "road" ? "border-brand-500 text-brand-700" : "border-line text-ink-muted"}`}><MousePointerClick size={12} />Click a road</button>
-        <button type="button" role="radio" aria-checked={mode === "between"} onClick={() => setMode("between")} className={`${button} flex items-center justify-center gap-1 ${mode === "between" ? "border-brand-500 text-brand-700" : "border-line text-ink-muted"}`}><Route size={12} />Two points</button>
+      <div role="radiogroup" aria-label={t("selectHow")} className="grid grid-cols-2 gap-1">
+        <button type="button" role="radio" aria-checked={mode === "road"} onClick={() => { setMode("road"); setPins([]); }} className={`${button} ${mode === "road" ? "border-brand-500 bg-brand-50 text-brand-700" : "border-line text-ink-muted"}`}><MousePointerClick size={16} />{t("clickARoad")}</button>
+        <button type="button" role="radio" aria-checked={mode === "between"} onClick={() => setMode("between")} className={`${button} ${mode === "between" ? "border-brand-500 bg-brand-50 text-brand-700" : "border-line text-ink-muted"}`}><Route size={16} />{t("twoPoints")}</button>
       </div>
-      <p className="text-[11px] text-ink-muted">{mode === "road" ? "Click a road to add the stretch between its two junctions." : pins.length === 0 ? "Click where the affected part starts." : "Now click where it ends. Every stretch on the road path between is added."}</p>
+      <p className="text-sm text-ink-muted">{mode === "road" ? t("clickRoadHelp") : t("twoPointsHelp")}</p>
       {error && <p role="alert" className="text-xs text-status-closed">{error}</p>}
       {list.error && !(list.error instanceof ApiError && list.error.status === 401) && <p role="alert" className="text-xs text-status-closed">{list.error.message}</p>}
       {notice && <p role="status" className="text-xs text-status-open">{notice}</p>}
@@ -126,7 +84,7 @@ function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSi
       {picked.length > 0 && <NewUpdateForm picked={picked} setPicked={setPicked} onSaved={async (saved) => { setPicked([]); setNotice(`Saved: ${saved.road_names.join(", ")}. Open trips are checked now.`); await refresh(); }} />}
 
       {(["ACTIVE", "PLANNED", "ENDED"] as const).map((key) => <section key={key} aria-label={`${key.toLowerCase()} updates`} className="space-y-2">
-        <h2 className="text-[11px] font-black uppercase text-ink-muted">{{ ACTIVE: "Active now", PLANNED: "Planned", ENDED: "Ended" }[key]} ({groups[key].length})</h2>
+        <h2 className="text-sm font-bold text-ink-muted">{{ ACTIVE: t("activeNow"), PLANNED: t("plannedWord"), ENDED: t("endedWord") }[key]} ({groups[key].length})</h2>
         {groups[key].map((u) => <UpdateRow key={u.id} update={u} onChanged={refresh} />)}
       </section>)}
     </aside>
@@ -134,6 +92,7 @@ function RoadUpdatesScreen({ official, onSignedOut }: { official: Official; onSi
 }
 
 function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPicked: (p: Pick[]) => void; onSaved: (saved: RoadUpdate) => Promise<void> }) {
+  const { t } = useT();
   const [kind, setKind] = useState<RoadUpdateKind>("CLOSED");
   const [cause, setCause] = useState<RoadUpdateCause>("CONSTRUCTION");
   const [allowed, setAllowed] = useState<Vehicle[]>(["MOTORCYCLE", "FOOT"]);
@@ -162,41 +121,42 @@ function NewUpdateForm({ picked, setPicked, onSaved }: { picked: Pick[]; setPick
   };
 
   return <article aria-label="New road update" className="space-y-2 border border-brand-500 p-3 text-xs">
-    <h2 className="text-[11px] font-black uppercase text-brand-700">Preview: {picked.length} stretch{picked.length === 1 ? "" : "es"}, {(total / 1000).toFixed(2)} km</h2>
+    <h2 className="text-sm font-bold text-brand-700">{t("previewWord")}: {picked.length} {picked.length === 1 ? t("stretchWord") : t("stretchesWord")}, {(total / 1000).toFixed(2)} km</h2>
     <ul className="space-y-1">
       {picked.map((p) => <li key={p.stretch_id} className="flex items-center gap-2">
         <span className="flex-1">{p.name} <span className="text-ink-muted">{Math.round(p.length_m)} m{p.one_way_on_map ? ", one-way on the map" : ""}</span></span>
-        <select aria-label={`Direction for ${p.name}`} className="border border-line bg-white rounded-lg text-[11px]" value={p.chosen} onChange={(e) => setDirection(p.stretch_id, e.target.value as RoadUpdateDirection)}>
-          {!oneWay && <option value="BOTH">Both directions</option>}
+        <select aria-label={`Direction for ${p.name}`} className="border border-line bg-white rounded-lg text-xs" value={p.chosen} onChange={(e) => setDirection(p.stretch_id, e.target.value as RoadUpdateDirection)}>
+          {!oneWay && <option value="BOTH">{t("bothDirections")}</option>}
           {oneWay && p.chosen === "BOTH" && <option value="BOTH" disabled>Pick the direction that stays open</option>}
           {(["FORWARD", "BACKWARD"] as const).filter((d) => p.mapped_directions.includes(d)).map((d) => <option key={d} value={d}>{d === p.direction ? "Direction of your clicks" : d === "FORWARD" ? "Along the drawn line" : "Against the drawn line"}</option>)}
         </select>
         <button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPicked(picked.filter((x) => x.stretch_id !== p.stretch_id))} className="text-ink-muted"><Trash2 size={12} /></button>
       </li>)}
     </ul>
-    {oneWay && <p className="text-[11px] text-ink-muted">For one-way, the direction you pick is the one that stays open to cars and motorbikes.</p>}
+    {oneWay && <p className="text-xs text-ink-muted">For one-way, the direction you pick is the one that stays open to cars and motorbikes.</p>}
     <div className="grid grid-cols-2 gap-2">
-      <label className="text-[11px]">Type<select className={input} value={kind} onChange={(e) => setKind(e.target.value as RoadUpdateKind)}>{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label className="text-[11px]">Cause<select className={input} value={cause} onChange={(e) => setCause(e.target.value as RoadUpdateCause)}>{Object.entries(CAUSE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="text-sm">{t("typeWord")}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as RoadUpdateKind)}>{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="text-sm">{t("causeWord")}<select className={input} value={cause} onChange={(e) => setCause(e.target.value as RoadUpdateCause)}>{Object.entries(CAUSE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     </div>
-    {kind === "VEHICLE_RESTRICTION" && <fieldset className="flex gap-3 text-[11px]"><legend className="mb-1">Still allowed</legend>
+    {kind === "VEHICLE_RESTRICTION" && <fieldset className="flex gap-3 text-xs"><legend className="mb-1">Still allowed</legend>
       {VEHICLES.map(([v, l]) => <label key={v} className="flex items-center gap-1"><input type="checkbox" checked={allowed.includes(v)} onChange={(e) => setAllowed(e.target.checked ? [...allowed, v] : allowed.filter((x) => x !== v))} />{l}</label>)}
     </fieldset>}
-    {kind === "SLOW" && <label className="block text-[11px]">Takes this many times longer than normal<input className={input} type="number" min={1.1} max={10} step={0.1} value={factor} onChange={(e) => setFactor(Number(e.target.value))} /></label>}
+    {kind === "SLOW" && <label className="block text-xs">Takes this many times longer than normal<input className={input} type="number" min={1.1} max={10} step={0.1} value={factor} onChange={(e) => setFactor(Number(e.target.value))} /></label>}
     <div className="grid grid-cols-2 gap-2">
-      <label className="text-[11px]">Starts (Kathmandu time, empty = now)<input aria-label="Starts" className={input} type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} /></label>
-      <label className="text-[11px]">Expected to end<input aria-label="Expected to end" className={input} type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} /></label>
+      <label className="text-sm">{t("startsLabel")}<input aria-label="Starts" className={input} type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} /></label>
+      <label className="text-sm">{t("endsLabel")}<input aria-label="Expected to end" className={input} type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} /></label>
     </div>
-    <label className="block text-[11px]">Note for staff (not shown to the public)<textarea className={input} maxLength={1000} rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+    <label className="block text-sm">{t("staffNote")}<textarea className={input} maxLength={1000} rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
     {error && <p role="alert" className="text-status-closed">{error}</p>}
     <div className="flex gap-2">
-      <button type="button" disabled={busy || (oneWay && picked.some((p) => p.chosen === "BOTH" && !p.direction))} onClick={save} className={`${button} border-brand-500 text-brand-700`}>{busy ? "Saving…" : "Save road update"}</button>
-      <button type="button" onClick={() => setPicked([])} className={`${button} border-line text-ink`}>Clear selection</button>
+      <button type="button" disabled={busy || (oneWay && picked.some((p) => p.chosen === "BOTH" && !p.direction))} onClick={save} className={`${button} border-brand-500 text-brand-700`}>{busy ? t("savingWord") : t("saveRoadUpdate")}</button>
+      <button type="button" onClick={() => setPicked([])} className={`${button} border-line text-ink`}>{t("clearSelection")}</button>
     </div>
   </article>;
 }
 
 function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () => Promise<void> }) {
+  const { t } = useT();
   const [open, setOpen] = useState<"edit" | "extend" | "history">();
   const [history, setHistory] = useState<RoadUpdateEvent[]>();
   const [newEnd, setNewEnd] = useState(isoToLocalInput(update.expected_end_at));
@@ -214,25 +174,25 @@ function UpdateRow({ update, onChanged }: { update: RoadUpdate; onChanged: () =>
   };
   const live = update.status !== "ENDED";
 
-  return <article aria-label={`Road update ${update.road_names.join(", ")}`} className="space-y-1 border border-line p-2 text-[11px]">
+  return <article aria-label={`Road update ${update.road_names.join(", ")}`} className="space-y-1 rounded-xl border border-line p-3 text-sm">
     <p><b>{update.road_names.join(", ") || "Unnamed road"}</b>: {KIND_LABELS[update.kind]}, {CAUSE_LABELS[update.cause].toLowerCase()}{update.kind === "SLOW" && update.slowdown_factor ? ` (×${update.slowdown_factor})` : ""}</p>
     <p className="text-ink-muted">{formatWhen(update.starts_at)} → {update.ended_at ? `ended ${formatWhen(update.ended_at)}` : formatWhen(update.expected_end_at)}. By {update.created_by ?? "unknown"}{update.updated_by && update.updated_by !== update.created_by ? `, last changed by ${update.updated_by}` : ""}.</p>
     {update.note && <p className="text-ink">Note: {update.note}</p>}
     {!update.on_current_map && <p className="text-status-caution">Some of these stretches are not on the current map version.</p>}
     <div className="flex flex-wrap gap-1">
-      {live && <button type="button" className={`${button} border-status-closed text-status-closed`} onClick={() => run(() => endRoadUpdate(update.id, update.version, reason || undefined))}>End now</button>}
-      {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "extend" ? undefined : "extend")}>Extend</button>}
-      {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "edit" ? undefined : "edit")}>Edit</button>}
-      <button type="button" className={`${button} flex items-center gap-1 border-line`} onClick={showHistory}><History size={11} />History</button>
+      {live && <button type="button" className={`${button} border-status-closed text-status-closed`} onClick={() => run(() => endRoadUpdate(update.id, update.version, reason || undefined))}>{t("endNow")}</button>}
+      {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "extend" ? undefined : "extend")}>{t("extendWord")}</button>}
+      {live && <button type="button" className={`${button} border-line`} onClick={() => setOpen(open === "edit" ? undefined : "edit")}>{t("editWord")}</button>}
+      <button type="button" className={`${button} flex items-center gap-1 border-line`} onClick={showHistory}><History size={14} />{t("historyWord")}</button>
     </div>
     {open === "extend" && <div className="flex gap-1">
       <input aria-label="New end time" type="datetime-local" className={input} value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
-      <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => extendRoadUpdate(update.id, update.version, localInputToIso(newEnd) ?? "", reason || undefined))}>Save</button>
+      <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => extendRoadUpdate(update.id, update.version, localInputToIso(newEnd) ?? "", reason || undefined))}>{t("saveWord")}</button>
     </div>}
     {open === "edit" && <div className="space-y-1">
       <select aria-label="Cause" className={input} value={newCause} onChange={(e) => setNewCause(e.target.value as RoadUpdateCause)}>{Object.entries(CAUSE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <textarea aria-label="Note" className={input} rows={2} maxLength={1000} value={newNote} onChange={(e) => setNewNote(e.target.value)} />
-      <input aria-label="Reason for the change" placeholder="Reason for the change (kept in the history)" className={input} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <input aria-label="Reason for the change" placeholder={t("reasonForChange")} className={input} value={reason} onChange={(e) => setReason(e.target.value)} />
       <button type="button" className={`${button} border-brand-500`} onClick={() => run(() => editRoadUpdate(update.id, update.version, { cause: newCause, note: newNote.trim() || null }, reason || undefined))}>Save changes</button>
     </div>}
     {open === "history" && history && <ol className="space-y-0.5 border-l border-line pl-2 text-ink-muted">

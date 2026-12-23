@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
+import { useT } from "@/lib/i18n";
 import { Crosshair, Layers3, LocateFixed, Minus, Plus } from "lucide-react";
 import { useWorkspace, type MapLayer } from "@/app/providers";
 import type { CivicHeatCell, Facility, Incident } from "@/types";
@@ -28,6 +29,7 @@ function facilityGeoJSON(facilities: Facility[]): GeoJSON.FeatureCollection {
 }
 
 export const CityMap = memo(function CityMap({ incidents, facilities, heatCells = [], className = "", onHeatSelect }: { incidents: Incident[]; facilities: Facility[]; heatCells?: CivicHeatCell[]; className?: string; onHeatSelect?: (cell: CivicHeatCell) => void }) {
+  const { t } = useT();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -80,13 +82,13 @@ export const CityMap = memo(function CityMap({ incidents, facilities, heatCells 
     <div ref={container} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} aria-label="Live municipality map" data-testid="municipality-map" />
     {!ready && !failed && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-100"><div className="text-center text-slate-600"><Crosshair className="mx-auto mb-3 animate-pulse text-teal-700" /><div className="text-sm font-semibold">Loading live geographic map…</div></div></div>}
     {failed && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-100 p-8 text-center text-slate-700"><div><Crosshair className="mx-auto mb-3" /><p className="font-semibold">Basemap temporarily unavailable</p><p className="mt-1 text-sm">Operational data is retained. Retry when connectivity returns.</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Retry map</button></div></div>}
-    <div className="map-chip absolute left-4 top-4 z-20 flex items-center gap-2"><LocateFixed size={15} className="text-teal-700" /><strong>Kathmandu Metropolitan City</strong><span className="text-slate-500">Live extent</span></div>
+    <div className="map-chip absolute left-4 top-4 z-20 flex items-center gap-2"><LocateFixed size={15} className="text-teal-700" /><strong>Kathmandu Metropolitan City</strong><span className="text-slate-500">{t("liveMapTitle")}</span></div>
     <div className="absolute right-4 top-4 z-20">
-      <button onClick={() => setLayersOpen(!layersOpen)} className="map-control" aria-expanded={layersOpen}><Layers3 size={17} /> Layers</button>
+      <button onClick={() => setLayersOpen(!layersOpen)} className="map-control" aria-expanded={layersOpen}><Layers3 size={17} /> {t("layersWord")}</button>
       {layersOpen && <div className="layer-drawer" aria-label="Map layers">{layerGroups.map((group) => <section key={group.name}><h3>{group.name}</h3>{group.items.map((item) => <label key={item.id} className={item.unavailable ? "unavailable" : ""}><input type="checkbox" disabled={Boolean(item.unavailable)} checked={layers[item.id]} onChange={() => toggleLayer(item.id)} /><span><strong>{item.label}</strong>{item.unavailable && <small>{item.unavailable}</small>}</span></label>)}</section>)}</div>}
     </div>
     <div className="absolute bottom-24 right-4 z-20 flex flex-col overflow-hidden rounded-xl bg-white shadow-lg"><button onClick={() => map.current?.zoomIn()} className="map-icon-button border-b" aria-label="Zoom in"><Plus /></button><button onClick={() => map.current?.zoomOut()} className="map-icon-button" aria-label="Zoom out"><Minus /></button></div>
-    <div className="map-legend absolute bottom-4 left-1/2 z-20 -translate-x-1/2"><span><i className="bg-[#bd2e3a]" />Critical</span><span><i className="bg-[#e15d32]" />High</span><span><i className="bg-[#d79b21]" />Moderate</span><span className="border-l pl-3"><b className="verification verified">✓</b> Verified</span><span><b className="verification provisional">?</b> Provisional</span><span className="border-l pl-3 font-semibold text-slate-700">{heatMode === "rainfall" ? "Observed rainfall" : heatMode === "water" ? "Water-related incidents" : heatMode === "priority" ? "Intervention priority" : "Overall civic pressure"}</span></div>
+    <div className="map-legend absolute bottom-4 left-1/2 z-20 -translate-x-1/2"><span><i className="bg-[#bd2e3a]" />{t("sevCritical")}</span><span><i className="bg-[#e15d32]" />{t("sevHigh")}</span><span><i className="bg-[#d79b21]" />{t("sevModerate")}</span><span className="border-l pl-3"><b className="verification verified">✓</b> {t("legendVerified")}</span><span><b className="verification provisional">?</b> {t("legendProvisional")}</span><span className="border-l pl-3 font-semibold text-slate-700">{heatMode === "rainfall" ? "Observed rainfall" : heatMode === "water" ? "Water-related incidents" : heatMode === "priority" ? "Intervention priority" : t("legendPressure")}</span></div>
     {publicPreview && <div className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-indigo-700 px-4 py-2 text-sm font-semibold text-white shadow-lg">Public view · exactly what citizens can see</div>}
   </div>;
 });

@@ -1,2 +1,2 @@
-import { IntelligencePage } from "@/components/data/intelligence-page";
-export default function Page() { return <IntelligencePage kind="analytics" />; }
+import { AnalyticsPage } from "@/features/staff/analytics-page";
+export default function Page() { return <AnalyticsPage />; }

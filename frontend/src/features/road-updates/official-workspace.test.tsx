@@ -41,22 +41,15 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 beforeEach(() => { listed = []; window.sessionStorage.clear(); vi.stubGlobal("fetch", fetchMock); fetchMock.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
-it("signs in, selects a stretch between two clicks, previews it and saves a closure", async () => {
+it("selects a stretch between two clicks, previews it and saves a closure (the staff shell handles sign-in)", async () => {
+  window.sessionStorage.setItem("civix.official.token", "tok");
   const user = userEvent.setup();
   render(<OfficialWorkspace />);
-  const form = await screen.findByRole("form", { name: "Official sign-in" });
-  await user.type(within(form).getByLabelText("Username"), "ram");
-  await user.type(within(form).getByLabelText("Password"), "wrong");
-  await user.click(within(form).getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/wrong username or password/i);
-  await user.type(within(form).getByLabelText("Password"), "right password");
-  await user.click(within(form).getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByText(/Ram Shrestha · Kathmandu Metropolitan City/)).toBeInTheDocument();
-  expect(window.sessionStorage.getItem("civix.official.token")).toBe("tok");
-
+  expect(screen.queryByRole("form", { name: "Official sign-in" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /sign out/i })).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: /two points/i }));
   await user.click(screen.getByRole("button", { name: "click first" }));
-  expect(screen.getByText(/now click where it ends/i)).toBeInTheDocument();
+  expect(screen.getByText(/click a start and an end point/i)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "click second" }));
   const preview = await screen.findByRole("article", { name: "New road update" });
   expect(preview).toHaveTextContent("2 stretches, 0.84 km");
@@ -75,7 +68,7 @@ it("one-way updates send the direction that stays open", async () => {
   window.sessionStorage.setItem("civix.official.token", "tok");
   const user = userEvent.setup();
   render(<OfficialWorkspace />);
-  await screen.findByText(/Ram Shrestha/);
+  await screen.findByRole("heading", { name: "Road control" });
   await user.click(screen.getByRole("button", { name: "click first" }));
   const preview = await screen.findByRole("article", { name: "New road update" });
   await user.selectOptions(within(preview).getByLabelText("Type"), "ONE_WAY");

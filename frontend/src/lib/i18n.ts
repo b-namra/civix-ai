@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { STAFF_WORDS } from "./i18n-staff";
 
 /** The two languages of the citizen screens. Staff screens stay in English. */
 export type Lang = "en" | "ne";
@@ -130,10 +131,11 @@ const WORDS = {
   allQuiet: { en: "All quiet", ne: "सबै शान्त छ" },
   newBadge: { en: "New", ne: "नयाँ" },
 } as const;
-export type WordKey = keyof typeof WORDS;
+const ALL_WORDS = { ...WORDS, ...STAFF_WORDS } as Record<keyof typeof WORDS | keyof typeof STAFF_WORDS, { en: string; ne: string }>;
+export type WordKey = keyof typeof WORDS | keyof typeof STAFF_WORDS;
 
 export const tr = (lang: Lang, key: WordKey, vars?: Record<string, string | number>): string => {
-  let text: string = WORDS[key][lang];
+  let text: string = ALL_WORDS[key][lang];
   for (const [name, value] of Object.entries(vars ?? {})) text = text.replaceAll(`{${name}}`, String(value));
   return text;
 };
