@@ -22,7 +22,7 @@ export function applyFilter(incidents: Incident[], filter: QueueFilter): Inciden
       && (filter.severity === "ALL" || i.severity === filter.severity)
       && (filter.category === "ALL" || i.category === filter.category)
       && (!text || `${i.title} ${i.locationName} ${i.id} ${i.assignment?.team ?? ""} ${i.assignedAuthority ?? ""}`.toLowerCase().includes(text)))
-    .sort((a, b) => RANK[b.severity] - RANK[a.severity] || b.priorityScore - a.priorityScore || b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => RANK[b.severity] - RANK[a.severity] || (b.priorityScore ?? -1) - (a.priorityScore ?? -1) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /** How many incidents each status group holds, so chips can show counts. */

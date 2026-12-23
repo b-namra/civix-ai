@@ -1,5 +1,6 @@
 "use client";
 
+import { PlaceText } from "@/components/ui/place-text";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, GitMerge, List, Map as MapIcon, Search, Users } from "lucide-react";
@@ -29,11 +30,11 @@ function Row({ incident, selected, onSelect }: { incident: Incident; selected: b
     <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${SEVERITY_DOT[incident.severity]}`} title={severityWord(lang, incident.severity)} aria-label={`${t("metricPriority")}: ${severityWord(lang, incident.severity)}`} />
     <span className="min-w-0 flex-1">
       <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink">{categoryWord(lang, incident.category)}<span className="rounded-full bg-canvas px-2 py-0.5 text-xs font-semibold text-ink-muted">{statusWord(lang, incident.status)}</span></span>
-      <span className="mt-0.5 block truncate text-xs text-ink-muted">{incident.locationName}{incident.ward ? ` · ${incident.ward}` : ""}</span>
+      <span className="mt-0.5 block truncate text-xs text-ink-muted"><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></span>
       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
         <span className={`flex items-center gap-1 ${team ? "font-semibold text-brand-700" : ""}`}><Users size={12} aria-hidden />{team ?? t("unassigned")}</span>
         <span>{incident.observationCount} {incident.observationCount === 1 ? t("reportOneWord") : t("reportManyWord")}</span>
-        <span>{t("confidentPct", { n: Math.round(incident.confidence * 100) })}</span>
+        <span>{incident.confidence == null ? t("notScored") : t("confidentPct", { n: Math.round(incident.confidence * 100) })}</span>
       </span>
     </span>
     <time className="shrink-0 text-xs text-ink-muted" dateTime={incident.updatedAt}>{clock(incident.updatedAt)}</time>

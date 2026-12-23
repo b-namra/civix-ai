@@ -48,6 +48,9 @@ export const STAFF_WORDS = {
   unassigned: { en: "Unassigned", ne: "खटाइएको छैन" },
   reportOneWord: { en: "report", ne: "रिपोर्ट" },
   reportManyWord: { en: "reports", ne: "रिपोर्ट" },
+  insNearRoad: { en: "Near", ne: "नजिक" },
+  placeNoName: { en: "No named road nearby", ne: "नजिकै नाम भएको सडक छैन" },
+  notScored: { en: "Not scored yet", ne: "अहिलेसम्म अंक दिइएको छैन" },
   confidentPct: { en: "{n}% confident", ne: "{n}% विश्वस्त" },
   // severities
   sevCritical: { en: "Critical", ne: "अति गम्भीर" },

@@ -25,14 +25,14 @@ export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
     critical: data.incidents.filter((item) => item.severity === "critical").length,
     pending: data.incidents.filter((item) => item.verificationState !== "VERIFIED").length,
     roads: data.incidents.filter((item) => item.roadImpact?.state === "CLOSED" || item.roadImpact?.state === "DISRUPTED").length,
-    overdue: data.incidents.filter((item) => item.priorityScore > .75 && !["RESOLVED", "CLOSED"].includes(item.status)).length,
+    overdue: data.incidents.filter((item) => (item.priorityScore ?? 0) > .75 && !["RESOLVED", "CLOSED"].includes(item.status)).length,
   } : undefined, [data]);
   if (isLoading) return <div className="municipal-loading"><Gauge /><strong>Preparing the live municipal map…</strong></div>;
   if (isError || !data || !metrics) return <div className="municipal-loading"><AlertCircle /><strong>Operational data unavailable</strong><span>Check the Civix API connection or use the validated demo scenario.</span></div>;
   if (mapOnly) return <div className="h-full p-3"><CityMap incidents={data.incidents} facilities={data.facilities} heatCells={data.heatCells} className="h-full rounded-2xl" onHeatSelect={selectHeat} />{selected && <IncidentInspector incident={selected} />}</div>;
   // A live database can have no incidents yet: there is then no top priority to show.
   const condition = metrics.critical > 0 ? t("condCritical") : metrics.roads > 0 || metrics.overdue > 0 ? t("condElevated") : t("condNormal");
-  const top = [...data.incidents].sort((a, b) => b.priorityScore - a.priorityScore)[0];
+  const top = [...data.incidents].sort((a, b) => (b.priorityScore ?? -1) - (a.priorityScore ?? -1))[0];
 
   return <div className="command-center">
     <header className="municipal-statusbar">

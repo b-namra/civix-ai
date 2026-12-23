@@ -1,5 +1,6 @@
 "use client";
 
+import { PlaceText } from "@/components/ui/place-text";
 import { pollUnlessLive, useStreamState } from "@/lib/api/staff-events";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +28,7 @@ function DuplicateCard({ item, onMerged }: { item: DuplicateItem; onMerged: (res
     <div>
       <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">Flagged as a possible duplicate</p>
       <h3 className="text-base font-bold">{name(item.category)} · {item.observation_count} {item.observation_count === 1 ? "report" : "reports"}</h3>
-      <p className="text-xs text-ink-muted">First seen {kathmandu(item.first_seen_at)} · {item.latitude?.toFixed(4)}, {item.longitude?.toFixed(4)}</p>
+      <p className="text-xs text-ink-muted">First seen {kathmandu(item.first_seen_at)} · {item.latitude != null && item.longitude != null ? <PlaceText lat={item.latitude} lon={item.longitude} line /> : null}</p>
     </div>
     {item.candidates.length === 0 && <p className="text-sm text-ink-muted">The incidents it might duplicate are already closed.</p>}
     <ul className="flex flex-col gap-2">{item.candidates.map((c) => <li key={c.id} className="rounded-xl bg-canvas p-3">

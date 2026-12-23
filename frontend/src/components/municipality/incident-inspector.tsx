@@ -11,6 +11,9 @@ import { reasonOk, splitReport } from "@/lib/api/duplicates";
 import { allPhotos, getInspectorReports, setPhotoPublic } from "@/lib/api/staff-photos";
 import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
+import { PlaceText } from "@/components/ui/place-text";
+import { useWhere } from "@/hooks/use-where";
+import { roadText } from "@/lib/where";
 import { severityWord, statusWord } from "@/lib/staff-labels";
 import { InspectorOfficial } from "@/features/staff/inspector-official";
 
@@ -39,6 +42,7 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
   const [splitId, setSplitId] = useState<string>();
   const [splitReason, setSplitReason] = useState("");
   const [splitting, setSplitting] = useState(false);
+  const where = useWhere(incident.location.latitude, incident.location.longitude);
   const photoQuery = useQuery({ queryKey: ["inspector-photos", incident.id], queryFn: () => getInspectorReports(incident.id), enabled: !isDemoData, retry: false, staleTime: 15_000 });
   const photos = photoQuery.data ? allPhotos(photoQuery.data) : [];
   const canWrite = writeRoles.has(role);
@@ -73,16 +77,16 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
   };
 
   return <aside className="inspector" aria-label="Incident inspector">
-    <header><div><div className="flex flex-wrap gap-2"><StatePill label={severityWord(lang, incident.severity)} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={reviewState} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} />{incident.locationName} · {incident.ward}</p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector" title={t("closeInspector")}><X /></button></header>
+    <header><div><div className="flex flex-wrap gap-2"><StatePill label={severityWord(lang, incident.severity)} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={reviewState} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} /><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector" title={t("closeInspector")}><X /></button></header>
     {notice && <div className="action-notice" role="status"><Check size={16} />{notice}</div>}
     <div className="inspector-scroll">
       <InspectorSection title={t("inspOverview")}>
-        <div className="metric-grid"><Metric label={t("metricPriority")} value={`${Math.round(incident.priorityScore * 100)}`} /><Metric label={t("metricConfidence")} value={`${Math.round(incident.confidence * 100)}%`} /><Metric label={t("metricEvidence")} value={`${incident.observationCount}`} /><Metric label={t("metricStatus")} value={statusWord(lang, incident.status)} /></div>
-        <dl className="details"><dt>{t("insLocation")}</dt><dd>{incident.location.latitude.toFixed(4)}, {incident.location.longitude.toFixed(4)}</dd><dt>{t("insFirstSeen")}</dt><dd>{new Date(incident.firstDetected).toLocaleString()}</dd><dt>{t("insLastConfirmed")}</dt><dd>{new Date(incident.updatedAt).toLocaleString()}</dd><dt>{t("insRoad")}</dt><dd>{incident.road ?? t("insNoNamedRoad")}</dd></dl>
+        <div className="metric-grid"><Metric label={t("metricPriority")} value={incident.priorityScore == null ? t("notScored") : `${Math.round(incident.priorityScore * 100)}`} /><Metric label={t("metricConfidence")} value={incident.confidence == null ? t("notScored") : `${Math.round(incident.confidence * 100)}%`} /><Metric label={t("metricEvidence")} value={`${incident.observationCount}`} /><Metric label={t("metricStatus")} value={statusWord(lang, incident.status)} /></div>
+        <dl className="details"><dt>{t("insLocation")}</dt><dd><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} /></dd><dt>{t("insFirstSeen")}</dt><dd>{new Date(incident.firstDetected).toLocaleString()}</dd><dt>{t("insLastConfirmed")}</dt><dd>{new Date(incident.updatedAt).toLocaleString()}</dd><dt>{t("insRoad")}</dt><dd>{where.data?.road ? roadText(where.data.road, lang) : where.data?.near_road ? `${t("insNearRoad")} ${roadText(where.data.near_road, lang)}` : incident.road ?? t("insNoNamedRoad")}</dd></dl>
       </InspectorSection>
-      <InspectorSection title={t("inspEvidence")} icon={FileImage}>
+      {(incident.evidence?.length ?? 0) > 0 && <InspectorSection title={t("inspEvidence")} icon={FileImage}>
         <div className="evidence-grid">{incident.evidence?.map((evidence) => <article key={evidence.id} className="evidence-card"><div className="evidence-thumb"><FileImage /><span>{evidence.kind}</span></div><strong>{evidence.source}</strong><small>{evidence.verification}</small><time>{new Date(evidence.timestamp).toLocaleString()}</time></article>)}</div>
-      </InspectorSection>
+      </InspectorSection>}
       {!isDemoData && <InspectorSection title={t("inspEvidence") + " · " + t("insPhotos")} icon={Eye}>
         {photoQuery.isError && <p className="policy-note" role="status">{t("insPhotosFailed")}</p>}
         {photoQuery.isSuccess && photos.length === 0 && <p className="policy-note">{t("insNoPhotos")}</p>}
@@ -130,7 +134,7 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
         {suppressOpen && <div className="form-panel danger-form"><label>{t("insSuppressReason")}<select value={reason} onChange={(event) => setReason(event.target.value)}><option value="">{t("insSelectReason")}</option><option value="PRIVACY">{t("insPrivacy")}</option><option value="DUPLICATE">{t("insDuplicate")}</option><option value="PUBLIC_SAFETY">{t("insPublicSafety")}</option></select></label><label>{t("insPublicExplanation")}<textarea value={explanation} onChange={(event) => setExplanation(event.target.value)} placeholder={t("insExplainPlaceholder")} /></label><button disabled={!reason || explanation.trim().length < 8} onClick={suppress}>{t("insRecordSuppression")}</button></div>}
       </InspectorSection>
       <InspectorSection title={t("inspResponse")} icon={Navigation}>
-        <div className="workflow-card"><AlertTriangle /><div><strong>{t("insDraftAlert")}</strong><p>{t("insDraftBody", { what: incident.title.toLowerCase(), where: incident.locationName })}</p><small>{t("insDraftTarget", { n: incident.observationCount })}</small></div><button disabled={!canPublish || reviewState !== "VERIFIED"} onClick={() => execute(draftApproveAndPublishAlert(incident.id, t("insDraftBody", { what: incident.title.toLowerCase(), where: incident.locationName }), incident.severityScore), t("insMsgAlert"))}>{t("insApprovePublish")}</button></div>
+        <div className="workflow-card"><AlertTriangle /><div><strong>{t("insDraftAlert")}</strong><p>{t("insDraftBody", { what: incident.title.toLowerCase(), where: incident.locationName })}</p><small>{t("insDraftTarget", { n: incident.observationCount })}</small></div><button disabled={!canPublish || reviewState !== "VERIFIED"} onClick={() => execute(draftApproveAndPublishAlert(incident.id, t("insDraftBody", { what: incident.title.toLowerCase(), where: incident.locationName }), incident.severityScore ?? 0), t("insMsgAlert"))}>{t("insApprovePublish")}</button></div>
         {incident.roadImpact && <div className="workflow-card"><Navigation /><div><strong>{incident.roadImpact.state} · {incident.roadImpact.segments.join(", ")}</strong><p>{t("insAlternative", { m: incident.roadImpact.addedMinutes ?? 0 })}</p></div><button disabled={!canPublish || reviewState !== "VERIFIED"} onClick={() => act(t("insMsgRoad"))}>{t("insApproveRestriction")}</button></div>}
         <div className="workflow-card"><Users /><div><strong>{incident.assignment?.team ?? t("unassigned")}</strong><p>{incident.assignment ? (incident.assignment.notes || (incident.assignment.dueAt ? t("insDue", { when: new Date(incident.assignment.dueAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" }) }) : t("insAssigned"))) : t("insAssignHelp")}{incident.assignedAuthority ? ` ${t("insOffice", { office: incident.assignedAuthority })}` : ""}</p></div><label style={{ gridColumn: "2", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>{t("insTeam")}<select value={team} disabled={!canWrite} onChange={(event) => setTeam(event.target.value)} style={{ minHeight: 44, border: "1px solid #ccd7d8", borderRadius: 7, padding: "0 6px" }}>{TEAMS.map((name) => <option key={name}>{name}</option>)}</select></label>{incident.status === "ASSIGNED" && <button disabled={!canWrite} onClick={() => execute(startIncidentWork(incident.id, "Crew started work on site"), t("insMsgWork"))}>{t("btnStartWork")}</button>}<button disabled={!canWrite} onClick={() => execute(assignIncident(incident.id, team, "Confirm access and update within 30 minutes"), t("insMsgAssigned", { team }))}>{t("insAssignTeam")}</button></div>
       </InspectorSection>

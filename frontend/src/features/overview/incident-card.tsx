@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- signed photo links change, so next/image cannot optimise them */
 
+import { PlaceText } from "@/components/ui/place-text";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ export function IncidentCard({ id, onClose }: { id: string; onClose: () => void 
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <h2 className="text-base font-black">{category ? category[lang] : d?.report_category ?? "…"}</h2>
-        {d && <p className="mt-0.5 flex items-center gap-1 text-ink-muted"><MapPin size={14} aria-hidden />{d.place_name ?? t("incPlace")}</p>}
+        {d && <p className="mt-0.5 flex items-center gap-1 text-ink-muted"><MapPin size={14} aria-hidden />{d.latitude !== null && d.longitude !== null ? <PlaceText lat={d.latitude} lon={d.longitude} fallback={d.place_name ?? t("incPlace")} /> : (d.place_name ?? t("incPlace"))}</p>}
       </div>
       <button type="button" onClick={onClose} aria-label={t("close")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-black/5"><X size={18} /></button>
     </div>
