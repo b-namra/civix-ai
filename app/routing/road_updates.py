@@ -357,6 +357,44 @@ def describe_selection(
 Listener = Callable[[], Awaitable[None]]
 
 
+def fits_current_map(segments: Sequence[Segment], network: RoadNetwork) -> bool:
+    """Every stretch is on the loaded map, and every part-closure still fits inside it.
+
+    A stretch can come back shorter after the roads are imported again; a stored span past
+    its new end no longer marks the same place, so the update is flagged for a recheck."""
+    for segment in segments:
+        index = network.stretch_index.get(segment.stretch_id)
+        if index is None:
+            return False
+        if segment.span is not None and segment.span[1] > network.stretches[index].length_m + 0.5:
+            return False
+    return True
+
+
+def find_overlap(
+    draft: Draft, others: Iterable[OfficialUpdate], exclude: uuid.UUID | None, now: datetime
+) -> OfficialUpdate | None:
+    """The first other update on the same road at the same time as ``draft``, if any."""
+    assert draft.starts_at is not None
+    end = draft.expected_end_at
+    for other in others:
+        if other.id == exclude or other.status(now) == RoadUpdateStatus.ENDED:
+            continue
+        o_end = other.effective_end
+        if (end is not None and other.starts_at >= end) or (
+            o_end is not None and o_end <= draft.starts_at
+        ):
+            continue  # not at the same time
+        for mine in draft.segments:
+            for theirs in other.segments:
+                if mine.stretch_id != theirs.stretch_id:
+                    continue
+                a, b = mine.span, theirs.span
+                if a is None or b is None or (a[0] < b[1] - 0.5 and b[0] < a[1] - 0.5):
+                    return other
+    return None
+
+
 @dataclass
 class RoadUpdateStore:
     """In-memory copy of ``road_updates``, reloaded from the database.
@@ -454,7 +492,7 @@ class RoadUpdateStore:
         await _check_boundary(db, owner, geometry)
         await _check_wards(db, actor, geometry)
         assert draft.starts_at is not None
-        self._check_overlaps(draft, None, now)
+        await self._check_overlaps(db, draft, None, now)
         row = RoadUpdate(
             id=uuid.uuid4(),
             municipality_id=owner,
@@ -491,31 +529,33 @@ class RoadUpdateStore:
         await db.commit()
         return await self._apply(row)
 
-    def _check_overlaps(self, draft: Draft, exclude: uuid.UUID | None, now: datetime) -> None:
-        """Refuse a second update on road that another update already covers at the same time."""
+    async def _check_overlaps(
+        self, db: AsyncSession, draft: Draft, exclude: uuid.UUID | None, now: datetime
+    ) -> None:
+        """Refuse a second update on road that another update already covers at the same time.
+
+        Read from the database under a lock held until this transaction ends, not from this
+        process's copy: two officials saving at once, or two API processes, would otherwise
+        both see the road free."""
         assert draft.starts_at is not None
-        end = draft.expected_end_at
-        for other in self.updates.values():
-            if other.id == exclude or other.status(now) == RoadUpdateStatus.ENDED:
-                continue
-            o_end = other.effective_end
-            if (end is not None and other.starts_at >= end) or (
-                o_end is not None and o_end <= draft.starts_at
-            ):
-                continue  # not at the same time
-            for mine in draft.segments:
-                for theirs in other.segments:
-                    if mine.stretch_id != theirs.stretch_id:
-                        continue
-                    a, b = mine.span, theirs.span
-                    if a is None or b is None or (a[0] < b[1] - 0.5 and b[0] < a[1] - 0.5):
-                        road = ", ".join(other.road_names) or "this road"
-                        raise RoadUpdateError(
-                            409,
-                            "OVERLAPS_EXISTING",
-                            f"Part of this selection already has an update on {road}. "
-                            "Edit or end that one instead.",
-                        )
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('civix:road_updates'))"))
+        rows = (
+            await db.execute(
+                select(RoadUpdate).where(
+                    RoadUpdate.ended_at.is_(None),
+                    (RoadUpdate.expected_end_at.is_(None)) | (RoadUpdate.expected_end_at > now),
+                )
+            )
+        ).scalars()
+        clash = find_overlap(draft, (_from_row(row) for row in rows.all()), exclude, now)
+        if clash is not None:
+            road = ", ".join(clash.road_names) or "this road"
+            raise RoadUpdateError(
+                409,
+                "OVERLAPS_EXISTING",
+                f"Part of this selection already has an update on {road}. "
+                "Edit or end that one instead.",
+            )
 
     async def _locked(
         self, db: AsyncSession, actor: Principal, update_id: uuid.UUID, version: int | None
@@ -609,7 +649,7 @@ class RoadUpdateStore:
         names, geometry = describe_selection(network, draft.segments)
         await _check_boundary(db, row.municipality_id, geometry)
         await _check_wards(db, actor, geometry)
-        self._check_overlaps(draft, row.id, now)
+        await self._check_overlaps(db, draft, row.id, now)
         row.kind = draft.kind.value
         row.cause = draft.cause.value
         row.segments = [s.as_json() for s in draft.segments]
@@ -633,6 +673,7 @@ class RoadUpdateStore:
     ) -> OfficialUpdate:
         now = datetime.now(tz=UTC)
         row = await self._locked(db, actor, update_id, version)
+        await _check_wards(db, actor, row.geometry)
         current = _from_row(row)
         if current.status(now) == RoadUpdateStatus.ENDED:
             raise RoadUpdateError(409, "ALREADY_ENDED", "This update has already ended.")
@@ -651,6 +692,7 @@ class RoadUpdateStore:
     ) -> OfficialUpdate:
         now = datetime.now(tz=UTC)
         row = await self._locked(db, actor, update_id, version)
+        await _check_wards(db, actor, row.geometry)
         current = _from_row(row)
         if current.ended_at is not None:
             raise RoadUpdateError(
@@ -772,7 +814,10 @@ async def _check_boundary(
 
 
 async def _check_wards(db: AsyncSession, actor: Principal, geometry: dict[str, Any]) -> None:
-    """A ward-limited account can only touch roads that lie wholly inside its wards."""
+    """A ward-limited account can only touch roads that lie wholly inside its wards.
+
+    COALESCE: with none of the account's wards left in the table the union is NULL, and
+    NOT NULL is NULL, which would count no road as outside."""
     if not actor.ward_ids:
         return
     lines = [{"type": "LineString", "coordinates": c} for c in geometry["coordinates"]]
@@ -781,10 +826,10 @@ async def _check_wards(db: AsyncSession, actor: Principal, geometry: dict[str, A
             text(
                 """
                 SELECT count(*) FROM jsonb_array_elements(CAST(:lines AS jsonb)) AS line
-                WHERE NOT ST_Covers(
+                WHERE NOT COALESCE(ST_Covers(
                     (SELECT ST_Union(w.geometry) FROM wards w
                      WHERE w.id = ANY(CAST(:wards AS uuid[]))),
-                    ST_SetSRID(ST_GeomFromGeoJSON(line.value::text), 4326))
+                    ST_SetSRID(ST_GeomFromGeoJSON(line.value::text), 4326)), false)
                 """
             ),
             {"lines": json.dumps(lines), "wards": [str(w) for w in sorted(actor.ward_ids)]},

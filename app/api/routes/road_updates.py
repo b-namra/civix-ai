@@ -31,6 +31,7 @@ from app.routing.road_updates import (
     RoadUpdateError,
     RoadUpdateStore,
     Segment,
+    fits_current_map,
     selected_length_m,
 )
 from app.routing.service import RoutingService, get_routing_service
@@ -93,7 +94,7 @@ def _official_view(
         created_at=update.created_at,
         updated_at=update.updated_at,
         version=update.version,
-        on_current_map=all(s.stretch_id in network.stretch_index for s in update.segments),
+        on_current_map=fits_current_map(update.segments, network),
         length_m=round(
             selected_length_m(
                 [s for s in update.segments if s.stretch_id in network.stretch_index], network

@@ -174,7 +174,10 @@ async def test_scheduled_closures_are_the_ones_starting_within_72_hours(world: W
         return str(created.json()["id"])
 
     soon = await create(ab, timedelta(hours=10))
-    edge = await create(cd, timedelta(hours=71))
+    # it ends before the next one on the same road starts, so the two do not overlap
+    edge = await create(
+        cd, timedelta(hours=71), expected_end_at=(now + timedelta(hours=75)).isoformat()
+    )
     await create(cd, timedelta(hours=80))  # outside the window
     await create(bc, None)  # active now: a closed road, not an upcoming one
 
