@@ -645,6 +645,42 @@ settings, the sign-in and all sessions are removed, and an audit entry records t
 counts. The account stays only as an inactive record with no name or contact. Staff
 accounts are removed by an administrator.
 
+## 15. Before and after reporting (new)
+
+| Endpoint | Who | Body or query | Answer |
+| --- | --- | --- | --- |
+| `GET /reports/similar` | anyone (signed in adds `you_reported`) | `lat`, `lon`, `category`? (report or incident category), `radius_m` (25 to 1000, default 150), `limit` (default 5) | `{"radius_m", "incidents": [{"id", "category", "report_category", "same_category", "distance_m", "status", "report_count", "last_seen_at", "public_media", "you_reported"}], "suggest_me_too"}` |
+| `POST /incidents/{id}/me-too` | signed in | `{"latitude"?, "longitude"?, "note"?, "source_id"?}` | `201 {"observation_id", "incident_id", "duplicate": false, "report_count"}`; `200` with `duplicate: true` if this person already reported it |
+| `GET /observations/mine/{id}/timeline` | the reporter | | `{"observation_id", "incident_id", "status", "via", "latitude", "longitude", "steps": [...]}` |
+| `POST /incidents/{id}/reporter-notes` | staff who verify, assign or resolve | `{"text"}` (1 to 1000 characters) | `201 {"event_id", "reporters_notified"}` |
+
+**Similar.** Only open incidents that are already public are listed (unverified ones
+stay private; the server still merges a new report into them). Same category first,
+then nearest. `suggest_me_too` is true when one of the same category is listed and
+the caller hasn't reported it yet.
+
+**Me too.** Counts as a report of that incident (`report_count` goes up by one), once
+per person, whether their earlier report was a full report or a "me too". It is
+refused with `404` for an incident that isn't public, `409 INCIDENT_CLOSED` once it is
+resolved or dismissed, `422 TOO_FAR` when the given position is more than 1 km away,
+and `429` under the usual report limits. Without a position the incident's own
+position is used. In `GET /observations/mine` each report now has `"via"`: `"REPORT"`
+or `"ME_TOO"`.
+
+**Timeline steps** (`type`, `at`, `status`, plus the fields named): `received`,
+`logged` (a new problem), `joined` (others had reported it), `me_too`, `verified`,
+`acknowledged`, `assigned`, `work_started`, `resolved` (`note`, `resolution_type`,
+`after_photo_recorded`), `confirmed`, `reopened` (`by_reporter`), `rejected` (`note`:
+the reason), `note` (`note`: the office's message), `combined` (merged into another
+problem; the steps after it are that problem's). Staff names and internal notes are
+never shown.
+
+**Notes to reporters.** Each reporter of the incident gets a `REPORT_UPDATE` alert
+(`source: "MUNICIPALITY"`, `data: {"incident_id", "event_id", "update": "NOTE"}`) in
+`GET /alerts`, the live stream and by push, following their report-update setting
+and quiet hours (§14). The note is audit-logged. Migration `0017_report_updates`
+allows the new alert kind.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
