@@ -10,7 +10,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import box
 from sqlalchemy import select
 
-from app.boundaries.loader import geojson_areas, load
+from app.boundaries.loader import geojson_areas, load, unload_outside
 from app.domain.core_models import Municipality, Ward
 from app.domain.enums import UserRole
 from app.domain.models import Observation
@@ -147,3 +147,45 @@ async def test_a_report_belongs_to_the_municipality_it_is_in(world: Any) -> None
     response = await _report(world, 85.22, 27.62)  # a citizen of A reporting in B
     assert response.status_code == 202, response.text
     assert response.json()["placement"]["municipality_code"] == await _code(world, "B")
+
+
+async def test_unloading_keeps_the_service_area(world: Any) -> None:  # noqa: F811
+    """Other municipalities with a boundary go; one still in use keeps its row."""
+    await _load_valley(world)
+    kept = await _code(world, "A")
+    unused, in_use = await world.municipality("Banepa"), await world.municipality("Panauti")
+    await world.official(UserRole.CITIZEN, municipality="Panauti")
+    async with world.factory() as db:
+        for mid, x in ((unused, 85.50), (in_use, 85.53)):
+            row = await db.get(Municipality, mid)
+            assert row is not None
+            row.boundary = from_shape(box(x, 27.60, x + 0.02, 27.62), srid=4326)
+        await db.commit()
+    unused_code, in_use_code = await _code(world, "Banepa"), await _code(world, "Panauti")
+    async with world.factory() as db:
+        removed, cleared = await unload_outside(db, {kept})
+        await db.commit()
+    assert unused_code in removed and in_use_code in cleared and kept not in removed
+    async with world.factory() as db:
+        assert await db.get(Municipality, unused) is None
+        still = await db.get(Municipality, in_use)
+        assert still is not None and still.boundary is None
+    response = await _report(world, 85.51, 27.61)  # where the unloaded one was
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "OUTSIDE_SERVICE_AREA"
+
+
+async def test_municipality_list_is_the_service_area(world: Any) -> None:  # noqa: F811
+    async with world.factory() as db:
+        db.add(
+            Municipality(
+                id=uuid.uuid4(),
+                code="ZZ-SERVED",
+                name="Served",
+                boundary=from_shape(box(85.30, 27.70, 85.31, 27.71), srid=4326),
+            )
+        )
+        db.add(Municipality(id=uuid.uuid4(), code="ZZ-NOT-SERVED", name="Not served"))
+        await db.commit()
+    codes = {m["code"] for m in (await world.client.get("/api/v1/municipalities")).json()}
+    assert "ZZ-SERVED" in codes and "ZZ-NOT-SERVED" not in codes

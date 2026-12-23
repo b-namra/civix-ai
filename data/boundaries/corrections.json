@@ -1,0 +1,11 @@
+{
+  "about": "Fixes to names in the OSM boundary files, applied by scripts/import_boundaries.py. Match by OSM relation id. A ward with no Nepali name of its own takes its municipality's corrected one.",
+  "municipalities": [
+    {
+      "osm_id": 12394199,
+      "name": "Dhulikhel",
+      "name_ne": "धुलिखेल नगरपालिका",
+      "why": "OSM tags this relation name:ne=दुधौली नगरपालिका, which is Dudhauli, a different municipality."
+    }
+  ]
+}

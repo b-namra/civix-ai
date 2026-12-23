@@ -18,8 +18,9 @@ router = APIRouter(tags=["municipalities"])
 async def list_municipalities(
     response: Response, db: AsyncSession = Depends(get_db)
 ) -> list[dict[str, Any]]:
-    """Every municipality, by name: its code (what sign-up takes), its Nepali name,
-    whether its boundary is loaded, and how many wards are loaded."""
+    """The municipalities served, by name: code (what sign-up takes), Nepali name,
+    whether the boundary is loaded, and how many wards are loaded. Once boundaries are
+    loaded, only municipalities with one are listed: the service area."""
     wards = (
         select(Ward.municipality_id, func.count().label("n"))
         .group_by(Ward.municipality_id)
@@ -39,6 +40,8 @@ async def list_municipalities(
             .order_by(Municipality.name)
         )
     ).all()
+    if any(loaded for _, _, _, loaded, _ in rows):
+        rows = [row for row in rows if row[3]]
     response.headers["Cache-Control"] = "public, max-age=300"
     return [
         {
