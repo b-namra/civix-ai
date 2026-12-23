@@ -119,14 +119,34 @@ export function GeoMap(props: GeoMapProps) {
       push();
       fit();
     });
+    const reportView = () => {
+      const b = instance.getBounds();
+      latest.current.onView?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    };
+    instance.on("moveend", reportView);
+    instance.on("load", reportView);
     instance.on("click", (event) => {
       const at = { lat: event.lngLat.lat, lon: event.lngLat.lng };
+      const pinBox: [maplibregl.PointLike, maplibregl.PointLike] = [
+        [event.point.x - 14, event.point.y - 14],
+        [event.point.x + 14, event.point.y + 14],
+      ];
+      const pin = latest.current.onPinPress ? instance.queryRenderedFeatures(pinBox, { layers: ["pins"] })[0] : undefined;
+      if (pin) {
+        latest.current.onPinPress?.(String(pin.properties?.id));
+        return;
+      }
       const box: [maplibregl.PointLike, maplibregl.PointLike] = [
         [event.point.x - 12, event.point.y - 12],
         [event.point.x + 12, event.point.y + 12],
       ];
       const hit = instance.queryRenderedFeatures(box, { layers: ["lines"] })[0];
-      if (hit && latest.current.onLinePress) latest.current.onLinePress(String(hit.properties?.id), at);
+      if (hit && latest.current.onLinePress) {
+        latest.current.onLinePress(String(hit.properties?.id), at);
+        return;
+      }
+      const cell = latest.current.onHeatPress ? instance.queryRenderedFeatures(event.point, { layers: ["heat-fill"] })[0] : undefined;
+      if (cell) latest.current.onHeatPress?.(String(cell.properties?.id));
       else latest.current.onPress?.(at);
     });
     instance.on("mousemove", "lines", () => (instance.getCanvas().style.cursor = "pointer"));

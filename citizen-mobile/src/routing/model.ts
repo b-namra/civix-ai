@@ -107,3 +107,10 @@ export function flaggedAlong(
   }
   return out;
 }
+
+/** Does the route pass within `within` metres of a point? Used to steer around a reported problem. */
+export function routePassesNear(route: LiveRoute, at: LatLon, within = 60): boolean {
+  const line = route.geometry.coordinates.map((c) => [c[0], c[1]] as LonLat);
+  if (line.length < 2) return false;
+  return project(line, cumulative(line), [at.lon, at.lat]).offset <= within;
+}

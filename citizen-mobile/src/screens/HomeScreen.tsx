@@ -3,7 +3,10 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import { GeoMap, type MapLine } from "../components/GeoMap";
 import { PrimaryButton, SectionTitle, palette } from "../components/ui";
 import type { Locale } from "../i18n";
+import { mapPins, type Box } from "../overview/incidents";
+import { usePins } from "../overview/usePins";
 import { areaLoad, busyAreas, ROAD_COLOURS, summarise, type Overview } from "../overview/model";
+import { IncidentCard } from "./IncidentCard";
 import { RoadCard } from "./RoadCard";
 import { categoryLabel, shared, t } from "./shared";
 
@@ -19,6 +22,8 @@ export function HomeScreen({
   onReload,
   onPlan,
   onReport,
+  signedIn,
+  onAvoid,
 }: {
   locale: Locale;
   overview?: Overview;
@@ -27,9 +32,15 @@ export function HomeScreen({
   onReload: () => void;
   onPlan: () => void;
   onReport: () => void;
+  signedIn: boolean;
+  onAvoid: (at: { lat: number; lon: number }) => void;
 }) {
   const say = t(locale);
   const [picked, setPicked] = useState<{ id: string } | undefined>();
+  const [view, setView] = useState<Box | null>(null);
+  const [pinId, setPinId] = useState<string>();
+  const [zoom, setZoom] = useState<{ box: [number, number, number, number]; key: string }>();
+  const pins = usePins(view);
 
   const roads = overview?.roads.layer?.features;
   const lines = useMemo<MapLine[]>(
@@ -69,8 +80,26 @@ export function HomeScreen({
           label="City overview map"
           heat={heat}
           lines={lines}
-          onLinePress={(id) => setPicked({ id })}
-          onPress={() => setPicked(undefined)}
+          pins={mapPins(pins)}
+          fit={zoom?.box}
+          fitKey={zoom?.key}
+          onView={setView}
+          onPinPress={(id) => {
+            setPinId(id);
+            setPicked(undefined);
+          }}
+          onHeatPress={(cellId) => {
+            const cell = heat?.find((c) => c.cell_id === cellId);
+            if (cell) setZoom({ box: [cell.bounds.west, cell.bounds.south, cell.bounds.east, cell.bounds.north], key: cellId + Date.now() });
+          }}
+          onLinePress={(id) => {
+            setPicked({ id });
+            setPinId(undefined);
+          }}
+          onPress={() => {
+            setPicked(undefined);
+            setPinId(undefined);
+          }}
         />
         <View style={styles.legend} pointerEvents="none">
           {([
@@ -92,7 +121,9 @@ export function HomeScreen({
       </View>
 
       <View style={styles.body}>
-        {pickedRoad ? (
+        {pinId ? (
+          <IncidentCard key={pinId} locale={locale} id={pinId} signedIn={signedIn} onClose={() => setPinId(undefined)} onAvoid={onAvoid} />
+        ) : pickedRoad ? (
           <RoadCard
             locale={locale}
             name={pickedRoad.properties.name}
@@ -101,7 +132,7 @@ export function HomeScreen({
             onClose={() => setPicked(undefined)}
           />
         ) : (
-          <Text style={shared.meta}>{say("roadTapHint")}</Text>
+          <Text style={shared.meta}>{say("roadTapHint")} {say("incZoomHint")}</Text>
         )}
 
         <View style={shared.row}>

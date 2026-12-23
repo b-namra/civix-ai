@@ -15,6 +15,12 @@ export interface MapPin {
   lon: number;
   color: string;
   label?: string;
+  /** A pin was tapped (only pins with an id from `pins`). */
+  onPinPress?: (id: string) => void;
+  /** A heat square was tapped. */
+  onHeatPress?: (cellId: string) => void;
+  /** The map stopped moving: the box now in view, [west, south, east, north]. */
+  onView?: (box: [number, number, number, number]) => void;
 }
 export interface GeoMapProps {
   heat?: HeatCell[];
@@ -29,5 +35,11 @@ export interface GeoMapProps {
   onPress?: (at: { lat: number; lon: number }) => void;
   onLinePress?: (id: string, at: { lat: number; lon: number }) => void;
   label?: string;
+  /** A pin was tapped (only pins with an id from `pins`). */
+  onPinPress?: (id: string) => void;
+  /** A heat square was tapped. */
+  onHeatPress?: (cellId: string) => void;
+  /** The map stopped moving: the box now in view, [west, south, east, north]. */
+  onView?: (box: [number, number, number, number]) => void;
 }
 export declare function GeoMap(props: GeoMapProps): ReactElement;

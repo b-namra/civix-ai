@@ -4,7 +4,7 @@ import MapView, { Circle, Marker, Polygon, Polyline } from "react-native-maps";
 import type { GeoMapProps } from "./GeoMap";
 
 /** The phone's map (react-native-maps). The web build uses MapLibre. */
-export function GeoMap({ heat = [], lines = [], pins = [], user, fit, fitKey, bottomPad = 0, onPress, onLinePress, label }: GeoMapProps) {
+export function GeoMap({ heat = [], lines = [], pins = [], user, fit, fitKey, bottomPad = 0, onPress, onLinePress, label, onPinPress, onHeatPress, onView }: GeoMapProps) {
   const view = useRef<MapView>(null);
   useEffect(() => {
     if (!fit || !view.current) return;
@@ -26,6 +26,14 @@ export function GeoMap({ heat = [], lines = [], pins = [], user, fit, fitKey, bo
         initialRegion={{ latitude: 27.705, longitude: 85.325, latitudeDelta: 0.12, longitudeDelta: 0.13 }}
         showsUserLocation={Boolean(user)}
         toolbarEnabled={false}
+        onRegionChangeComplete={(region) =>
+          onView?.([
+            region.longitude - region.longitudeDelta / 2,
+            region.latitude - region.latitudeDelta / 2,
+            region.longitude + region.longitudeDelta / 2,
+            region.latitude + region.latitudeDelta / 2,
+          ])
+        }
         onPress={(event) =>
           onPress?.({ lat: event.nativeEvent.coordinate.latitude, lon: event.nativeEvent.coordinate.longitude })
         }
@@ -41,6 +49,8 @@ export function GeoMap({ heat = [], lines = [], pins = [], user, fit, fitKey, bo
             ]}
             fillColor={`rgba(217, 45, 58, ${(0.18 + 0.5 * cell.intensity).toFixed(2)})`}
             strokeWidth={0}
+            tappable={Boolean(onHeatPress)}
+            onPress={() => onHeatPress?.(cell.cell_id)}
           />
         ))}
         {lines.map((line) => (
@@ -60,7 +70,7 @@ export function GeoMap({ heat = [], lines = [], pins = [], user, fit, fitKey, bo
           />
         ))}
         {pins.map((pin) => (
-          <Marker key={pin.id} coordinate={{ latitude: pin.lat, longitude: pin.lon }} pinColor={pin.color} title={pin.label} />
+          <Marker key={pin.id} coordinate={{ latitude: pin.lat, longitude: pin.lon }} pinColor={pin.color} title={pin.label} onPress={() => onPinPress?.(pin.id)} />
         ))}
         {user && <Circle center={{ latitude: user.lat, longitude: user.lon }} radius={25} fillColor="rgba(28,126,214,0.35)" strokeColor="#1c7ed6" />}
       </MapView>

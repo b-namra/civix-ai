@@ -34,6 +34,8 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [routing, setRouting] = useState(false);
+  // A problem to steer around, set from a problem card on the home map.
+  const [avoid, setAvoid] = useState<{ lat: number; lon: number }>();
   const [account, setAccount] = useState<Account | null>(null);
   const transport = useMemo(() => defaultTransport(), []);
   const reports = useReports(transport, account !== null);
@@ -105,7 +107,7 @@ export default function App() {
                   </Text>
                 )}
                 {routing ? (
-                  <RouteScreen locale={locale} overview={city.overview} onBack={() => setRouting(false)} />
+                  <RouteScreen locale={locale} overview={city.overview} avoid={avoid} onBack={() => { setRouting(false); setAvoid(undefined); }} />
                 ) : (
                   <>
                     {tab === "home" && (
@@ -115,6 +117,11 @@ export default function App() {
                         loading={city.loading}
                         failed={city.failed}
                         onReload={city.reload}
+                        signedIn={account !== null}
+                        onAvoid={(at) => {
+                          setAvoid(at);
+                          setRouting(true);
+                        }}
                         onPlan={() => setRouting(true)}
                         onReport={() => go("report")}
                       />

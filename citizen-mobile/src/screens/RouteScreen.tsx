@@ -17,6 +17,7 @@ import {
   formatMin,
   gpsStop,
   roadsAlong,
+  routePassesNear,
   segmentAtTap,
   VEHICLES,
   type DepartureChoice,
@@ -31,7 +32,7 @@ type Field = "from" | "to";
 const VEHICLE_WORDS: Record<Vehicle, TranslationKey> = { CAR: "vehCar", MOTORCYCLE: "vehMoto", FOOT: "vehFoot" };
 
 /** Plan a route between two places, see the roads on it, and follow it with live reroute offers. */
-export function RouteScreen({ locale, overview, onBack }: { locale: Locale; overview?: Overview; onBack: () => void }) {
+export function RouteScreen({ locale, overview, avoid, onBack }: { locale: Locale; overview?: Overview; /** A problem to steer around. */ avoid?: { lat: number; lon: number }; onBack: () => void }) {
   const say = t(locale);
   const [from, setFrom] = useState<Stop>();
   const [to, setTo] = useState<Stop>();
@@ -47,6 +48,7 @@ export function RouteScreen({ locale, overview, onBack }: { locale: Locale; over
   const [picked, setPicked] = useState<{ name: string; stretchId: string; status?: string }>();
   const [here, setHere] = useState<{ lat: number; lon: number }>();
   const [noLocation, setNoLocation] = useState(false);
+  const [avoidNote, setAvoidNote] = useState<TranslationKey>();
 
   // Start from where the person is, if they have already allowed location (never asks here).
   useEffect(() => {
@@ -110,9 +112,18 @@ export function RouteScreen({ locale, overview, onBack }: { locale: Locale; over
     setTripId(undefined);
     setPicked(undefined);
     try {
-      setRoute(
-        await planRoute({ lat: from.lat, lon: from.lon }, { lat: to.lat, lon: to.lon }, vehicle, departureIso(depart)),
-      );
+      const a = { lat: from.lat, lon: from.lon }, b = { lat: to.lat, lon: to.lon };
+      if (avoid) {
+        // No "avoid" option on the server: plan the fastest and the safer route and keep the one that stays away.
+        const [fast, safe] = await Promise.all([planRoute(a, b, vehicle, departureIso(depart)), planRoute(a, b, vehicle, departureIso(depart), "SAFEST")]);
+        const fastHits = routePassesNear(fast, avoid);
+        const safeHits = routePassesNear(safe, avoid);
+        const useSafe = fastHits && !safeHits;
+        setAvoidNote(!fastHits ? "avoidClear" : useSafe ? "avoidChanged" : "avoidBoth");
+        setRoute(useSafe ? safe : fast);
+      } else {
+        setRoute(await planRoute(a, b, vehicle, departureIso(depart)));
+      }
       setPlanning("idle");
     } catch (error) {
       const status = (error as { status?: number }).status;
@@ -140,8 +151,9 @@ export function RouteScreen({ locale, overview, onBack }: { locale: Locale; over
     if (from && from.source !== "gps") out.push({ id: "from", lat: from.lat, lon: from.lon, color: "#2f9e44", label: from.name });
     if (to) out.push({ id: "to", lat: to.lat, lon: to.lon, color: "#d92d3a", label: to.name });
     if (pin) out.push({ id: "pin", lat: pin.lat, lon: pin.lon, color: "#7048e8" });
+    if (avoid) out.push({ id: "avoid", lat: avoid.lat, lon: avoid.lon, color: "#f08c00", label: "!" });
     return out;
-  }, [from, to, pin]);
+  }, [from, to, pin, avoid]);
   const fit = useMemo(
     () => boundsOfPoints(shown ? shown.geometry.coordinates : [from, to].filter((s): s is Stop => Boolean(s)).map((s) => [s.lon, s.lat])),
     [shown, from, to],
@@ -176,6 +188,11 @@ export function RouteScreen({ locale, overview, onBack }: { locale: Locale; over
           <RerouteBanner locale={locale} proposal={proposal} onAccept={live.accept} onKeep={live.keep} />
         )}
 
+        {avoid && (
+          <Text style={avoidNote === "avoidBoth" ? shared.error : shared.ok} accessibilityRole="summary">
+            {say("avoidBanner")} {avoidNote ? say(avoidNote) : ""}
+          </Text>
+        )}
         <View style={shared.card}>
           {(["from", "to"] as const).map((which) => {
             const stop = which === "from" ? from : to;

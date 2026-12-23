@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LiveRoute, RouteSegment } from "./api";
-import { arrivalOf, flaggedAlong, boundsOfPoints, departureIso, formatKm, formatMin, roadsAlong, segmentAtTap } from "./model";
+import { arrivalOf, flaggedAlong, routePassesNear, boundsOfPoints, departureIso, formatKm, formatMin, roadsAlong, segmentAtTap } from "./model";
 
 const seg = (id: string, name: string, length_m: number): RouteSegment => ({
   id, physical_segment_id: id, name, highway_class: "primary", length_m, access: "yes", partial: false,
@@ -48,5 +48,10 @@ describe("route model", () => {
       { properties: { road_stretch_id: "z", status: "CAUTION", name: "Elsewhere" } },
     ]);
     expect(flagged).toEqual([{ stretchId: "b", name: "B Road", status: "CLOSED" }]);
+  });
+  it("knows when a route passes close to a problem", () => {
+    const r = route({ geometry: { type: "LineString", coordinates: [[85.3, 27.7], [85.31, 27.7]] } });
+    expect(routePassesNear(r, { lat: 27.70005, lon: 85.305 })).toBe(true);
+    expect(routePassesNear(r, { lat: 27.704, lon: 85.305 })).toBe(false);
   });
 });
