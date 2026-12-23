@@ -6630,6 +6630,33 @@
         ]
       }
     },
+    "/api/v1/municipalities": {
+      "get": {
+        "description": "Every municipality, by name: its code (what sign-up takes), whether its boundary\nis loaded, and how many wards are loaded.",
+        "operationId": "list_municipalities_api_v1_municipalities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Municipalities Api V1 Municipalities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Municipalities",
+        "tags": [
+          "municipalities"
+        ]
+      }
+    },
     "/api/v1/observations": {
       "get": {
         "description": "Return a page of recent persisted observations.",
