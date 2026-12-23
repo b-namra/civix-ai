@@ -61,9 +61,9 @@ docker compose ... run --rm api python -m app.security.admin \
 Then load the road map (`scripts/import_osm.py`, see `docs/routing-architecture.md`).
 The map itself is never in git.
 
-Municipality and ward boundaries are loaded the same way, from a file kept out of
-git: `python scripts/import_boundaries.py boundaries.osm.gz` (or a `.geojson`; see
-`app/boundaries/loader.py`). Add `--dry-run` to see what a file holds first.
+Municipality and ward boundaries for the valley are in `data/boundaries/` (OpenStreetMap,
+ODbL). Load them after the seed, in one run, as described in `data/boundaries/README.md`
+and `docs/release-checklist.md` step 5. Add `--dry-run` to see what the files hold first.
 
 ### Demo data for a presentation (synthetic)
 
@@ -112,8 +112,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # Server-Sent Events (live trips and alerts): no buffering, long reads.
-    location ~ ^/api/v1/(routes/[^/]+/events|alerts/events)$ {
+    # Server-Sent Events (live trips, alerts, staff events): no buffering, long reads.
+    location ~ ^/api/v1/(routes/[^/]+/events|alerts/events|staff/events)$ {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
