@@ -768,6 +768,41 @@ Events and their `data`:
 The stream reads the incident and closure history tables every 2 seconds, so every
 change shows up whichever screen made it.
 
+## 18. Staff "clear" override and road evidence (new)
+
+| Endpoint | Who | Body or query | Answer |
+| --- | --- | --- | --- |
+| `POST /official/road-clearances` | staff who manage road updates | `{"stretch_ids": [...] (1 to 20), "reason" (5 to 500 characters), "hours" (up to 72) or "expires_at", "checked_at"? (default now, at most 2 hours ago)}` | `201 {"clearances": [{"clearance", "before", "after"}]}` |
+| `GET /official/road-clearances` | staff | `active_only` (default true), `stretch_id`, `limit` | list of clearances |
+| `POST /official/road-clearances/{id}/end` | staff who manage road updates | `{"reason"?}` | `{"clearance", "after"}` |
+| `GET /official/roads/{stretch_id}/evidence` | staff | | the verdict and each report behind it |
+
+A clearance is `{"id", "road_stretch_id", "reason", "checked_at", "expires_at",
+"ended_at", "end_reason", "active", "created_at"}`; `before` and `after` are
+`{"status", "confidence", "reasons"}`.
+
+**What a clearance does.** Until it expires or is ended, reports and photo results
+from before `checked_at`, and the risk table, are set aside: the stretch reads `OPEN`
+(confidence 0.9) with the first reason `STAFF_CHECKED_CLEAR` (its `text` includes
+the staff reason, its `ref` is the clearance id), and routing drops the reported
+slowdown. Reports made after the check still count: two new independent "blocked"
+reports make it `LIKELY_BLOCKED` again, with a `CLEAR_SUPERSEDED` reason. An official
+closure or restriction still wins, so creating a clearance on such a stretch is
+refused with `409 OFFICIAL_UPDATE_APPLIES` (end or edit the official update instead).
+Every create and end is audit-logged. The public assessment
+(`GET /routing/stretches/{id}/assessment`) shows the reason, so write it for the
+public.
+
+**Evidence detail.** `{"road_stretch_id", "computed_at", "verdict", "inputs",
+"official_updates": [{"update_id", "kind", "cause", "blocked"}], "clearance",
+"items", "window_hours"}`. Each item: `id`, `kind` (`CITIZEN_REPORT` or
+`PHOTO_MODEL`), `condition`, `observed_at`, `age_minutes`, `signed_in`,
+`account_age_days`, `photo_confidence`, `has_photo`, `observation_id`, `counted`,
+`weight` (its weight in the verdict now), `reason_code`, and `not_counted_because`:
+`BEFORE_STAFF_CHECK`, `OFFICIAL_UPDATE_DECIDES`, `NOT_SIGNED_IN`,
+`NEWER_REPORT_FROM_SAME_ACCOUNT` or `SAME_SOURCE_OR_TOO_WEAK`. Reporters are never
+identified; network and device hashes are not shown.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
