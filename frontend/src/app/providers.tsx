@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeScope } from "@/components/ui/theme-scope";
+import { DecorativeIcons } from "@/components/ui/decorative-icons";
 
 export type MapLayer = "incidents" | "pressure" | "priority" | "density" | "roads" | "rainfall" | "water" | "hazards" | "infrastructure" | "boundaries" | "unverified" | "verified" | "assigned" | "alerts" | "restrictions" | "routing";
 export type OperatorRole = "SYSTEM_ADMIN" | "MUNICIPAL_ADMIN" | "REVIEWER" | "OPERATOR" | "VIEWER";
@@ -32,7 +33,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queueOpen, setQueueOpen] = useState(false);
   const [role, setRole] = useState<OperatorRole>("MUNICIPAL_ADMIN");
   const value = useMemo(() => ({ selectedIncidentId, setSelectedIncidentId, layers, toggleLayer: (layer: MapLayer) => setLayers((current) => ({ ...current, [layer]: !current[layer] })), commandOpen, setCommandOpen, publicPreview, setPublicPreview, queueOpen, setQueueOpen, role, setRole }), [selectedIncidentId, layers, commandOpen, publicPreview, queueOpen, role]);
-  return <QueryClientProvider client={queryClient}><WorkspaceContext.Provider value={value}><ThemeScope />{children}</WorkspaceContext.Provider></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><WorkspaceContext.Provider value={value}><ThemeScope /><DecorativeIcons />{children}</WorkspaceContext.Provider></QueryClientProvider>;
 }
 
 export function useWorkspace() {

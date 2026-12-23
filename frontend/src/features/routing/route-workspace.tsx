@@ -51,7 +51,7 @@ export function RouteWorkspace() {
   };
   const selectedRoad = useMemo(() => result?.fastest.road_segments.find((road) => road.physical_segment_id === "balkhu-bridge") ?? result?.fastest.road_segments[0], [result]);
 
-  return <div className="relative h-full min-h-[640px] overflow-hidden bg-[#071016]">
+  return <div className="legacy relative h-full min-h-[640px] overflow-hidden bg-[#071016]">
     <RoutingMap context={context.data} grid={grid.data} routes={result} showGrid={risk} showRoads={roads} navigationPoint={navPoint} onPick={(point) => { if (pick === "origin") { setOrigin(point); setOriginName("Map point"); } else { setDestination(point); setDestinationName("Map point"); } }} />
     <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,#07101688_100%)]" />
     <section className="absolute left-3 top-3 z-10 w-[350px] max-w-[calc(100%-24px)] border border-slate-700/80 bg-[#0a1016]/95 shadow-2xl backdrop-blur">

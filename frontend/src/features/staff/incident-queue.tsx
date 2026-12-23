@@ -29,7 +29,7 @@ function Row({ incident, selected, onSelect }: { incident: Incident; selected: b
     className={`flex w-full items-start gap-3 rounded-2xl p-3 text-left ring-1 transition-colors ${selected ? "bg-brand-50 ring-brand-500" : "bg-white ring-line hover:bg-slate-50"}`}>
     <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${SEVERITY_DOT[incident.severity]}`} title={severityWord(lang, incident.severity)} aria-label={`${t("metricPriority")}: ${severityWord(lang, incident.severity)}`} />
     <span className="min-w-0 flex-1">
-      <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink">{categoryWord(lang, incident.category)}<span className="rounded-full bg-canvas px-2 py-0.5 text-xs font-semibold text-ink-muted">{statusWord(lang, incident.status)}</span></span>
+      <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink"><span className="text-xs font-semibold text-ink-muted">{severityWord(lang, incident.severity)}</span>{categoryWord(lang, incident.category)}<span className="rounded-full bg-canvas px-2 py-0.5 text-xs font-semibold text-ink-muted">{statusWord(lang, incident.status)}</span></span>
       <span className="mt-0.5 block truncate text-xs text-ink-muted"><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></span>
       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
         <span className={`flex items-center gap-1 ${team ? "font-semibold text-brand-700" : ""}`}><Users size={12} className="deco" aria-hidden />{team ?? t("unassigned")}</span>
@@ -77,8 +77,8 @@ function Body() {
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-white px-4 py-2 md:px-6">
         <label className="relative w-full sm:w-64"><Search size={15} className="absolute left-3 top-3 text-ink-muted" aria-hidden />
           <input aria-label="Search incidents" className="h-10 w-full rounded-full border border-line bg-white pl-9 pr-3 text-sm" placeholder={t("searchIncidents")} value={filter.text} onChange={(e) => set({ text: e.target.value })} /></label>
-        <div role="group" aria-label="Status" className="flex gap-1 overflow-x-auto">{STATUS_GROUPS.map((g) => <Chip key={g.id} active={filter.status === g.id} onClick={() => set({ status: g.id })}>{t(g.label)}<span className="opacity-70">{counts[g.id]}</span></Chip>)}</div>
-        <div role="group" aria-label="Severity" className="flex gap-1 overflow-x-auto">{SEVERITIES.map((s) => <Chip key={s} active={filter.severity === s} onClick={() => set({ severity: s })}>{s === "ALL" ? t("anySeverity") : severityWord(lang, s)}</Chip>)}</div>
+        <div role="group" aria-label="Status" className="flex gap-1 overflow-x-auto p-0.5">{STATUS_GROUPS.map((g) => <Chip key={g.id} active={filter.status === g.id} onClick={() => set({ status: g.id })}>{t(g.label)}<span className="opacity-70">{counts[g.id]}</span></Chip>)}</div>
+        <div role="group" aria-label="Severity" className="flex gap-1 overflow-x-auto p-0.5">{SEVERITIES.map((s) => <Chip key={s} active={filter.severity === s} onClick={() => set({ severity: s })}>{s === "ALL" ? t("anySeverity") : severityWord(lang, s)}</Chip>)}</div>
         <select aria-label="Category" className="h-9 rounded-full border border-line bg-white px-3 text-sm font-semibold" value={filter.category} onChange={(e) => set({ category: e.target.value })}>
           <option value="ALL">{t("allCategoriesOpt")}</option>{categories.map((c) => <option key={c} value={c}>{categoryWord(lang, c)}</option>)}</select>
         {filtered && <Button variant="ghost" className="h-9 !px-3 text-xs" onClick={() => setFilter(NO_FILTER)}>{t("clearFilters")}</Button>}

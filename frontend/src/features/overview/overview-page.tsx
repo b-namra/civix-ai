@@ -48,10 +48,10 @@ function NowCard({ o }: { o: Overview }) {
         <Stat value={sum.roadsLoading ? "—" : sum.likelyBlocked} label={t("roadsLikely")} colour={ROAD_COLOURS.LIKELY_BLOCKED} />
         <Stat value={sum.roadsLoading ? "—" : sum.caution} label={t("roadsCaution")} colour={ROAD_COLOURS.CAUTION} />
       </div>
-      <div className="flex items-center gap-2 rounded-xl bg-canvas px-3 py-2 text-sm"><Bell size={16} className="deco text-brand-600" aria-hidden /><b className="tabular-nums">{sum.alerts}</b> {t("activeAlerts")}</div>
+      <div className="flex items-center gap-2 rounded-xl bg-canvas px-3 py-2 text-sm"><Bell size={16} className="deco text-brand-600" aria-hidden /><b className="tabular-nums">{sum.alerts}</b> {t(sum.alerts === 1 ? "activeAlertOne" : "activeAlerts")}</div>
       <div className="flex flex-col gap-1 rounded-xl bg-canvas px-3 py-2 text-sm">
         <p className="flex items-start gap-2 font-semibold"><CloudRain size={16} className="deco mt-0.5 shrink-0 text-status-flood" aria-hidden /><span><span className="text-ink-muted">{t("rainStatus")}: </span>{rainText}</span></p>
-        <p className="pl-6 text-xs text-ink-muted">
+        <p className="text-xs text-ink-muted">
           {t("liveRain")}: {o.sources.rain.available ? `${t("available")} · ${stamp(o.sources.rain.last_success_at)}` : t("notAvailable")} · {t("forecastRain")}: {o.sources.rain_forecast.available ? `${t("available")} · ${stamp(o.sources.rain_forecast.last_success_at)}` : t("notAvailable")}
         </p>
       </div>
@@ -84,12 +84,12 @@ function Upcoming({ o, onShow }: { o: Overview; onShow: (focus: Omit<MapFocus, "
   </section>;
 }
 
-function AreaRow({ name, area, onZoom, indent, roadsLoading }: { roadsLoading?: boolean; name: string; area: OverviewArea | (Omit<OverviewArea, "municipality" | "wards" | "wards_loaded">); onZoom: () => void; indent?: boolean }) {
+function AreaRow({ name, area, onZoom, roadsLoading }: { roadsLoading?: boolean; name: string; area: OverviewArea | (Omit<OverviewArea, "municipality" | "wards" | "wards_loaded">); onZoom: () => void; indent?: boolean }) {
   const { t } = useT();
-  return <li><button type="button" onClick={onZoom} className={`flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50 ${indent ? "ml-4 w-[calc(100%-1rem)]" : ""}`}>
+  return <li><button type="button" onClick={onZoom} className={`flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line hover:bg-slate-50`}>
     <MapPin size={16} className="deco shrink-0 text-brand-600" aria-hidden />
     <span className="min-w-0 flex-1"><b className="block truncate text-sm">{name}</b>
-      <span className="block text-xs text-ink-muted">{area.open_incidents.total} {t("openIncidents")} · {roadsLoading ? `— ${t("roadsNotOk")}` : `${area.roads_not_ok.total} ${t("roadsNotOk")}`} · {warningsTotal(area)} {t("warningsWord")}</span></span>
+      <span className="block text-xs text-ink-muted">{area.open_incidents.total} {t(area.open_incidents.total === 1 ? "openIncidentOne" : "openIncidents")} · {roadsLoading ? `— ${t("roadsNotOk")}` : `${area.roads_not_ok.total} ${t(area.roads_not_ok.total === 1 ? "roadsNotOkOne" : "roadsNotOk")}`} · {warningsTotal(area)} {t(warningsTotal(area) === 1 ? "warningOne" : "warningsWord")}</span></span>
   </button></li>;
 }
 
@@ -102,7 +102,7 @@ function Areas({ o, onZoom }: { o: Overview; onZoom: (name: string) => void }) {
     <ul className="flex flex-col gap-2">
       {areas.map((a) => <li key={a.municipality?.code ?? "outside"} className="flex flex-col gap-2">
         <ul><AreaRow roadsLoading={o.roads.loading === true} name={a.municipality?.name ?? "Outside the loaded boundaries"} area={a} onZoom={() => a.municipality && onZoom(a.municipality.name)} /></ul>
-        {a.wards.length > 0 && <ul className="flex flex-col gap-2">{a.wards.map((w) => <AreaRow key={w.ward.code} indent roadsLoading={o.roads.loading === true} name={`Ward ${w.ward.name}`} area={w} onZoom={() => onZoom(`${a.municipality?.name ?? ""} ${w.ward.name}`)} />)}</ul>}
+        {a.wards.length > 0 && <ul className="flex flex-col gap-2 pl-4">{a.wards.map((w) => <AreaRow key={w.ward.code} indent roadsLoading={o.roads.loading === true} name={`Ward ${w.ward.name}`} area={w} onZoom={() => onZoom(`${a.municipality?.name ?? ""} ${w.ward.name}`)} />)}</ul>}
       </li>)}
     </ul>
   </section>;
@@ -180,7 +180,7 @@ export function OverviewPage() {
         <OverviewMap theme={mapTheme} overview={data} showHeat={showHeat} showRoads={showRoads} focus={focus} onTapRoad={(r) => { setRoad(r); if (r) setPinId(undefined); }} pins={pins} onView={setView} onPickPin={(id) => { setPinId(id); setRoad(null); }} />
         <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col gap-2 md:max-w-[60%]">
           <div role="group" aria-label="Time window" className="flex gap-1 self-start rounded-full bg-white p-1 shadow-lg ring-1 ring-line">{WINDOWS.map(([w, word]) => <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} className={`h-8 rounded-full px-3 text-xs font-bold ${window === w ? "bg-brand-600 text-white" : "text-ink"}`}>{t(word)}</button>)}</div>
-          <div role="group" aria-label="Category" className="flex gap-1 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible"><Chip active={category === null} onClick={() => setCategory(null)}>{t("allCategories")}</Chip>
+          <div role="group" aria-label="Category" className="flex gap-1 overflow-x-auto px-0.5 pt-0.5 pb-1 md:flex-wrap md:overflow-visible"><Chip active={category === null} onClick={() => setCategory(null)}>{t("allCategories")}</Chip>
             {OVERVIEW_CATEGORIES.map((c) => <Chip key={c} active={category === c} onClick={() => setCategory(category === c ? null : c)}>{(lang === "ne" ? CATEGORY_NE : CATEGORY_WORD)[c]}</Chip>)}</div>
           <div className="flex gap-1"><Chip active={showHeat} onClick={() => setShowHeat(!showHeat)}>{t("heatmapLayer")}</Chip><Chip active={showRoads} onClick={() => setShowRoads(!showRoads)}>{t("roadsLayer")}</Chip></div>
         </div>

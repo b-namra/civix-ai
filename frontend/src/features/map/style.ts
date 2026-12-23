@@ -58,6 +58,8 @@ const CIVIX_DARK: Flavor = {
   roads_label_minor: "#8b969e", roads_label_minor_halo: "#12171c",
   roads_label_major: "#b3bdc4", roads_label_major_halo: "#12171c",
   subplace_label: "#7f8a92", city_label: "#d0d7dc",
+  // Place labels (the airport, hospitals, parks) light enough to read on the dark map.
+  pois: { ...DARK.pois, blue: "#8cc8e6", green: "#7ddca4", lapis: "#9db8ff", pink: "#f0a3c8", red: "#ff9a9a", slategray: "#b8c2cc", tangerine: "#ffb870", turquoise: "#7fe0e0" },
 };
 
 /**

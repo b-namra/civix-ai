@@ -32,7 +32,7 @@ it("shows the numbers, the upcoming closure, the area, and the source note", asy
   expect(within(now).getByText("Roads closed").previousSibling).toHaveTextContent("2");
   expect(within(now).getByText("Likely blocked").previousSibling).toHaveTextContent("1");
   expect(within(now).getByText("Caution").previousSibling).toHaveTextContent("4");
-  expect(within(now).getByText(/Active alerts/).closest("div")).toHaveTextContent("1");
+  expect(within(now).getByText(/Active alert/).closest("div")).toHaveTextContent("1");
   expect(within(now).getByText(/No heavy rain forecast/)).toBeInTheDocument();
   expect(screen.getByText(/Scheduled closure: Ring Road/)).toBeInTheDocument();
   expect(screen.getByText("Kathmandu Metropolitan City")).toBeInTheDocument();

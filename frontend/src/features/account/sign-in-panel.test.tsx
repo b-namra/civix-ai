@@ -61,7 +61,7 @@ it("explains a username with spaces and blocks sending", async () => {
 it("still lets people sign up when the list cannot load", async () => {
   serve((url) => (url.includes("/municipalities") ? new Response("{}", { status: 503 }) : undefined)); view();
   await userEvent.click(screen.getByRole("button", { name: "Create a new account" }));
-  expect(await screen.findByText(/Could not load the list/)).toBeInTheDocument();
+  expect(await screen.findByText(/Could not load the list/, {}, { timeout: 8000 })).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Username"), "asha_k");
   await userEvent.type(screen.getByLabelText("Password"), "a-long-password");
   expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();

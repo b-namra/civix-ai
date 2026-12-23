@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { Button } from "@/components/ui/kit";
 import { useT } from "@/lib/i18n";
+import { useResolvedTheme } from "@/lib/theme";
 
 export type LonLat = [number, number];
 
@@ -22,7 +23,15 @@ export function drawing(points: LonLat[]): { fill: GeoJSON.FeatureCollection; li
  * (a radius area). Staff can undo the last corner or clear it; the corners are the value, so a form
  * can keep them in sync with typed coordinates.
  */
-export function AreaPicker({ mode, points, onChange, radiusM }: { mode: "polygon" | "point"; points: LonLat[]; onChange: (points: LonLat[]) => void; radiusM?: number }) {
+type AreaPickerProps = { mode: "polygon" | "point"; points: LonLat[]; onChange: (points: LonLat[]) => void; radiusM?: number };
+
+/** Made again when the site switches between light and dark, so it uses the matching base map. */
+export function AreaPicker(props: AreaPickerProps) {
+  const theme = useResolvedTheme();
+  return <AreaPickerInner key={theme} theme={theme} {...props} />;
+}
+
+function AreaPickerInner({ mode, points, onChange, radiusM, theme }: AreaPickerProps & { theme: "light" | "dark" }) {
   const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -39,7 +48,7 @@ export function AreaPicker({ mode, points, onChange, radiusM }: { mode: "polygon
         const [{ createCivixMap }, maplibre] = await Promise.all([import("@/features/map/engine"), import("maplibre-gl")]);
         if (gone || !host.current) return;
         const first = latest.current.points[0];
-        map = createCivixMap(host.current, { theme: "light", center: first ?? [85.315, 27.7], zoom: first ? 14 : 12 });
+        map = createCivixMap(host.current, { theme, center: first ?? [85.315, 27.7], zoom: first ? 14 : 12 });
         map.addControl(new maplibre.default.NavigationControl({ showCompass: false }), "bottom-right");
         map.getCanvas().style.cursor = "crosshair";
         map.on("click", (event) => {

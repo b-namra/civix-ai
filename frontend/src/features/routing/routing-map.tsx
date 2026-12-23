@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
 import type { Coordinate, RiskGrid, RouteComparison, RoutingContext } from "@/types/routing";
 import { createCivixMap } from "@/features/map/engine";
+import { useResolvedTheme } from "@/lib/theme";
 
 type Props = {
   context?: RoutingContext; grid?: RiskGrid; routes?: RouteComparison; showGrid: boolean; showRoads: boolean; navigationPoint?: number[]; onPick: (point: Coordinate) => void;
@@ -34,33 +35,37 @@ type Props = {
 };
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, handles, onHandleDrag, arrows, satelliteUrl, showSatellite = false, flyTo, ariaLabel = "Kathmandu routing map", vectorTiles = false }: Props) {
+/** Made again when the site switches between light and dark, so it uses the matching base map. */
+export function RoutingMap(props: Props) {
+  const theme = useResolvedTheme();
+  return <RoutingMapInner key={theme} theme={theme} {...props} />;
+}
+
+function RoutingMapInner({ theme, context, grid, routes, showGrid, showRoads, navigationPoint, onPick, liveRoute, origin, destination, liveBlocked = false, proposedRoute, closures, selection, pins, handles, onHandleDrag, arrows, satelliteUrl, showSatellite = false, flyTo, ariaLabel = "Kathmandu routing map" }: Props & { theme: "light" | "dark" }) {
   const host = useRef<HTMLDivElement>(null); const mapRef = useRef<MapLibreMap | null>(null); const pickRef = useRef(onPick);
   useEffect(() => { pickRef.current = onPick; }, [onPick]);
   useEffect(() => {
     if (!host.current || mapRef.current) return;
-    const map = vectorTiles
-      ? createCivixMap(host.current, { theme: "light", center: [85.305, 27.691], zoom: 13 })
-      : new maplibregl.Map({ container: host.current, center: [85.305, 27.691], zoom: 13, attributionControl: false, style: { version: 8, sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" } }, layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.75, "raster-brightness-max": .45, "raster-contrast": .25 } }] } });
+    // Always the self-hosted base map, light or dark like the rest of the site.
+    const map = createCivixMap(host.current, { theme, center: [85.305, 27.691], zoom: 13 });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-    if (!vectorTiles) map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.on("click", (event) => pickRef.current({ lat: event.lngLat.lat, lon: event.lngLat.lng }));
     map.on("load", () => {
       if (satelliteUrl) {
         map.addSource("satellite", { type: "raster", tiles: [satelliteUrl], tileSize: 256, maxzoom: 19, attribution: "Imagery by the map provider" });
         map.addLayer({ id: "satellite-raster", type: "raster", source: "satellite", layout: { visibility: "none" } });
       }
-      map.addSource("risk", { type: "geojson", data: empty() }); map.addLayer({ id: "risk-fill", type: "fill", source: "risk", paint: { "fill-color": ["interpolate", ["linear"], ["get", "risk_score"], 0, "#35c79a", .5, "#e6aa48", 1, "#ef5350"], "fill-opacity": .38, "fill-outline-color": "#d8e3ea" } });
-      map.addSource("roads", { type: "geojson", data: empty() }); map.addLayer({ id: "roads-line", type: "line", source: "roads", paint: { "line-color": ["interpolate", ["linear"], ["get", "risk"], 0, "#4fd1c5", .5, "#f7b955", 1, "#ff5c68"], "line-width": 4, "line-opacity": .85 } });
+      map.addSource("risk", { type: "geojson", data: empty() }); map.addLayer({ id: "risk-fill", type: "fill", source: "risk", paint: { "fill-color": ["interpolate", ["linear"], ["get", "risk_score"], 0, "#a5a5a5", .5, "#e6aa48", 1, "#ef5350"], "fill-opacity": .38, "fill-outline-color": "#d8e3ea" } });
+      map.addSource("roads", { type: "geojson", data: empty() }); map.addLayer({ id: "roads-line", type: "line", source: "roads", paint: { "line-color": ["interpolate", ["linear"], ["get", "risk"], 0, "#b4b4b4", .5, "#f7b955", 1, "#ff5c68"], "line-width": 4, "line-opacity": .85 } });
       map.addSource("fastest", { type: "geojson", data: empty() }); map.addLayer({ id: "fastest-line", type: "line", source: "fastest", paint: { "line-color": "#e8edf1", "line-width": 7, "line-opacity": .7, "line-dasharray": [1.5, 1.5] } });
-      map.addSource("safest", { type: "geojson", data: empty() }); map.addLayer({ id: "safest-line", type: "line", source: "safest", paint: { "line-color": "#39c8d7", "line-width": 6, "line-opacity": .95 } });
+      map.addSource("safest", { type: "geojson", data: empty() }); map.addLayer({ id: "safest-line", type: "line", source: "safest", paint: { "line-color": "#ababab", "line-width": 6, "line-opacity": .95 } });
       map.addSource("closures", { type: "geojson", data: empty() }); map.addLayer({ id: "closures-line", type: "line", source: "closures", layout: { "line-cap": "round" }, paint: { "line-color": ["match", ["get", "kind"], "CLOSED", "#ff3b4e", "SLOW", "#f7b955", "#ff8a3d"], "line-width": 7, "line-opacity": ["match", ["get", "status"], "ACTIVE", 0.95, 0.45] } });
       map.addSource("selection", { type: "geojson", data: empty() }); map.addLayer({ id: "selection-line", type: "line", source: "selection", layout: { "line-cap": "round" }, paint: { "line-color": "#e879f9", "line-width": 9, "line-opacity": 0.9 } });
-      map.addSource("proposed", { type: "geojson", data: empty() }); map.addLayer({ id: "proposed-line", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#35c79a", "line-width": 6, "line-opacity": 0.95 } });
-      map.addSource("live", { type: "geojson", data: empty() }); map.addLayer({ id: "live-line", type: "line", source: "live", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#39c8d7", "line-width": 6, "line-opacity": .95 } });
-      map.addSource("ends", { type: "geojson", data: empty() }); map.addLayer({ id: "ends-point", type: "circle", source: "ends", paint: { "circle-radius": 7, "circle-color": ["match", ["get", "role"], "origin", "#35c79a", "#ff5c68"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+      map.addSource("proposed", { type: "geojson", data: empty() }); map.addLayer({ id: "proposed-line", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#a5a5a5", "line-width": 6, "line-opacity": 0.95 } });
+      map.addSource("live", { type: "geojson", data: empty() }); map.addLayer({ id: "live-line", type: "line", source: "live", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ababab", "line-width": 6, "line-opacity": .95 } });
+      map.addSource("ends", { type: "geojson", data: empty() }); map.addLayer({ id: "ends-point", type: "circle", source: "ends", paint: { "circle-radius": 7, "circle-color": ["match", ["get", "role"], "origin", "#a5a5a5", "#ff5c68"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
       map.addSource("pins", { type: "geojson", data: empty() }); map.addLayer({ id: "pins-point", type: "circle", source: "pins", paint: { "circle-radius": 6, "circle-color": "#e879f9", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
-      map.addSource("nav", { type: "geojson", data: empty() }); map.addLayer({ id: "nav-point", type: "circle", source: "nav", paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-color": "#39c8d7", "circle-stroke-width": 4 } });
+      map.addSource("nav", { type: "geojson", data: empty() }); map.addLayer({ id: "nav-point", type: "circle", source: "nav", paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-color": "#ababab", "circle-stroke-width": 4 } });
     });
     mapRef.current = map;
     // Lets the browser checks find roads on screen. Not in production builds.
@@ -77,7 +82,7 @@ export function RoutingMap({ context, grid, routes, showGrid, showRoads, navigat
       const feature = (coordinates?: number[][]): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: coordinates ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } }] : [] });
       (map.getSource("fastest") as GeoJSONSource).setData(feature(routes?.fastest.geometry.coordinates)); (map.getSource("safest") as GeoJSONSource).setData(feature(routes?.safest.geometry.coordinates));
       (map.getSource("live") as GeoJSONSource).setData(feature(liveRoute));
-      map.setPaintProperty("live-line", "line-color", liveBlocked ? "#ff3b4e" : "#39c8d7");
+      map.setPaintProperty("live-line", "line-color", liveBlocked ? "#ff3b4e" : "#ababab");
       map.setPaintProperty("live-line", "line-dasharray", liveBlocked ? [1, 1.5] : [1, 0]);
       (map.getSource("proposed") as GeoJSONSource).setData(feature(proposedRoute));
       (map.getSource("closures") as GeoJSONSource).setData(closures ?? empty());

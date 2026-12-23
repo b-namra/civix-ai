@@ -6,6 +6,7 @@ import { CitizenBar } from "@/components/shell/citizen-bar";
 import { Button, Card, EmptyState, LoadingRows } from "@/components/ui/kit";
 import { SignInPanel } from "@/features/account/sign-in-panel";
 import { LangToggle } from "@/components/ui/lang-toggle";
+import { ThemeChoiceGroup } from "@/components/ui/theme-toggle";
 import { SavedPlaces } from "./saved-places";
 import { NotificationSettingsCard } from "./notification-settings";
 import { DeleteAccount } from "./delete-account";
@@ -40,6 +41,7 @@ export function ProfilePage() {
     </Card>}
     {feed.signedIn && <><SavedPlaces /><NotificationSettingsCard /></>}
     <Card className="flex items-center gap-3"><b className="text-sm">{t("language")}</b><LangToggle /></Card>
+    <Card className="flex flex-wrap items-center gap-3"><b className="text-sm">{t("themeWord")}</b><ThemeChoiceGroup /></Card>
     <Card className="flex flex-wrap gap-3 text-sm font-semibold"><Link href="/help" className="text-brand-700 underline">{t("helpLink")}</Link><Link href="/about" className="text-brand-700 underline">{t("aboutLink")}</Link></Card>
     {feed.signedIn && <DeleteAccount onDeleted={() => { setDeleted(true); feed.signedOut(); }} />}
   </>);

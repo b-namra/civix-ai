@@ -65,7 +65,7 @@ export function meToo(id: string): Promise<MeTooResult> {
 
 /** The colour of a pin: green once fixed, else by how serious it looks. */
 export function pinColour(pin: Pick<PublicPin, "status" | "severity_band">): string {
-  if (pin.status === "RESOLVED") return "#2f9e44";
+  if (pin.status === "RESOLVED") return "#808080";
   return pin.severity_band === "high" ? "#d92d3a" : pin.severity_band === "medium" ? "#e8590c" : "#d19a00";
 }
 

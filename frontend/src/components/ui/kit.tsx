@@ -37,7 +37,7 @@ export function Card({ children, className }: { children: ReactNode; className?:
 
 export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
   return <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-    {icon && <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-600" aria-hidden>{icon}</div>}
+    {icon && <div className="deco flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-600" aria-hidden>{icon}</div>}
     <p className="text-base font-semibold text-ink">{title}</p>
     {children && <p className="max-w-sm text-sm text-ink-muted">{children}</p>}
   </div>;
@@ -65,7 +65,7 @@ export const ROAD_STATUS = {
   LIKELY_BLOCKED: { label: "Likely blocked", color: "#e8590c" },
   CAUTION: { label: "Caution", color: "#d19a00" },
   FLOOD: { label: "Flood-prone", color: "#1c7ed6" },
-  OPEN: { label: "Open", color: "#2b8a5f" },
+  OPEN: { label: "Open", color: "#737373" },
   UNKNOWN: { label: "No recent reports", color: "#6b7b83" },
 } as const;
 export type RoadStatusKey = keyof typeof ROAD_STATUS;

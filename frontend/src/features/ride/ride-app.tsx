@@ -13,7 +13,8 @@ import { nearestPlace } from "@/lib/api/places";
 import { CAUSE_LABELS, KIND_LABELS, type PublicRoadUpdate } from "@/types/road-updates";
 import type { Stop } from "@/types/places";
 import type { Coordinate, LiveRoute, Vehicle } from "@/types/routing";
-import { preferredTheme, type MapTheme } from "@/features/map/style";
+import { type MapTheme } from "@/features/map/style";
+import { useResolvedTheme } from "@/lib/theme";
 import { formatClock, formatWhen, localInputToIso, updatesToFeatures } from "@/features/road-updates/geo";
 import { useLiveTrip } from "@/features/routing/use-live-trip";
 import { bearing, cumulative, pointAt, type LonLat } from "./geo";
@@ -46,7 +47,11 @@ const updateLabel = (u: PublicRoadUpdate) => `${u.road_names.join(", ") || "Unna
 export function RideApp() {
   const { t } = useT();
   const desktop = useIsDesktop();
-  const [theme, setTheme] = useState<MapTheme>(preferredTheme);
+  // The map follows the site's light or dark mode unless the traveller flips it here.
+  const siteTheme = useResolvedTheme();
+  const [mapOverride, setMapOverride] = useState<MapTheme | null>(null);
+  const theme: MapTheme = mapOverride ?? siteTheme;
+  const setTheme = (next: MapTheme) => setMapOverride(next);
   const dark = theme === "dark";
   const gps = useGeolocation();
   const { recent, remember } = useRecentPlaces();

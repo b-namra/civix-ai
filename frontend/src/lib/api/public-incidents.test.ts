@@ -9,8 +9,8 @@ describe("public incidents", () => {
   it("keeps the box key steady for a tiny pan", () => {
     expect(boxKey([85.30001, 27.70001, 85.31001, 27.71001])).toBe(boxKey([85.30002, 27.70002, 85.31002, 27.71002]));
   });
-  it("colours fixed problems green and the rest by how serious they are", () => {
-    expect(pinColour({ status: "RESOLVED", severity_band: "high" })).toBe("#2f9e44");
+  it("colours fixed problems grey and the rest by how serious they are", () => {
+    expect(pinColour({ status: "RESOLVED", severity_band: "high" })).toBe("#808080");
     expect(pinColour({ status: "ASSIGNED", severity_band: "high" })).toBe("#d92d3a");
     expect(pinColour({ status: "ASSIGNED", severity_band: "low" })).toBe("#d19a00");
   });

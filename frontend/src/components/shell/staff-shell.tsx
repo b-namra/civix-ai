@@ -30,7 +30,7 @@ function Freshness() {
   const { dataUpdatedAt, isFetching, isError } = useCivixDataset();
   const stream = useStreamState();
   return <span role="status" aria-label="Data freshness" title={isError ? t("notUpdating") : stream === "live" ? t("streamLive") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")} className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-2 text-xs font-semibold text-ink-muted">
-    <span className={`h-2 w-2 rounded-full ${isError ? "bg-status-closed" : isFetching ? "bg-status-caution" : "bg-status-open"}`} aria-hidden />
+    <span className={`h-2 w-2 rounded-full ${isError ? "bg-status-closed" : isFetching ? "bg-status-caution" : "bg-live"}`} aria-hidden />
     <span className="hidden 2xl:inline">{isError ? t("notUpdating") : stream === "live" ? t("streamLive") : dataUpdatedAt ? t("liveUpdated", { time: clock(dataUpdatedAt) }) : t("loadingDots")}</span>
   </span>;
 }

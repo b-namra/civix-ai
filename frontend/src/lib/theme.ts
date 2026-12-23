@@ -7,11 +7,9 @@ export type ThemeChoice = "light" | "dark" | "system";
 const KEY = "civix.theme";
 const EVENT = "civix-theme";
 
-/** Screens that use the black, white and grey colours so far. Others keep the old colours. */
-export const isMonoPath = (path: string) => path === "/" || path.startsWith("/overview") || path.startsWith("/staff/incidents");
 
 /** Runs in <head> before the page is drawn, so the wrong mode never flashes. Keep it in step with apply(). */
-export const THEME_HEAD_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname;if(p==="/"||p.indexOf("/overview")===0||p.indexOf("/staff/incidents")===0)d.classList.add("mono");var c=localStorage.getItem("${KEY}")||"system";var k=c==="dark"||(c==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);d.setAttribute("data-theme",k?"dark":"light");}catch(e){}})();`;
+export const THEME_HEAD_SCRIPT = `(function(){try{var d=document.documentElement;var c=localStorage.getItem("${KEY}")||"system";var k=c==="dark"||(c==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);d.setAttribute("data-theme",k?"dark":"light");}catch(e){}})();`;
 
 export function readChoice(): ThemeChoice {
   if (typeof window === "undefined") return "system";
@@ -21,10 +19,9 @@ export function readChoice(): ThemeChoice {
 const systemDark = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
 export const resolve = (choice: ThemeChoice): "light" | "dark" => (choice === "system" ? (systemDark() ? "dark" : "light") : choice);
 
-export function applyTheme(path?: string) {
+export function applyTheme() {
   if (typeof document === "undefined") return;
   const html = document.documentElement;
-  if (path !== undefined) html.classList.toggle("mono", isMonoPath(path));
   html.setAttribute("data-theme", resolve(readChoice()));
 }
 export function setChoice(choice: ThemeChoice) {
