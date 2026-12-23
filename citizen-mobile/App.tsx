@@ -184,7 +184,6 @@ export default function App() {
                   <AccountPanel
                     locale={locale}
                     account={account}
-                    defaultMunicipality={process.env.EXPO_PUBLIC_CIVIX_MUNICIPALITY ?? ""}
                     onLogin={async (username, password) =>
                       setAccount(await auth.login(username, password))
                     }
