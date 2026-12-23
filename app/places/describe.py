@@ -169,7 +169,7 @@ async def describe_points(
                     {
                         "name": ward.name,
                         "name_ne": ward.name_ne,
-                        "number": ward_number(ward.name),
+                        "number": ward_number(ward.name) if ward.name else None,
                     }
                     if ward
                     else None
