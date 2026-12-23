@@ -24,7 +24,7 @@ import { routeProgress } from "./progress";
 import { RerouteBanner } from "./reroute-banner";
 import { RideMap, type CameraMode, type MapClosure, type MapRoute, type UserDot } from "./ride-map";
 import { RouteChoice, type RouteKind } from "./route-choice";
-import { closureIconPoint, closuresOnRoute, formatKm, formatMin, sameRoute } from "./route-options";
+import { closureIconPoint, closuresOnRoute, formatKm, formatMin, routePassesNear, sameRoute } from "./route-options";
 import { gpsStop, SearchPanel, type Field } from "./search-panel";
 import { Sheet, type SnapName } from "./sheet";
 import { bannerText, buildManeuvers } from "./turns";
@@ -67,6 +67,11 @@ export function RideApp() {
   const [recenter, setRecenter] = useState(0);
   const [trip, setTrip] = useState<{ id: string; route: LiveRoute }>();
   const departAt = localInputToIso(departInput) ?? undefined;
+  // "/route?avoid=lat,lon" (from a problem on the overview): prefer a route that stays away from it.
+  const [avoidAt] = useState<Coordinate | undefined>(() => {
+    const [lat, lon] = (new URLSearchParams(window.location.search).get("avoid") ?? "").split(",").map(Number);
+    return Number.isFinite(lat) && Number.isFinite(lon) ? { lat: lat as number, lon: lon as number } : undefined;
+  });
 
   const updates = useQuery({ queryKey: ["public-road-updates"], queryFn: getPublicRoadUpdates, refetchInterval: 15_000, retry: false });
   // Every road that is not OK, from the city overview (the heatmap and areas are not needed here).
@@ -78,6 +83,16 @@ export function RideApp() {
   const safe = options.safer.data;
   const distinct = !!fast && !!safe && !sameRoute(fast, safe);
   const chosen = kind === "safer" && distinct ? safe : fast;
+  const avoid = useMemo(() => {
+    if (!avoidAt || !fast) return undefined;
+    const fastHits = routePassesNear(fast, avoidAt);
+    const saferHits = safe && distinct ? routePassesNear(safe, avoidAt) : fastHits;
+    return { fastHits, saferHits, saferClear: !!safe && distinct && !saferHits };
+  }, [avoidAt, fast, safe, distinct]);
+  const avoidApplied = useRef(false);
+  useEffect(() => {
+    if (avoid?.fastHits && avoid.saferClear && !avoidApplied.current) { avoidApplied.current = true; setKind("safer"); }
+  }, [avoid]);
 
   // ------------------------------------------------------------ choosing stops
   const go = (next: Screen, nextSnap: SnapName = "half") => { setScreen(next); setSnap(nextSnap); };
@@ -288,7 +303,7 @@ export function RideApp() {
       <div className="flex items-center gap-2">
         <button type="button" onClick={() => setScreen("report")} aria-label="Back to the report" className="flex h-11 w-11 items-center justify-center rounded-full"><ArrowLeft size={22} /></button>
         <div className="min-w-0">
-          <p className={`text-xs ${muted}`}>{t("movePin")}</p>
+          <p className={`text-xs ${muted}`}>{t("movePinMap")}</p>
           <p className="truncate text-sm font-bold"><MapPin size={14} className="mr-1 inline" />{nearest.data ? `Near ${nearest.data.name}` : pickAt ? `${pickAt.lat.toFixed(5)}, ${pickAt.lon.toFixed(5)}` : "…"}</p>
         </div>
       </div>
@@ -296,6 +311,7 @@ export function RideApp() {
     </div>}
 
     {screen === "choose" && <Sheet desktop={desktop} dark={dark} label="Choose a route" snap={snap} onSnapChange={setSnap} onInset={setSheetInset}>
+      {avoidAt && avoid && <p role="status" className={`mb-2 rounded-xl px-3 py-2 text-sm font-semibold ${avoid.fastHits && !avoid.saferClear ? "bg-amber-50 text-amber-900" : "bg-brand-50 text-brand-700"}`}>{t("avoidBanner")} {avoid.fastHits && avoid.saferClear ? t("avoidChanged") : avoid.fastHits ? t("avoidBoth") : t("avoidClear")}</p>}
       <RouteChoice dark={dark} from={from} to={to} vehicle={vehicle} fastest={options.fastest} safer={options.safer} kind={kind} departInput={departInput}
         onVehicle={(v) => { setVehicle(v); setKind("fastest"); }} onKind={setKind} onDepart={setDepartInput}
         onContinue={() => go("preview", "peek")} onBack={() => openSearch("to")} onEditStops={() => openSearch("to")} />

@@ -14,6 +14,8 @@ import { useIsDesktop } from "@/features/ride/use-media";
 import { useT, type WordKey } from "@/lib/i18n";
 import { CAUSE_LABELS, type RoadUpdateCause } from "@/types/road-updates";
 import { OverviewMap, type MapFocus, type TappedRoad } from "./overview-map";
+import { IncidentCard } from "./incident-card";
+import { boxKey, getPublicPins, type Box } from "@/lib/api/public-incidents";
 import { boundsOf, busyAreas, ROAD_COLOURS, summarise, warningsTotal } from "./overview-model";
 
 const CATEGORY_WORD: Record<string, string> = { ROAD_DAMAGE: "Road damage", GARBAGE: "Garbage", ILLEGAL_DUMPING: "Illegal dumping", WATERLOGGING: "Waterlogging", ROAD_OBSTRUCTION: "Road blocked", OTHER: "Other" };
@@ -131,9 +133,14 @@ export function OverviewPage() {
   const [focus, setFocus] = useState<MapFocus>();
   const [road, setRoad] = useState<TappedRoad | null>(null);
   const [note, setNote] = useState<string>();
+  const [view, setView] = useState<Box | null>(null);
+  const [pinId, setPinId] = useState<string>();
   const mapBox = useRef<HTMLDivElement>(null);
   const query = useQuery({ queryKey: ["overview", category, window], queryFn: ({ signal }) => getOverview({ category, window }, signal), enabled: !isDemoData, retry: 1, staleTime: 60_000, refetchInterval: 120_000, placeholderData: (previous) => previous });
   const data = query.data;
+  // Single problems appear only when the map is zoomed in to street level.
+  const pinsQuery = useQuery({ queryKey: ["public-pins", view ? boxKey(view) : null, category, window], queryFn: ({ signal }) => getPublicPins(view as Box, { category, window: window === "24h" ? "24h" : window === "7d" ? "7d" : "30d" }, signal), enabled: !isDemoData && !!view, retry: false, staleTime: 30_000, refetchInterval: 60_000, placeholderData: (previous) => previous });
+  const pins = view && pinsQuery.data && !pinsQuery.data.too_large ? pinsQuery.data.incidents : undefined;
   const show = useCallback((f: Omit<MapFocus, "nonce">) => { setNote(undefined); mapBox.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); setFocus((prev) => ({ ...f, nonce: (prev?.nonce ?? 0) + 1 })); }, []);
   // The overview carries no coordinates for an area, so find it by name in the places index.
   const zoomTo = useCallback(async (name: string) => {
@@ -167,7 +174,7 @@ export function OverviewPage() {
     <CitizenBar />
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       <div ref={mapBox} className="relative h-[52dvh] shrink-0 md:h-auto md:flex-1 md:order-2">
-        <OverviewMap overview={data} showHeat={showHeat} showRoads={showRoads} focus={focus} onTapRoad={setRoad} />
+        <OverviewMap overview={data} showHeat={showHeat} showRoads={showRoads} focus={focus} onTapRoad={(r) => { setRoad(r); if (r) setPinId(undefined); }} pins={pins} onView={setView} onPickPin={(id) => { setPinId(id); setRoad(null); }} />
         <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col gap-2 md:max-w-[60%]">
           <div role="group" aria-label="Time window" className="flex gap-1 self-start rounded-full bg-white p-1 shadow-lg ring-1 ring-line">{WINDOWS.map(([w, word]) => <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} className={`h-8 rounded-full px-3 text-xs font-bold ${window === w ? "bg-brand-600 text-white" : "text-ink"}`}>{t(word)}</button>)}</div>
           <div role="group" aria-label="Category" className="flex gap-1 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible"><Chip active={category === null} onClick={() => setCategory(null)}>{t("allCategories")}</Chip>
@@ -175,7 +182,8 @@ export function OverviewPage() {
           <div className="flex gap-1"><Chip active={showHeat} onClick={() => setShowHeat(!showHeat)}>{t("heatmapLayer")}</Chip><Chip active={showRoads} onClick={() => setShowRoads(!showRoads)}>{t("roadsLayer")}</Chip></div>
         </div>
         <Legend />
-        {road && <aside aria-label="Road details" className="absolute bottom-3 left-3 z-10 rounded-2xl bg-white p-3 text-sm shadow-xl ring-1 ring-line">
+        {pinId && <div className="absolute bottom-3 left-3 z-20"><IncidentCard key={pinId} id={pinId} onClose={() => setPinId(undefined)} /></div>}
+        {road && !pinId && <aside aria-label="Road details" className="absolute bottom-3 left-3 z-10 rounded-2xl bg-white p-3 text-sm shadow-xl ring-1 ring-line">
           <b className="block">{road.name ?? "Unnamed road"}</b>
           <span className="mt-1 inline-block rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ background: ROAD_COLOURS[road.status as keyof typeof ROAD_COLOURS] ?? "#6b7b83" }}>{STATUS_WORD[road.status] ? t(STATUS_WORD[road.status]) : road.status}</span>
           <Button variant="ghost" className="ml-2 h-8 !px-2 text-xs" onClick={() => setRoad(null)}>{t("close")}</Button>

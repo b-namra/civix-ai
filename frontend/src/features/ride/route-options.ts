@@ -50,3 +50,10 @@ export function closureIconPoint(update: PublicRoadUpdate): [number, number] | n
 
 export const formatMin = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
 export const formatKm = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+
+/** Does the route pass within `within` metres of a point? Used to steer around a reported problem. */
+export function routePassesNear(route: LiveRoute, at: { lat: number; lon: number }, within = 60): boolean {
+  const line = route.geometry.coordinates.map((c) => [c[0], c[1]] as LonLat);
+  if (line.length < 2) return false;
+  return project(line, cumulative(line), [at.lon, at.lat]).offset <= within;
+}

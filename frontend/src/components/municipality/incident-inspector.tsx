@@ -1,11 +1,14 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- signed photo links change, so next/image cannot optimise them */
+
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Brain, Check, ChevronDown, Clock, Eye, FileImage, MapPin, Navigation, ShieldCheck, Users, X } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
 import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, isDemoData, resolveIncident, reviewIncident, startIncidentWork, uploadMediaAsset } from "@/lib/api/client";
 import { reasonOk, splitReport } from "@/lib/api/duplicates";
+import { allPhotos, getInspectorReports, setPhotoPublic } from "@/lib/api/staff-photos";
 import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
 import { severityWord, statusWord } from "@/lib/staff-labels";
@@ -35,6 +38,8 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
   const [splitId, setSplitId] = useState<string>();
   const [splitReason, setSplitReason] = useState("");
   const [splitting, setSplitting] = useState(false);
+  const photoQuery = useQuery({ queryKey: ["inspector-photos", incident.id], queryFn: () => getInspectorReports(incident.id), enabled: !isDemoData, retry: false, staleTime: 15_000 });
+  const photos = photoQuery.data ? allPhotos(photoQuery.data) : [];
   const canWrite = writeRoles.has(role);
   const canPublish = publishRoles.has(role);
   const act = (message: string) => { setNotice(message); window.setTimeout(() => setNotice(""), 4000); };
@@ -77,6 +82,19 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
       <InspectorSection title={t("inspEvidence")} icon={FileImage}>
         <div className="evidence-grid">{incident.evidence?.map((evidence) => <article key={evidence.id} className="evidence-card"><div className="evidence-thumb"><FileImage /><span>{evidence.kind}</span></div><strong>{evidence.source}</strong><small>{evidence.verification}</small><time>{new Date(evidence.timestamp).toLocaleString()}</time></article>)}</div>
       </InspectorSection>
+      {!isDemoData && <InspectorSection title={t("inspEvidence") + " · " + t("insPhotos")} icon={Eye}>
+        {photoQuery.isError && <p className="policy-note" role="status">{t("insPhotosFailed")}</p>}
+        {photoQuery.isSuccess && photos.length === 0 && <p className="policy-note">{t("insNoPhotos")}</p>}
+        <p className="policy-note" style={{ marginTop: 0 }}>{t("insShowPublicHelp")}</p>
+        {photos.map((photo) => <div key={photo.media_asset_id} className="workflow-card" style={{ gridTemplateColumns: "96px 1fr" }}>
+          {photo.url  ? <img src={photo.url} alt={t("insPhotos")} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 8 }} /> : <FileImage />}
+          <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, fontSize: 14 }}>
+            <input type="checkbox" role="switch" checked={photo.shown_publicly} disabled={!canPublish} aria-label={t("insShowPublic")} style={{ width: 22, height: 22 }}
+              onChange={(event) => { const show = event.target.checked; void execute(setPhotoPublic(incident.id, photo.media_asset_id, show).then(() => photoQuery.refetch()), show ? t("insMsgPhotoOn") : t("insMsgPhotoOff")); }} />
+            <span><strong>{t("insShowPublic")}</strong><small style={{ display: "block" }}>{photo.shown_publicly ? t("insPhotoShown") : t("insPhotoHidden")}</small></span>
+          </label>
+        </div>)}
+      </InspectorSection>}
       {!isDemoData && reports.length > 1 && <InspectorSection title={t("insReportsIn", { n: reports.length })} icon={FileImage}>
         <p className="policy-note" style={{ marginTop: 0, marginBottom: 8 }}>{t("insSplitHelp")}</p>
         {reports.map((report) => <div key={report.id} className="workflow-card" style={{ gridTemplateColumns: "1fr" }}>

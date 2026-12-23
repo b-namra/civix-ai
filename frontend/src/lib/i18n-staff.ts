@@ -304,4 +304,13 @@ export const STAFF_WORDS = {
   causeLANDSLIDE: { en: "Landslide", ne: "पहिरो" },
   causeEVENT: { en: "Event", ne: "कार्यक्रम" },
   causeOTHER: { en: "Other", ne: "अन्य" },
+  insPhotos: { en: "Report photos", ne: "रिपोर्टका फोटोहरू" },
+  insShowPublic: { en: "Show photo publicly", ne: "फोटो सार्वजनिक रूपमा देखाउनुहोस्" },
+  insShowPublicHelp: { en: "Check the photo for faces and number plates first. Citizens see only photos you show here.", ne: "पहिले फोटोमा अनुहार र नम्बर प्लेट जाँच्नुहोस्। नागरिकले तपाईंले यहाँ देखाएका फोटो मात्र देख्छन्।" },
+  insPhotoShown: { en: "Shown to the public", ne: "सार्वजनिक रूपमा देखाइएको" },
+  insPhotoHidden: { en: "Not shown to the public", ne: "सार्वजनिक रूपमा देखाइएको छैन" },
+  insNoPhotos: { en: "No photos in these reports.", ne: "यी रिपोर्टमा फोटो छैन।" },
+  insPhotosFailed: { en: "The photos can't be loaded right now.", ne: "फोटोहरू अहिले लोड हुन सकेनन्।" },
+  insMsgPhotoOn: { en: "The photo is now shown on the public problem page.", ne: "फोटो अब सार्वजनिक समस्या पृष्ठमा देखिन्छ।" },
+  insMsgPhotoOff: { en: "The photo is no longer shown to the public.", ne: "फोटो अब सार्वजनिक रूपमा देखिँदैन।" },
 } as const;
