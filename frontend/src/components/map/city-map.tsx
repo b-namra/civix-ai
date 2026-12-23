@@ -68,7 +68,7 @@ export const CityMap = memo(function CityMap({ incidents, facilities, heatCells 
   }, [facilities, heatCells, incidents, onHeatSelect, publicPreview, setSelectedIncidentId]);
 
   useEffect(() => { if (!ready || !map.current) return; (map.current.getSource("civix-incidents") as GeoJSONSource)?.setData(incidentGeoJSON(incidents, publicPreview)); }, [incidents, publicPreview, ready]);
-  useEffect(() => { if (!ready || !map.current) return; map.current.setPaintProperty("civic-pressure", "heatmap-weight", ["get", heatMode]); }, [heatMode, ready]);
+  useEffect(() => { if (!ready || !map.current) return; const m = map.current; const apply = () => { if (m.getLayer("civic-pressure")) m.setPaintProperty("civic-pressure", "heatmap-weight", ["get", heatMode]); }; try { apply(); } catch { m.once("idle", apply); } }, [heatMode, ready]);
   useEffect(() => { if (!ready || !map.current || !selectedIncidentId) return; const selected = incidents.find((item) => item.id === selectedIncidentId); if (selected) map.current.flyTo({ center: [selected.location.longitude, selected.location.latitude], zoom: Math.max(map.current.getZoom(), 14), essential: true }); }, [incidents, ready, selectedIncidentId]);
   useEffect(() => {
     if (!ready || !map.current) return;

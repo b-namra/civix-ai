@@ -24,7 +24,7 @@ const clock = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "num
 function Row({ incident, selected, onSelect }: { incident: Incident; selected: boolean; onSelect: () => void }) {
   const { t, lang } = useT();
   const team = incident.assignment?.team ?? incident.assignedAuthority;
-  return <li><button type="button" onClick={onSelect} aria-pressed={selected}
+  return <li><button type="button" onClick={onSelect} aria-pressed={selected} data-incident-id={incident.id}
     className={`flex w-full items-start gap-3 rounded-2xl p-3 text-left ring-1 transition-colors ${selected ? "bg-brand-50 ring-brand-500" : "bg-white ring-line hover:bg-slate-50"}`}>
     <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${SEVERITY_DOT[incident.severity]}`} title={severityWord(lang, incident.severity)} aria-label={`${t("metricPriority")}: ${severityWord(lang, incident.severity)}`} />
     <span className="min-w-0 flex-1">
