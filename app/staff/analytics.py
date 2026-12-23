@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.core_models import Municipality, Ward
+from app.boundaries.incident_wards import wards_of
+from app.domain.core_models import Municipality
 from app.domain.enums import IncidentStatus
 from app.domain.models import Incident, IncidentEvent
 from app.domain.report_categories import report_category
@@ -179,12 +180,15 @@ async def build(
     window: Window,
     now: datetime,
     kinds: set[str] | None = None,
-    ward_id: uuid.UUID | None = None,
+    ward_ids: frozenset[uuid.UUID] | None = None,
     top_roads: int = 10,
 ) -> dict[str, Any]:
+    """``ward_ids`` keeps only incidents in those wards (a named ward, or a staff
+    account's wards); each incident's ward is the saved one or the one it lies in."""
     rows = await _incidents(db, municipality_id, window, kinds)
-    if ward_id is not None:
-        rows = [r for r in rows if r.ward_id == ward_id]
+    placed = await wards_of(db, (r.id for r in rows))
+    if ward_ids:
+        rows = [r for r in rows if r.id in placed and placed[r.id].id in ward_ids]
     tables: dict[uuid.UUID, dict[str, dict[str, float]]] = {}
     configs = await db.execute(
         select(Municipality.id, Municipality.configuration).where(
@@ -194,14 +198,6 @@ async def build(
     tables = {mid: sla.targets(config) for mid, config in configs.all()}
     due = await _assigned_due(db, [r.id for r in rows])
     default = sla.targets(None)
-    wards = {
-        w.id: w
-        for w in (
-            await db.scalars(
-                select(Ward).where(Ward.id.in_({r.ward_id for r in rows if r.ward_id}))
-            )
-        ).all()
-    }
 
     def blank() -> dict[str, Any]:
         return {"reported": 0, "resolved": 0, "dismissed": 0, "open": 0, "overdue_now": 0}
@@ -213,7 +209,7 @@ async def build(
     met: dict[str, dict[str, int]] = {kind: {"met": 0, "missed": 0} for kind in CATEGORIES}
     for row in rows:
         kind = str(report_category(row.canonical_category) or "other")
-        ward = wards.get(row.ward_id) if row.ward_id else None
+        ward = placed.get(row.id)
         ward_key = ward.code if ward else "unplaced"
         if ward_key not in by_ward:
             by_ward[ward_key] = {**blank(), "ward": ward.name if ward else None}

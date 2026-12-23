@@ -68,6 +68,8 @@ class Principal:
     external_subject: str | None = None
     #: When the account was created; used to give brand-new accounts less weight.
     account_created_at: datetime | None = None
+    #: Wards a staff account is limited to; empty means its whole municipality.
+    ward_ids: frozenset[UUID] = frozenset()
 
     def can(self, permission: Permission) -> bool:
         return permission in ROLE_PERMISSIONS[self.role]

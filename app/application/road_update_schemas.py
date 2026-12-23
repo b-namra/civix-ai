@@ -46,6 +46,8 @@ class OfficialResponse(BaseModel):
     municipality_id: UUID | None
     municipality_name: str | None
     session_expires_at: datetime
+    #: Ward codes the account is limited to; empty means its whole municipality.
+    ward_codes: list[str] = Field(default_factory=list)
 
 
 class LoginResponse(BaseModel):

@@ -1,0 +1,91 @@
+"""Staff limited to some wards of their municipality.
+
+A staff account with no wards sees its whole municipality, as before. One with wards
+sees an incident only when it lies in one of them: by the ward saved on the incident,
+or else by the incident's point inside the ward's boundary. An incident in no ward
+(for example where a ward outline is missing) is left to municipality-wide staff.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.domain.core_models import Ward
+from app.domain.models import Incident
+from app.security.rbac import Principal
+
+OUTSIDE = "This is outside the wards your account covers"
+
+
+def in_wards(ward_ids: frozenset[uuid.UUID]) -> ColumnElement[bool]:
+    """SQL: the incident lies in one of these wards."""
+    ids = sorted(ward_ids)
+    return or_(
+        Incident.ward_id.in_(ids),
+        and_(
+            Incident.ward_id.is_(None),
+            exists().where(
+                Ward.id.in_(ids),
+                Ward.municipality_id == Incident.municipality_id,
+                func.ST_Covers(Ward.geometry, Incident.location),
+            ),
+        ),
+    )
+
+
+def scoped(query: Any, principal: Principal) -> Any:
+    """Add the ward limit to a query over incidents, if the account has one."""
+    if principal.ward_ids:
+        query = query.where(in_wards(principal.ward_ids))
+    return query
+
+
+async def incident_in_scope(db: AsyncSession, principal: Principal, incident: Incident) -> bool:
+    if not principal.ward_ids:
+        return True
+    found = await db.scalar(
+        select(Incident.id).where(Incident.id == incident.id, in_wards(principal.ward_ids))
+    )
+    return found is not None
+
+
+async def require_incident(db: AsyncSession, principal: Principal, incident: Incident) -> None:
+    if not await incident_in_scope(db, principal, incident):
+        raise HTTPException(status_code=403, detail=OUTSIDE)
+
+
+def require_ward(principal: Principal, ward: Ward) -> None:
+    """A ward the request names must be one of the account's wards."""
+    if principal.ward_ids and ward.id not in principal.ward_ids:
+        raise HTTPException(status_code=403, detail=OUTSIDE)
+
+
+async def require_area(db: AsyncSession, principal: Principal, geometry: Any) -> None:
+    """An area (a drawn polygon, a circle) must have its centre in one of the account's
+    wards. The centre, not the whole area, so a circle around an incident near a ward's
+    edge still counts."""
+    if not principal.ward_ids:
+        return
+    inside = await db.scalar(
+        select(func.count())
+        .select_from(Ward)
+        .where(
+            Ward.id.in_(sorted(principal.ward_ids)),
+            func.ST_Covers(Ward.geometry, func.ST_PointOnSurface(geometry)),
+        )
+    )
+    if not inside:
+        raise HTTPException(status_code=403, detail=OUTSIDE)
+
+
+async def ward_codes(db: AsyncSession, ward_ids: frozenset[uuid.UUID]) -> list[str]:
+    if not ward_ids:
+        return []
+    codes = (await db.scalars(select(Ward.code).where(Ward.id.in_(sorted(ward_ids))))).all()
+    return sorted(codes, key=lambda code: (len(code), code))

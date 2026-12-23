@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.application.dates import MONTHS, clock_12h
 from app.domain.enums import RoutingMode, Vehicle
 from app.infrastructure.config import settings
 from app.routing.conditions import (
@@ -93,7 +94,7 @@ CAUSE_TEXT = {
 def local_time(value: datetime) -> str:
     """Kathmandu wall-clock time for messages, e.g. ``5:30 PM on 18 Dec``."""
     local = value.astimezone(ZoneInfo(settings.display_timezone))
-    return f"{local.strftime('%I:%M %p').lstrip('0')} on {local.day} {local.strftime('%b')}"
+    return f"{clock_12h(local)} on {local.day} {MONTHS[local.month - 1]}"
 
 
 def describe_effect(effect: StretchEffect, vehicle: Vehicle | None = None) -> str:

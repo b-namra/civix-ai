@@ -25,12 +25,12 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.offices import office_table
 from app.boundaries.loader import BoundaryError, geojson_areas, load
-from app.domain.core_models import AuditLog, Municipality, User, Ward
+from app.domain.core_models import AuditLog, Municipality, StaffWard, User, Ward
 from app.domain.enums import IncidentCategory, UserRole
 from app.domain.models import OfficialCredential, OfficialSession, RoadUpdate, RoadUpdateEvent
 from app.infrastructure.database import get_db
@@ -89,6 +89,50 @@ def _temporary_password() -> str:
     return secrets.token_urlsafe(12)
 
 
+def _ward_order(ward: Ward) -> tuple[int, str]:
+    return (len(ward.code), ward.code)
+
+
+async def _staff_wards(db: AsyncSession, user_id: uuid.UUID) -> list[Ward]:
+    rows = await db.scalars(
+        select(Ward)
+        .join(StaffWard, StaffWard.ward_id == Ward.id)
+        .where(StaffWard.user_id == user_id)
+    )
+    return sorted(rows.all(), key=_ward_order)
+
+
+async def _set_staff_wards(db: AsyncSession, user: User, codes: list[str]) -> list[str]:
+    """Replace the account's wards; every code must be a ward of its municipality."""
+    wanted = sorted({c.strip() for c in codes if c.strip()}, key=lambda c: (len(c), c))
+    if wanted and user.role is UserRole.SYSTEM_ADMIN:
+        raise HTTPException(status_code=422, detail="Administrators can't be limited to wards")
+    if wanted and user.municipality_id is None:
+        raise HTTPException(status_code=422, detail="Wards need a municipality")
+    found: list[Ward] = []
+    if wanted:
+        found = list(
+            (
+                await db.scalars(
+                    select(Ward).where(
+                        Ward.municipality_id == user.municipality_id, Ward.code.in_(wanted)
+                    )
+                )
+            ).all()
+        )
+        missing = sorted(set(wanted) - {w.code for w in found}, key=lambda c: (len(c), c))
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "Unknown ward in this municipality", "wards": missing},
+            )
+    await db.execute(delete(StaffWard).where(StaffWard.user_id == user.id))
+    for ward in found:
+        db.add(StaffWard(user_id=user.id, ward_id=ward.id))
+    await db.flush()
+    return [w.code for w in sorted(found, key=_ward_order)]
+
+
 # ------------------------------------------------------------------ staff
 
 
@@ -97,12 +141,16 @@ class StaffCreate(BaseModel):
     role: UserRole
     municipality_code: str | None = Field(default=None, max_length=64)
     display_name: str | None = Field(default=None, max_length=120)
+    #: Limit the account to these wards (codes) of its municipality; [] or none = all.
+    ward_codes: list[str] | None = Field(default=None, max_length=64)
 
 
 class StaffEdit(BaseModel):
     role: UserRole | None = None
     municipality_code: str | None = Field(default=None, max_length=64)
     display_name: str | None = Field(default=None, max_length=120)
+    #: Limit the account to these wards (codes) of its municipality; [] or none = all.
+    ward_codes: list[str] | None = Field(default=None, max_length=64)
     active: bool | None = None
     reason: str | None = Field(default=None, max_length=500)
 
@@ -116,6 +164,7 @@ async def _staff_view(
     last = await db.scalar(
         select(func.max(OfficialSession.created_at)).where(OfficialSession.user_id == user.id)
     )
+    wards = await _staff_wards(db, user.id)
     return {
         "id": str(user.id),
         "username": credential.username if credential else None,
@@ -125,6 +174,7 @@ async def _staff_view(
         if municipality
         else None,
         "active": user.is_active,
+        "wards": [{"code": w.code, "name": w.name, "name_ne": w.name_ne} for w in wards],
         "locked_until": credential.locked_until if credential else None,
         "last_sign_in_at": last,
         "created_at": user.created_at,
@@ -179,13 +229,18 @@ async def create_staff(
     user = await db.get(User, user_id)
     credential = await db.get(OfficialCredential, user_id)
     assert user is not None
+    ward_codes = await _set_staff_wards(db, user, payload.ward_codes or [])
     _audit(
         db,
         principal,
         "admin.staff.create",
         "user",
         str(user_id),
-        new={"role": payload.role.value, "municipality_code": payload.municipality_code},
+        new={
+            "role": payload.role.value,
+            "municipality_code": payload.municipality_code,
+            "ward_codes": ward_codes,
+        },
         municipality_id=user.municipality_id,
     )
     await db.commit()
@@ -209,18 +264,23 @@ async def edit_staff(
         raise HTTPException(
             status_code=409, detail="You can't change your own role or deactivate yourself"
         )
+    ward_codes_before = [w.code for w in await _staff_wards(db, user.id)]
     before = {
         "role": user.role.value,
         "municipality_id": str(user.municipality_id) if user.municipality_id else None,
         "active": user.is_active,
         "display_name": user.display_name,
+        "ward_codes": ward_codes_before,
     }
     if payload.role is not None:
         if payload.role is UserRole.CITIZEN:
             raise HTTPException(status_code=422, detail="Staff can't be made citizens")
         user.role = payload.role
+    moved = False
     if payload.municipality_code is not None:
-        user.municipality_id = (await _municipality(db, payload.municipality_code)).id
+        target = (await _municipality(db, payload.municipality_code)).id
+        moved = target != user.municipality_id
+        user.municipality_id = target
     if user.role is not UserRole.SYSTEM_ADMIN and user.municipality_id is None:
         raise HTTPException(status_code=422, detail="Municipal staff need a municipality")
     if payload.display_name is not None:
@@ -229,11 +289,19 @@ async def edit_staff(
         user.is_active = payload.active
         if not payload.active and credential is not None:
             credential.password_changed_at = datetime.now(UTC)  # ends every session
+    if payload.ward_codes is not None:
+        ward_codes = await _set_staff_wards(db, user, payload.ward_codes)
+    elif moved or user.role is UserRole.SYSTEM_ADMIN:
+        # Wards belong to one municipality, and administrators see everything.
+        ward_codes = await _set_staff_wards(db, user, [])
+    else:
+        ward_codes = ward_codes_before
     after = {
         "role": user.role.value,
         "municipality_id": str(user.municipality_id) if user.municipality_id else None,
         "active": user.is_active,
         "display_name": user.display_name,
+        "ward_codes": ward_codes,
     }
     _audit(
         db,
@@ -328,6 +396,7 @@ async def list_municipalities(
             "id": str(m.id),
             "code": m.code,
             "name": m.name,
+            "name_ne": m.name_ne,
             "boundary_loaded": m.boundary is not None,
             "wards": int(counts.get(m.id, 0)),
         }
@@ -451,6 +520,7 @@ async def list_wards(
             "id": str(w.id),
             "code": w.code,
             "name": w.name,
+            "name_ne": w.name_ne,
             "area_km2": round(float(km2), 3) if km2 is not None else None,
             "source_version": w.source_version,
         }

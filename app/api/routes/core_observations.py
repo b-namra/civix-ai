@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.core_schemas import ObservationCreate
+from app.boundaries.placement import OUTSIDE_SERVICE_AREA, WARD_UNKNOWN, place
 from app.domain.core_models import MediaAsset, ObservationMedia
 from app.domain.enums import ObservationDataType, ObservationSourceType
 from app.domain.models import Observation
@@ -65,14 +66,27 @@ async def create_observation(
     limiter: RateLimiter = Depends(get_report_limiter),
     x_device_id: str | None = Header(default=None, max_length=128),
 ) -> dict[str, Any]:
-    if principal.municipality_id is None:
+    # With boundaries loaded, the report belongs to the municipality it is in, not the
+    # reporter's home municipality; outside the service area it isn't taken at all.
+    placement = await place(session, payload.longitude, payload.latitude)
+    if placement.status == OUTSIDE_SERVICE_AREA:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "OUTSIDE_SERVICE_AREA",
+                "message": "This place is outside the area Civix covers (the Kathmandu Valley).",
+                "message_ne": "यो ठाउँ सिभिक्सले समेट्ने क्षेत्र (काठमाडौं उपत्यका) बाहिर छ।",
+            },
+        )
+    municipality_id = placement.municipality_id or principal.municipality_id
+    if municipality_id is None:
         raise HTTPException(status_code=422, detail="A municipality context is required")
     service = get_routing_service()
 
     if payload.source_id:
         existing = await session.execute(
             select(Observation).where(
-                Observation.municipality_id == principal.municipality_id,
+                Observation.municipality_id == municipality_id,
                 Observation.source_type == ObservationSourceType.CITIZEN,
                 Observation.source_provider_id == payload.source_id,
             )
@@ -105,8 +119,11 @@ async def create_observation(
     board = service.evidence_board
     link = await link_point(service, payload.latitude, payload.longitude, board.params)
 
+    provenance: dict[str, Any] = {"kind": "CITIZEN_SUBMISSION", "placement": placement.status}
+    if placement.status == WARD_UNKNOWN:
+        provenance["ward"] = "unknown"
     observation = Observation(
-        municipality_id=principal.municipality_id,
+        municipality_id=municipality_id,
         submitting_user_id=principal.user_id,
         source_type=ObservationSourceType.CITIZEN,
         source_provider_id=payload.source_id,
@@ -120,7 +137,7 @@ async def create_observation(
         received_at=datetime.now(UTC),
         description=payload.description,
         raw_payload=payload.raw_metadata,
-        provenance={"kind": "CITIZEN_SUBMISSION"},
+        provenance=provenance,
         road_stretch_id=link.road_stretch_id,
         road_snap_m=link.distance_m,
     )
@@ -173,6 +190,11 @@ async def create_observation(
             road_report.update(submitted=True, condition=condition.value)
     return {
         "observation_id": str(observation.id),
+        "placement": {
+            "status": placement.status,
+            "municipality_code": placement.municipality_code,
+            "ward": placement.ward_code,
+        },
         "duplicate": False,
         "road_stretch_id": link.road_stretch_id,
         "road_status": await current_status(service, link.road_stretch_id),

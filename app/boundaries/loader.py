@@ -11,6 +11,13 @@ Input, either:
 * **GeoJSON** FeatureCollection of Polygon or MultiPolygon features with properties
   ``kind`` (``municipality`` or ``ward``), ``name``, and optionally ``code`` and, for
   a ward, ``ward`` (its number) and ``municipality`` (the municipality's code or name).
+  A file converted from OSM may give ``admin_level`` (7 or 9) instead of ``kind``,
+  ``parent_municipality`` instead of ``municipality``, and ``name:en``, ``name:ne``
+  and ``osm_id``.
+
+A municipality whose only name is in Nepali takes its English name from the wards
+inside it that name it (``parent_municipality``). Its Nepali name is kept as
+``name_ne``. A ward with no Nepali name gets "<municipality> वडा नं. <n>".
 
 A municipality is matched to an existing row by code, then by name (``name:en``
 too), so the seeded KMC, LMC and BMC rows get their boundaries; others are added
@@ -35,13 +42,16 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, MultiPolygon, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.domain.core_models import Municipality, Ward
 
 MUNICIPALITY_LEVEL = "7"
 WARD_LEVEL = "9"
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_DEVANAGARI = str.maketrans("0123456789", "०१२३४५६७८९")
+#: Characters that don't show but make two equal names differ (zero-width joiners and the like).
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 
 
 class BoundaryError(ValueError):
@@ -58,6 +68,46 @@ class Area:
     parent: str | None = None  # a ward's municipality, by code or name, if given
     source: str = ""
     names: list[str] = field(default_factory=list)
+    name_ne: str | None = None
+
+
+def clean(text: str | None) -> str | None:
+    """The name without invisible characters and doubled spaces, or None if nothing is left."""
+    if text is None:
+        return None
+    text = " ".join(str(text).translate(_INVISIBLE).split())
+    return text or None
+
+
+def _latin(text: str | None) -> bool:
+    return bool(text) and bool(re.search(r"[A-Za-z]", str(text)))
+
+
+def _devanagari(text: str | None) -> bool:
+    return bool(text) and bool(re.search(r"[\u0900-\u097f]", str(text)))
+
+
+def ward_name_ne(municipality_ne: str | None, ward: str) -> str | None:
+    """ "काठमाडौँ महानगरपालिका वडा नं. ५" for a ward with no Nepali name of its own."""
+    if not municipality_ne:
+        return None
+    return f"{municipality_ne} वडा नं. {ward.translate(_DEVANAGARI)}"
+
+
+def fill_english_names(areas: list[Area]) -> None:
+    """Give a municipality named only in Nepali the English name its wards use for it."""
+    wards = [a for a in areas if a.kind == "ward" and _latin(a.parent)]
+    for area in (a for a in areas if a.kind == "municipality" and not _latin(a.name)):
+        counts: dict[str, int] = {}
+        for ward in wards:
+            if area.geometry.covers(ward.geometry.representative_point()):
+                counts[str(ward.parent)] = counts.get(str(ward.parent), 0) + 1
+        if counts:
+            english = max(counts, key=lambda name: counts[name])
+            if area.name not in area.names:
+                area.names.append(area.name)
+            area.name = english
+            area.names.append(english)
 
 
 def _multi(geometry: BaseGeometry) -> MultiPolygon:
@@ -134,7 +184,10 @@ def read_osm(
         if inner:
             geometry = geometry.difference(unary_union(inner))
         kind = "ward" if tags.get("admin_level") == ward_level else "municipality"
-        name = tags.get("name:en") or tags.get("name") or f"relation {relation_id}"
+        name = clean(tags.get("name:en")) or clean(tags.get("name")) or f"relation {relation_id}"
+        name_ne = clean(tags.get("name:ne")) or (
+            clean(tags.get("name")) if _devanagari(tags.get("name")) else None
+        )
         areas.append(
             Area(
                 kind=kind,
@@ -143,33 +196,65 @@ def read_osm(
                 ward=ward_number(tags.get("ref") or tags.get("name")) if kind == "ward" else None,
                 source=f"osm:relation/{relation_id}",
                 names=[
-                    n for n in {tags.get("name"), tags.get("name:en"), tags.get("name:ne")} if n
+                    n
+                    for n in {
+                        clean(tags.get("name")),
+                        clean(tags.get("name:en")),
+                        clean(tags.get("name:ne")),
+                    }
+                    if n
                 ],
+                name_ne=name_ne,
             )
         )
+    fill_english_names(areas)
     return areas
 
 
-def read_geojson(path: Path) -> list[Area]:
+def read_geojson(
+    path: Path, municipality_level: str = MUNICIPALITY_LEVEL, ward_level: str = WARD_LEVEL
+) -> list[Area]:
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as handle:
         body = json.load(handle)
-    return geojson_areas(body, f"geojson:{path.name}")
+    return geojson_areas(
+        body, f"geojson:{path.name}", municipality_level=municipality_level, ward_level=ward_level
+    )
 
 
-def geojson_areas(body: dict[str, Any], label: str) -> list[Area]:
-    """Areas from a GeoJSON FeatureCollection (``kind``, ``name``, ``code``, ...)."""
+def _kind(props: dict[str, Any], municipality_level: str, ward_level: str) -> str:
+    kind = str(props.get("kind") or "").lower()
+    if not kind and props.get("admin_level") is not None:
+        level = str(props["admin_level"])
+        kind = {municipality_level: "municipality", ward_level: "ward"}.get(level, "")
+    return kind
+
+
+def geojson_areas(
+    body: dict[str, Any],
+    label: str,
+    *,
+    municipality_level: str = MUNICIPALITY_LEVEL,
+    ward_level: str = WARD_LEVEL,
+) -> list[Area]:
+    """Areas from a GeoJSON FeatureCollection (``kind`` or ``admin_level``, ``name``, ...)."""
     if not isinstance(body, dict) or not isinstance(body.get("features"), list):
         raise BoundaryError("Expected a GeoJSON FeatureCollection")
     areas = []
     for index, feature in enumerate(body["features"]):
         props = feature.get("properties") or {}
-        kind = str(props.get("kind", "")).lower()
+        kind = _kind(props, municipality_level, ward_level)
         if kind not in {"municipality", "ward"}:
-            raise BoundaryError(f"Feature {index}: kind must be municipality or ward")
-        name = str(props.get("name") or "")
+            raise BoundaryError(
+                f"Feature {index}: kind must be municipality or ward "
+                f"(or admin_level {municipality_level} or {ward_level})"
+            )
+        name = clean(props.get("name:en")) or clean(props.get("name")) or ""
         if not name:
             raise BoundaryError(f"Feature {index}: name is required")
+        name_ne = clean(props.get("name:ne")) or (
+            clean(props.get("name")) if _devanagari(props.get("name")) else None
+        )
         try:
             geometry = _multi(shape(feature["geometry"]))
         except Exception as exc:  # noqa: BLE001 - any bad shape is the caller's error
@@ -183,11 +268,21 @@ def geojson_areas(body: dict[str, Any], label: str) -> list[Area]:
                 ward=ward_number(str(props.get("ward") or props.get("code") or name))
                 if kind == "ward"
                 else None,
-                parent=props.get("municipality"),
-                source=f"{label}#{index}",
-                names=[name],
+                parent=clean(props.get("municipality") or props.get("parent_municipality")),
+                source=f"osm:relation/{props['osm_id']}"
+                if props.get("osm_id")
+                else f"{label}#{index}",
+                names=[
+                    n
+                    for n in dict.fromkeys(
+                        [name, clean(props.get("name")), clean(props.get("name:ne"))]
+                    )
+                    if n
+                ],
+                name_ne=name_ne,
             )
         )
+    fill_english_names(areas)
     return areas
 
 
@@ -195,21 +290,31 @@ def read(path: str | Path, **levels: str) -> list[Area]:
     path = Path(path)
     name = path.name.lower()
     if name.endswith((".geojson", ".json", ".geojson.gz", ".json.gz")):
-        return read_geojson(path)
+        return read_geojson(path, **levels)
     if name.endswith((".osm", ".osm.gz", ".xml", ".xml.gz")):
         return read_osm(path, **levels)
     raise BoundaryError("Give an .osm(.gz) or .geojson file")
 
 
 def _key(text: str) -> str:
-    text = text.lower()
+    """A name to match on: English without "municipality" and the like, or the Nepali as is."""
+    text = clean(text) or ""
+    latin = text.lower()
     for word in ("metropolitan city", "sub-metropolitan city", "municipality", "rural", "city"):
-        text = text.replace(word, " ")
-    return re.sub(r"[^a-z0-9]+", "", text)
+        latin = latin.replace(word, " ")
+    latin = re.sub(r"[^a-z0-9]+", "", latin)
+    return latin or text
 
 
 def _code_for(name: str) -> str:
-    return re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-")[:64]
+    """ "Chandragiri Municipality" -> "CHANDRAGIRI"; Nepali-only names give ""."""
+    text = re.sub(
+        r"\b(sub-metropolitan city|metropolitan city|rural municipality|municipality)\b",
+        " ",
+        name,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"[^A-Z0-9]+", "-", text.upper()).strip("-")[:64]
 
 
 @dataclass
@@ -227,16 +332,19 @@ async def load(db: Any, areas: Iterable[Area], *, source_version: str) -> LoadRe
     result = LoadResult()
     existing = list((await db.execute(select(Municipality))).scalars().all())
     by_code = {m.code.upper(): m for m in existing}
-    by_name = {_key(m.name): m for m in existing}
+    by_name = {_key(m.name): m for m in existing if _key(m.name)}
+    by_name.update({_key(m.name_ne): m for m in existing if m.name_ne and _key(m.name_ne)})
     placed: list[tuple[Municipality, MultiPolygon]] = []
     for area in (a for a in areas if a.kind == "municipality"):
         row = by_code.get((area.code or "").upper())
         if row is None:
-            row = next((by_name[_key(n)] for n in area.names if _key(n) in by_name), None)
+            row = next(
+                (by_name[_key(n)] for n in area.names if _key(n) and _key(n) in by_name), None
+            )
         if row is None:
             row = Municipality(
                 id=uuid.uuid4(),
-                code=area.code or _code_for(area.name),
+                code=area.code or _code_for(area.name) or _code_for(area.source),
                 name=area.name,
                 configuration={},
             )
@@ -246,6 +354,9 @@ async def load(db: Any, areas: Iterable[Area], *, source_version: str) -> LoadRe
             result.municipalities_added.append(row.code)
         else:
             result.municipalities_updated.append(row.code)
+        if area.name_ne:
+            row.name_ne = area.name_ne[:255]
+            by_name.setdefault(_key(area.name_ne), row)
         row.boundary = from_shape(area.geometry, srid=4326)
         placed.append((row, area.geometry))
     await db.flush()
@@ -256,6 +367,17 @@ async def load(db: Any, areas: Iterable[Area], *, source_version: str) -> LoadRe
         if parent is None:
             point = area.geometry.representative_point()
             parent = next((m for m, g in placed if g.covers(point)), None)
+        if parent is None:  # a municipality loaded in an earlier run
+            parent = (
+                await db.execute(
+                    select(Municipality)
+                    .where(
+                        func.ST_Covers(Municipality.boundary, func.ST_GeomFromText(point.wkt, 4326))
+                    )
+                    .order_by(func.ST_Area(Municipality.boundary))
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
         if parent is None or not area.ward:
             result.wards_unplaced.append(area.name)
             continue
@@ -275,6 +397,7 @@ async def load(db: Any, areas: Iterable[Area], *, source_version: str) -> LoadRe
         else:
             result.wards_updated += 1
         ward.name = area.name
+        ward.name_ne = (area.name_ne or ward_name_ne(parent.name_ne, area.ward) or "")[:255] or None
         ward.geometry = from_shape(area.geometry, srid=4326)
         ward.source_version = source_version[:128]
     await db.flush()

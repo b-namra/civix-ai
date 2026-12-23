@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.core_models import Ward
 from app.domain.models import Incident, IncidentEvent, RoadUpdate, RoadUpdateEvent
 from app.domain.report_categories import report_category
+from app.security.ward_scope import in_wards
 
 LOOKBACK = timedelta(seconds=30)
 BATCH = 200
@@ -57,6 +58,8 @@ class Scope:
     municipality_id: uuid.UUID | None
     ward: Ward | None = None
     bbox: tuple[float, float, float, float] | None = None
+    #: A staff account's wards: events outside them are never sent.
+    ward_ids: frozenset[uuid.UUID] = frozenset()
 
     def area(self) -> Any:
         if self.ward is not None:
@@ -131,6 +134,8 @@ async def poll(
     )
     if scope.municipality_id is not None:
         query = query.where(Incident.municipality_id == scope.municipality_id)
+    if scope.ward_ids:
+        query = query.where(in_wards(scope.ward_ids))
     if scope.ward is not None:
         query = query.where(
             (Incident.ward_id == scope.ward.id)

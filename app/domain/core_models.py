@@ -56,6 +56,7 @@ class Municipality(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     boundary: Mapped[object | None] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False)
     )
@@ -75,6 +76,7 @@ class Ward(Base):
     )
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     geometry: Mapped[object] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False), nullable=False
     )
@@ -104,6 +106,20 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class StaffWard(Base):
+    """A staff account limited to some wards of its municipality; none means all of it."""
+
+    __tablename__ = "staff_wards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    ward_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wards.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class MediaAsset(Base):

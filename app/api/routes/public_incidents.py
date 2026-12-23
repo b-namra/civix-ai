@@ -25,6 +25,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.public import PUBLIC_PHOTO_SECONDS, PUBLIC_STATES, public_photos
+from app.application.dates import day_month_year
 from app.domain.core_models import MediaAsset
 from app.domain.enums import IncidentStatus
 from app.domain.gis_models import RoadSegment
@@ -189,7 +190,7 @@ async def public_incidents(
 
 
 def _day(value: datetime | None) -> str | None:
-    return value.astimezone(KATHMANDU).strftime("%-d %b %Y") if value else None
+    return day_month_year(value.astimezone(KATHMANDU)) if value else None
 
 
 @router.get("/public/incidents/{incident_id}")

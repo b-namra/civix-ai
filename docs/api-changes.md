@@ -602,7 +602,7 @@ order: `road_damage`, `garbage`, `illegal_dumping`, `waterlogging`, `obstruction
 ## 13. Municipalities and boundaries (new)
 
 `GET /municipalities` (public, cached 5 minutes) lists every municipality by name:
-`{"code", "name", "boundary_loaded", "wards"}`. A sign-up form shows `name` and sends
+`{"code", "name", "name_ne", "boundary_loaded", "wards"}`. A sign-up form shows `name` and sends
 `code` as `municipality_code` to `POST /auth/register`.
 
 Boundaries are loaded by `scripts/import_boundaries.py <file>` (see
@@ -614,7 +614,8 @@ municipality it lies in, and replaces geometries on a rerun. With boundaries loa
 the overview's areas, the ward scoreboard and ward offices place incidents by ward.
 
 The project's OSM extract (`map-data/kathmandu-valley.osm.gz` on `data/osm-map`)
-holds roads only and no administrative relations, so a boundary file is still needed.
+holds roads only and no administrative relations; the valley's boundaries are a
+separate file (section 24).
 
 ## 14. My account (new, signed in)
 
@@ -1023,12 +1024,87 @@ in `/public/nearby`, `/public/incident/{id}` and `/reports/similar`, as signed l
 `"public": true` to show a note on the public page too; reporters see notes either
 way. Migration `0022_public_photos`.
 
+## 24. Kathmandu Valley boundaries and where a report belongs (changed)
+
+**Loaded data.** The valley's boundaries come from OpenStreetMap through Overpass, under
+ODbL (© OpenStreetMap contributors; see `data/boundaries/README.md` on the
+`data/boundaries` branch). Load both files in one run, so municipalities named only in
+Nepali take their English names and codes from their wards:
+
+```
+python scripts/import_boundaries.py data/boundaries/kathmandu_valley_municipalities.geojson \
+    data/boundaries/kathmandu_valley_wards.geojson
+```
+
+That gives 30 municipalities and 303 wards. KMC, LMC and BMC keep their codes; the others
+get codes from their English names (`KIRTIPUR`, `MADHYAPUR-THIMI`, ...). The loader now
+reads this GeoJSON shape (`admin_level`, `parent_municipality`, `name:ne`, `osm_id`),
+drops invisible characters from names, and places a ward in a municipality loaded in an
+earlier run.
+
+**Nepali names.** `GET /municipalities` and the admin municipality and ward lists add
+`name_ne`. OSM has no Nepali ward names, so a ward gets
+`"<municipality name_ne> वडा नं. <n>"` with Devanagari digits, e.g.
+`"काठमाडौँ महानगरपालिका वडा नं. ५"`. Migration `0023_place_names_ne`.
+
+**Where a report belongs.** Once boundaries are loaded, `POST /observations` puts the
+report in the municipality it is in, not the reporter's home municipality, and the
+answer adds `"placement": {"status", "municipality_code", "ward"}`:
+
+- `IN_WARD`: inside a loaded ward.
+- `WARD_UNKNOWN`: inside a municipality but in none of its loaded wards. Kathmandu wards
+  24 and 25 are missing (their OSM outlines don't close), so points there land here. The
+  municipality takes the report and its municipal office is suggested, as before; the
+  server logs "ward unknown" and the observation's provenance has `"ward": "unknown"`.
+- A report outside the service area is refused with `422` and
+  `{"code": "OUTSIDE_SERVICE_AREA", "message", "message_ne"}`. The service area is the
+  valley box the boundaries were fetched for (`SERVICE_AREA_BBOX`, default
+  `[85.18, 27.57, 85.56, 27.83]`) and inside some municipality. Municipalities on the
+  box edge have only their wards inside the box, so their land outside it is out of the
+  service area.
+- With no boundaries loaded nothing changes: the report goes to the reporter's
+  municipality and `status` is `NO_BOUNDARIES`.
+
+**Migrations on a fresh database.** `0022` and `0023` now add their columns with
+`IF NOT EXISTS`: on a new database `0004` builds those tables from the current models,
+and `0022` failed there before.
+
+## 25. Staff limited to wards (new)
+
+An administrator can limit a staff account to some wards of its municipality:
+`POST /admin/staff` and `PATCH /admin/staff/{id}` take `"ward_codes": ["1", "4"]`
+(`[]` clears it; codes must be wards of the account's municipality, else `422` with
+`{"message", "wards": [unknown codes]}`). The staff view adds
+`"wards": [{"code", "name", "name_ne"}]`, and the staff sign-in and session answer add
+`official.ward_codes`. Moving an account to another municipality clears its wards;
+administrators can't be limited. A change applies on the next request, with no new
+sign-in. Every change is in the audit log.
+
+An account with no wards works as before, across its municipality. One with wards:
+
+- `GET /staff/queue`, `/staff/dashboard`, `GET /incidents`, `/incidents/{id}` and
+  `/map/incidents` hold only incidents in its wards (`/incidents/{id}` answers 404 for
+  others).
+- Opening or acting on another incident (inspector, assignment, start, resolve, reject,
+  notes, photos, area alert from an incident, and every other route that loads one
+  incident) answers `403` "This is outside the wards your account covers".
+- `?ward=` on the queue, analytics and live events must be one of its wards (`403`
+  otherwise). Analytics and `/staff/events` keep to its wards without `?ward=`.
+- Area alerts: a `WARD` area must be one of its wards, and a circle or drawn area must
+  have its centre in one of them. It can only edit, send or end alerts centred there.
+- An incident in no ward (Kathmandu wards 24 and 25) is left to municipality-wide staff.
+- Road updates, heatmaps and observations stay municipality-wide: roads cross wards.
+
+An incident's ward is now the ward saved on it or, as the pipeline doesn't save one, the
+ward its point lies in. That also fixes `ward` in the queue and inspector and `by_ward`
+in analytics, which were always empty or "unplaced". Migration `0024_staff_wards`.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
-`DEFAULT_MUNICIPALITY_CODE`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
+`DEFAULT_MUNICIPALITY_CODE`, `SERVICE_AREA_BBOX`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
 `DUPLICATE_TEXT_MODEL`, `DUPLICATE_TEXT_THRESHOLD`, `REPLAY_RAIN_DIR`, and for live rain
 `RAIN_SOURCE_URL`, `RAIN_GRID_CELL_DEG`, `RAIN_INGEST_MINUTES`,
 `RAIN_FEED_MAX_AGE_MINUTES`, for the overview `RAIN_FORECAST_URL`,
