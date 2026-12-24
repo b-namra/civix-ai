@@ -351,7 +351,7 @@ html[data-theme="dark"] .header-actions > button.theme-toggle { background: #1c1
   --color-lime-50: #ffffff; --color-lime-100: #111111; --color-lime-200: #1f1f1f; --color-lime-300: #333333; --color-lime-400: #595959; --color-lime-500: #595959; --color-lime-600: #6b6b6b; --color-lime-700: #6b6b6b; --color-lime-800: #dadada; --color-lime-900: #f5f5f5; --color-lime-950: #ffffff;
 }
 html[data-theme="dark"] .legacy {
-  --color-slate-50: #0a0a0a; --color-slate-100: #f2f2f2; --color-slate-200: #e5e5e5; --color-slate-300: #d4d4d4; --color-slate-400: #a8a8a8; --color-slate-500: #a3a3a3; --color-slate-600: #8a8a8a; --color-slate-700: #7a7a7a; --color-slate-800: #333333; --color-slate-900: #1c1c1c; --color-slate-950: #121212;
+  --color-slate-50: #0a0a0a; --color-slate-100: #f2f2f2; --color-slate-200: #e5e5e5; --color-slate-300: #d4d4d4; --color-slate-400: #a8a8a8; --color-slate-500: #a3a3a3; --color-slate-600: #a3a3a3; --color-slate-700: #9a9a9a; --color-slate-800: #333333; --color-slate-900: #1c1c1c; --color-slate-950: #121212;
   --color-gray-50: #0a0a0a; --color-gray-100: #f2f2f2; --color-gray-200: #e5e5e5; --color-gray-300: #d4d4d4; --color-gray-400: #a8a8a8; --color-gray-500: #a3a3a3; --color-gray-600: #8a8a8a; --color-gray-700: #7a7a7a; --color-gray-800: #333333; --color-gray-900: #1c1c1c; --color-gray-950: #121212;
   --color-cyan-50: #0a0a0a; --color-cyan-100: #f2f2f2; --color-cyan-200: #e5e5e5; --color-cyan-300: #d4d4d4; --color-cyan-400: #a8a8a8; --color-cyan-500: #a3a3a3; --color-cyan-600: #8a8a8a; --color-cyan-700: #7a7a7a; --color-cyan-800: #333333; --color-cyan-900: #1c1c1c; --color-cyan-950: #121212;
   --color-teal-50: #0a0a0a; --color-teal-100: #f2f2f2; --color-teal-200: #e5e5e5; --color-teal-300: #d4d4d4; --color-teal-400: #a8a8a8; --color-teal-500: #a3a3a3; --color-teal-600: #8a8a8a; --color-teal-700: #7a7a7a; --color-teal-800: #333333; --color-teal-900: #1c1c1c; --color-teal-950: #121212;
@@ -398,3 +398,5 @@ html[data-theme="dark"] .palette-fixed {
 html[data-theme="dark"] .status-metric.danger strong { color: #ff6b6b; }
 html[data-theme="dark"] .civic-condition strong { color: #ffd43b; }
 html[data-theme="dark"] .condition-dot { box-shadow: 0 0 0 5px #3a3010; }
+.citizen-preview p, .citizen-preview small, .citizen-preview span { color: var(--muted); }
+html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); border-color: var(--line); }
