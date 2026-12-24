@@ -360,7 +360,7 @@ html[data-theme="dark"] .legacy {
   --color-sky-50: #0a0a0a; --color-sky-100: #f2f2f2; --color-sky-200: #e5e5e5; --color-sky-300: #d4d4d4; --color-sky-400: #a8a8a8; --color-sky-500: #a3a3a3; --color-sky-600: #8a8a8a; --color-sky-700: #7a7a7a; --color-sky-800: #333333; --color-sky-900: #1c1c1c; --color-sky-950: #121212;
   --color-lime-50: #0a0a0a; --color-lime-100: #f2f2f2; --color-lime-200: #e5e5e5; --color-lime-300: #d4d4d4; --color-lime-400: #a8a8a8; --color-lime-500: #a3a3a3; --color-lime-600: #8a8a8a; --color-lime-700: #7a7a7a; --color-lime-800: #333333; --color-lime-900: #1c1c1c; --color-lime-950: #121212;
 }
-.legacy [class*="bg-[#0"], .legacy [class*="bg-[#1"] { background-color: var(--panel) !important; }
+.legacy[class*="bg-[#0"], .legacy[class*="bg-[#1"], .legacy [class*="bg-[#0"], .legacy [class*="bg-[#1"] { background-color: var(--panel) !important; }
 .legacy [class*="border-[#"] { border-color: var(--line) !important; }
 /* Older screens' warning words were light-on-dark; in light mode give them the readable meaning colours. */
 html:not([data-theme="dark"]) .legacy { --color-red-200: #c62828; --color-red-300: #c62828; --color-red-400: #c62828; --color-orange-200: #b8410c; --color-orange-300: #b8410c; --color-amber-200: #7a5a00; --color-amber-300: #7a5a00; --color-amber-400: #7a5a00; }
@@ -390,10 +390,11 @@ html[data-theme="dark"] .palette-fixed {
   --color-green-50: #fafafa; --color-green-100: #f5f5f5; --color-green-200: #e5e5e5; --color-green-300: #d4d4d4; --color-green-400: #a3a3a3; --color-green-500: #6b6b6b; --color-green-600: #525252; --color-green-700: #404040; --color-green-800: #262626; --color-green-900: #171717; --color-green-950: #0a0a0a;
   --color-sky-50: #fafafa; --color-sky-100: #f5f5f5; --color-sky-200: #e5e5e5; --color-sky-300: #d4d4d4; --color-sky-400: #a3a3a3; --color-sky-500: #6b6b6b; --color-sky-600: #525252; --color-sky-700: #404040; --color-sky-800: #262626; --color-sky-900: #171717; --color-sky-950: #0a0a0a;
   --color-lime-50: #fafafa; --color-lime-100: #f5f5f5; --color-lime-200: #e5e5e5; --color-lime-300: #d4d4d4; --color-lime-400: #a3a3a3; --color-lime-500: #6b6b6b; --color-lime-600: #525252; --color-lime-700: #404040; --color-lime-800: #262626; --color-lime-900: #171717; --color-lime-950: #0a0a0a;
-  --color-white: #ffffff;
 }
 
 .eyebrow { color: var(--muted); }
 /* Meaning colours used as text are lighter in dark mode, so they stay readable. */
 :root[data-theme="dark"] { --color-status-closed: #ff6b6b; --color-status-blocked: #ff922b; --color-status-caution: #ffd43b; --color-status-flood: #4dabf7; --red: #ff6b6b; --amber: #ffd43b; }
 html[data-theme="dark"] .status-metric.danger strong { color: #ff6b6b; }
+html[data-theme="dark"] .civic-condition strong { color: #ffd43b; }
+html[data-theme="dark"] .condition-dot { box-shadow: 0 0 0 5px #3a3010; }
