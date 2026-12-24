@@ -1,5 +1,8 @@
 "use client";
 
+import { useLang } from "@/lib/i18n";
+import { lt } from "@/lib/legacy-words";
+
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { signIn, signUp } from "@/lib/api/alerts";
@@ -26,6 +29,7 @@ export function problemText(error: unknown): string {
 
 /** Sign in, or create a citizen account (the server never lets a sign-up pick a role). */
 export function SignInPanel({ onDone, title, reason }: { onDone: () => void; title?: string; reason?: string }) {
+  const lang = useLang();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -60,22 +64,22 @@ export function SignInPanel({ onDone, title, reason }: { onDone: () => void; tit
     } catch (error) { setProblem(problemText(error)); } finally { setBusy(false); }
   };
   return <Card className="flex max-w-md flex-col gap-3">
-    <section aria-label={mode === "in" ? "Sign in" : "Create an account"} className="flex flex-col gap-3">
-      <h2 className="text-lg font-bold">{mode === "in" ? (title ?? "Sign in") : "Create an account"}</h2>
-      <p className="text-sm text-ink-muted">{reason ?? "You need an account for this. A new account here is always a citizen account."}</p>
-      <label className="text-sm font-semibold">Username<input className={`${inputClass} mt-1`} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" aria-invalid={nameProblem ? true : undefined} aria-describedby={nameProblem ? "username-problem" : undefined} />
+    <section aria-label={mode === "in" ? lt(lang, "Sign in") : lt(lang, "Create an account")} className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">{mode === "in" ? (title ?? lt(lang, "Sign in")) : lt(lang, "Create an account")}</h2>
+      <p className="text-sm text-ink-muted">{reason ?? lt(lang, "You need an account for this. A new account here is always a citizen account.")}</p>
+      <label className="text-sm font-semibold">{lt(lang, "Username")}<input className={`${inputClass} mt-1`} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" aria-invalid={nameProblem ? true : undefined} aria-describedby={nameProblem ? "username-problem" : undefined} />
         {nameProblem && <span id="username-problem" role="alert" className="mt-1 block text-sm font-semibold text-status-closed">{nameProblem}</span>}</label>
-      <label className="text-sm font-semibold">Password<input className={`${inputClass} mt-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "in" ? "current-password" : "new-password"} /></label>
-      {signingUp && <label className="text-sm font-semibold">Municipality
+      <label className="text-sm font-semibold">{lt(lang, "Password")}<input className={`${inputClass} mt-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "in" ? "current-password" : "new-password"} /></label>
+      {signingUp && <label className="text-sm font-semibold">{lt(lang, "Municipality")}
         <select className={`${inputClass} mt-1`} value={municipality} onChange={(e) => { chosenByPerson.current = true; setMunicipality(e.target.value); }}>
-          <option value="" disabled>{municipalities.isPending ? "Loading municipalities…" : "Choose your municipality"}</option>
+          <option value="" disabled>{municipalities.isPending ? lt(lang, "Loading municipalities…") : lt(lang, "Choose your municipality")}</option>
           {choices.map((m) => <option key={m.code} value={m.code}>{shortMunicipalityName(m.name)}</option>)}
         </select>
-        <span className="mt-1 block text-xs font-normal text-ink-muted">{municipalities.isError ? "Could not load the list of municipalities. Check your connection and try again." : "We preselect it from your location if you allow it. You can change it."}</span>
+        <span className="mt-1 block text-xs font-normal text-ink-muted">{municipalities.isError ? lt(lang, "Could not load the list of municipalities. Check your connection and try again.") : lt(lang, "We preselect it from your location if you allow it. You can change it.")}</span>
       </label>}
-      {problem && <p role="alert" className="text-sm font-semibold text-status-closed">{problem}</p>}
-      <Button busy={busy} disabled={username.trim().length < 3 || !password || nameProblem !== null || (signingUp && !municipality)} onClick={submit}>{mode === "in" ? "Sign in" : "Create account"}</Button>
-      <Button variant="ghost" onClick={() => { setMode(mode === "in" ? "up" : "in"); setProblem(undefined); }}>{mode === "in" ? "Create a new account" : "I already have an account"}</Button>
+      {problem && <p role="alert" className="text-sm font-semibold text-status-closed">{lt(lang, problem)}</p>}
+      <Button busy={busy} disabled={username.trim().length < 3 || !password || nameProblem !== null || (signingUp && !municipality)} onClick={submit}>{mode === "in" ? lt(lang, "Sign in") : lt(lang, "Create account")}</Button>
+      <Button variant="ghost" onClick={() => { setMode(mode === "in" ? "up" : "in"); setProblem(undefined); }}>{mode === "in" ? lt(lang, "Create a new account") : lt(lang, "I already have an account")}</Button>
     </section>
   </Card>;
 }
