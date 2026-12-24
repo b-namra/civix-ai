@@ -230,7 +230,7 @@ export function RideApp() {
     </p>)}
   </section>;
 
-  return <div className={`fixed inset-0 overflow-hidden ${dark ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"}`}>
+  return <div className={`palette-fixed fixed inset-0 overflow-hidden ${dark ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"}`}>
     <RideMap theme={theme} routes={mapRoutes} proposed={screen === "navigate" ? proposal?.route?.geometry.coordinates : undefined}
       closureLines={closureLines} closures={closureIcons}
       origin={showStops ? toCoord(screen === "navigate" ? undefined : from) : undefined}

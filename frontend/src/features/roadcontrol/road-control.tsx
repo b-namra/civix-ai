@@ -234,7 +234,7 @@ export function RoadControlScreen() {
         <fieldset className="space-y-2">
           <legend className="text-sm font-bold">{t("rcStepWhat")}</legend>
           <div role="radiogroup" aria-label={t("rcStepWhat")} className="grid grid-cols-3 gap-1">
-            {([["CLOSED", "rcClosed"], ["ONE_WAY", "rcOneWay"], ["SLOW", "rcCaution"]] as const).map(([v, w]) => <button key={v} type="button" role="radio" aria-checked={what === v} onClick={() => { setWhat(v); setDir(null); }} className={`${button} ${what === v ? "border-slate-900 bg-slate-900 text-white" : "border-line"}`}>{t(w)}</button>)}
+            {([["CLOSED", "rcClosed"], ["ONE_WAY", "rcOneWay"], ["SLOW", "rcCaution"]] as const).map(([v, w]) => <button key={v} type="button" role="radio" aria-checked={what === v} onClick={() => { setWhat(v); setDir(null); }} className={`${button} ${what === v ? "!border-slate-900 !bg-slate-900 !text-white" : "border-line"}`}>{t(w)}</button>)}
           </div>
           {what === "ONE_WAY" && <p className="text-xs text-ink-muted">{dir ? t("rcTowards", { place: towards ?? "" }) : t("rcOneWayPick")}</p>}
           {fieldErr("direction")}
@@ -250,7 +250,7 @@ export function RoadControlScreen() {
         <fieldset className="space-y-1">
           <legend className="text-sm font-bold">{t("rcStepUntil")}</legend>
           <div role="radiogroup" aria-label={t("rcStepUntil")} className="grid grid-cols-3 gap-1">
-            {UNTIL.map((u) => <button key={u} type="button" role="radio" aria-checked={until === u} onClick={() => setUntil(u)} className={`${button} ${until === u ? "border-slate-900 bg-slate-900 text-white" : "border-line"}`}>{t(UNTIL_WORD[u])}</button>)}
+            {UNTIL.map((u) => <button key={u} type="button" role="radio" aria-checked={until === u} onClick={() => setUntil(u)} className={`${button} ${until === u ? "!border-slate-900 !bg-slate-900 !text-white" : "border-line"}`}>{t(UNTIL_WORD[u])}</button>)}
           </div>
           {until === "pick" && <input aria-label={t("rcUPick")} type="datetime-local" className={input} value={picked} onChange={(e) => setPicked(e.target.value)} />}
           {endIso && until !== "pick" && <p className="text-xs text-ink-muted">{whenWords(endIso, now)}</p>}
@@ -268,7 +268,7 @@ export function RoadControlScreen() {
           {metres > 1000 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmLong} onChange={(e) => setConfirmLong(e.target.checked)} />{t("rcLongConfirm", { m: Math.round(metres) })}</label>}
           {fieldErr("long")}
           {saveError && <p role="alert" className="text-sm text-status-closed">{saveError}</p>}
-          <button type="button" disabled={busy} onClick={save} className={`${button} w-full border-slate-900 bg-slate-900 text-white`}>{busy ? t("rcSaving") : t("rcSave")}</button>
+          <button type="button" disabled={busy} onClick={save} className={`${button} w-full !border-slate-900 !bg-slate-900 !text-white`}>{busy ? t("rcSaving") : t("rcSave")}</button>
         </div>}
         {!sentence && saveError && <p role="alert" className="text-sm text-status-closed">{saveError}</p>}
       </section>}
