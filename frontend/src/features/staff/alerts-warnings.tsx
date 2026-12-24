@@ -50,7 +50,7 @@ export function AlertsWarnings() {
             <strong className="min-w-0 flex-1">{a.text[lang].headline || a.text.en.headline}</strong>
             <span className="text-xs text-ink-muted">{a.severity} · {a.area.kind === "WARD" ? `${t("aaWard")} ${a.area.name ?? ""}` : a.area.name ?? a.area.kind}</span>
             <Button variant="ghost" onClick={() => setEditing(editing !== "new" && editing?.id === a.id ? null : a)}>{t("aaEdit")}</Button></div>
-          <p className="mt-0.5 text-xs text-ink-muted">{a.sent_at ? `${when(a.sent_at)}` : a.send_at ? `${t("aaSCHEDULED")} ${when(a.send_at)}` : when(a.created_at)} → {when(a.expires_at)}{a.delivery ? ` · ${t("aaSent", { n: a.delivery.people })}` : ""}</p>
+          <p className="mt-0.5 text-xs text-ink-muted">{a.sent_at ? `${when(a.sent_at)}` : a.send_at ? `${t("aaSCHEDULED")} ${when(a.send_at)}` : when(a.created_at)} → {when(a.expires_at)}{a.delivery?.people != null ? ` · ${a.delivery.people === 1 ? t("aaSentOne") : t("aaSent", { n: a.delivery.people })}` : ""}</p>
           {editing !== "new" && editing?.id === a.id && <div className="mt-3 border-t border-line pt-3"><AlertForm alert={a} onChanged={() => changed()} onClose={() => setEditing(null)} /></div>}
         </li>)}</ul>}
     </Card>

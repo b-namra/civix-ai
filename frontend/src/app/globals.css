@@ -400,3 +400,5 @@ html[data-theme="dark"] .civic-condition strong { color: #ffd43b; }
 html[data-theme="dark"] .condition-dot { box-shadow: 0 0 0 5px #3a3010; }
 .citizen-preview p, .citizen-preview small, .citizen-preview span { color: var(--muted); }
 html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); border-color: var(--line); }
+/* Very narrow phones: the logo alone, so the menu has room. */
+@media (max-width: 420px) { .app-header .app-brand strong { display: none; } }

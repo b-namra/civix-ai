@@ -71,6 +71,7 @@ export const OFFICIAL_WORDS = {
   aaEndReason: { en: "Why is it ending?", ne: "किन समाप्त गर्दै हुनुहुन्छ?" },
   aaNotifyAgain: { en: "Send the changed version to people again", ne: "परिवर्तित संस्करण फेरि पठाउनुहोस्" },
   aaSent: { en: "Sent to {n} people.", ne: "{n} जनालाई पठाइयो।" },
+  aaSentOne: { en: "Sent to 1 person.", ne: "१ जनालाई पठाइयो।" },
   aaScheduled: { en: "Scheduled.", ne: "तालिकामा राखियो।" },
   aaEnded: { en: "The alert was ended.", ne: "सूचना समाप्त गरियो।" },
   aaSaved: { en: "Saved.", ne: "सुरक्षित भयो।" },

@@ -113,7 +113,7 @@ export function AlertForm({ alert, draft, onChanged, onClose }: { alert?: AreaAl
     let target = current;
     target = target ? await editAreaAlert(target.id, input) : await createAreaAlert(input);
     const sentAlert = await sendAreaAlert(target.id, input.send_at ?? undefined);
-    return { alert: sentAlert, text: sentAlert.status === "SCHEDULED" ? t("aaScheduled") : t("aaSent", { n: sentAlert.delivery?.people ?? 0 }) };
+    return { alert: sentAlert, text: sentAlert.status === "SCHEDULED" ? t("aaScheduled") : (sentAlert.delivery?.people === 1 ? t("aaSentOne") : t("aaSent", { n: sentAlert.delivery?.people ?? 0 })) };
   });
   const end = () => run(async () => ({ alert: await endAreaAlert(current!.id, endReason.trim()), text: t("aaEnded") }));
 
