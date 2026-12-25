@@ -402,3 +402,17 @@ html[data-theme="dark"] .condition-dot { box-shadow: 0 0 0 5px #3a3010; }
 html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); border-color: var(--line); }
 /* Very narrow phones: the logo alone, so the menu has room. */
 @media (max-width: 420px) { .app-header .app-brand strong { display: none; } }
+
+/* Photo AI in the staff inspector: the photo upright, boxes drawn over it as fractions of its size. */
+.photo-ai-card { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.photo-ai-card:last-child { border-bottom: 0; }
+.photo-ai-frame { position: relative; width: 100%; line-height: 0; border-radius: 8px; overflow: hidden; background: var(--panel-raised); }
+.photo-ai-frame img { display: block; width: 100%; height: auto; image-orientation: from-image; }
+.photo-ai-box { position: absolute; box-sizing: border-box; border: 2px solid #ffd43b; box-shadow: 0 0 0 1px rgba(0,0,0,.75), inset 0 0 0 1px rgba(0,0,0,.55); pointer-events: none; }
+.photo-ai-box.is-crack { border-style: dashed; border-color: #ffffff; }
+.photo-ai-tag { position: absolute; left: -2px; bottom: 100%; padding: 2px 6px; background: #111; color: #fff; font-size: 12px; font-weight: 700; line-height: 1.4; white-space: nowrap; border-radius: 4px 4px 0 0; }
+.photo-ai-box.tag-inside .photo-ai-tag { bottom: auto; top: 0; border-radius: 0 0 4px 0; }
+.photo-ai-summary { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-raised); font-size: 13px; }
+.photo-ai-summary strong { font-size: 12px; color: var(--muted); }
+.photo-ai-summary p, .photo-ai-summary small { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.photo-ai-summary ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; color: var(--text); }

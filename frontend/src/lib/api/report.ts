@@ -1,6 +1,7 @@
 import serviceArea from "@/lib/service-area.json";
 import { apiRequest } from "./http";
 import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, uploadMediaAsset } from "./client";
+import { uprightPhoto } from "./upright-photo";
 import { officialToken } from "./road-updates";
 
 /**
@@ -73,7 +74,7 @@ export function photoProblem(file: File): string | null {
 
 /** Upload a report photo, with an error a person can act on. */
 export async function uploadReportPhoto(file: File): Promise<string> {
-  try { return await uploadMediaAsset(file); }
+  try { return await uploadMediaAsset(await uprightPhoto(file)); }
   catch (error) {
     const why = error instanceof Error && error.message ? ` (${error.message})` : "";
     throw new ReportError(`The photo could not be uploaded${why}. Check your connection and try again.`, "photo");
