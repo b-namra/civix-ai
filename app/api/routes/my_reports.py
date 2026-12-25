@@ -25,7 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from geoalchemy2.shape import to_shape
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.core_models import IncidentObservation, MediaAsset, ObservationMedia
@@ -119,12 +119,15 @@ async def my_reports(
     }
     found = rows.all()
     ids = [observation.id for observation, _ in found]
-    counted = await session.execute(
-        select(ObservationMedia.observation_id, func.count())
-        .where(ObservationMedia.observation_id.in_(ids))
-        .group_by(ObservationMedia.observation_id)
-    )
-    photo_counts: dict[Any, int] = {obs_id: int(n) for obs_id, n in counted.all()}
+    photo_order: dict[Any, list[str]] = {}
+    for obs_id, media_id in (
+        await session.execute(
+            select(ObservationMedia.observation_id, ObservationMedia.media_asset_id)
+            .where(ObservationMedia.observation_id.in_(ids))
+            .order_by(ObservationMedia.position)
+        )
+    ).all():
+        photo_order.setdefault(obs_id, []).append(str(media_id))
     assessments: dict[Any, list[PhotoAssessment]] = {}
     for row in (
         await session.execute(
@@ -165,9 +168,10 @@ async def my_reports(
                 "road_status": verdicts[stretch] if stretch is not None else None,
                 "road_condition": road.condition.value if road else None,
                 "photo_ai": photo_ai_view(
-                    photo_counts.get(observation.id, 0),
+                    len(photo_order.get(observation.id, [])),
                     assessments.get(observation.id, []),
                     off_reason,
+                    photo_order.get(observation.id),
                 ),
             }
         )

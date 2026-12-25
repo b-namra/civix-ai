@@ -446,6 +446,7 @@ async def inspector(
                     len(photos.get(observation.id, [])),
                     assessments.get(observation.id, []),
                     off_reason,
+                    [p["media_asset_id"] for p in photos.get(observation.id, [])],
                 ),
                 "ai_analysis": ai,
                 "grouping": {

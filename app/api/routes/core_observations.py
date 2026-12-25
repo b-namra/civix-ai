@@ -25,6 +25,7 @@ from app.domain.models import Observation
 from app.infrastructure.database import get_db
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
+from app.photoai.trigger import request_photo_check
 from app.roadevidence.linking import (
     RoadLink,
     condition_for,
@@ -159,6 +160,8 @@ async def create_observation(
         payload={"observation_id": str(observation.id)},
     )
     await session.commit()
+    if payload.media_asset_ids and any(a.processing_state == "UPLOADED" for a in found):
+        request_photo_check()  # don't wait for the timer; it stays as the backup
 
     # The civic report is stored whatever happens next; the road report is extra.
     condition = condition_for(payload.category_suggested, payload.road_condition)

@@ -207,11 +207,43 @@ caller's civic reports, each with its incident and its road:
 Each row also has `photo_ai`: `null` with no photos;
 `{"status": "not_assessed", "reason": "CIVIX_DAMAGE_MODEL is not set", "photos": 1}`
 when photo AI is off; `{"status": "pending", "photos": 1}` before the worker
-has looked; and when it has:
-`{"status": "assessed", "model_version": "...", "detections": [{"class": "pothole",
-"confidence": 0.81, "box": [x1, y1, x2, y2]}], "road_condition": "DIFFICULT",
-"photos": 1, "photos_assessed": 1}` (boxes are fractions of the photo's width and
-height; `failed` means the photo was never uploaded or couldn't be read).
+has looked; and when it has (here a report with two photos):
+
+```json
+{"status": "assessed",
+ "model_version": "general_v1_small+3f2a9c1e0b7d",
+ "detections": [
+   {"class": "pothole", "category": "road_damage", "confidence": 0.81,
+    "box": [0.12, 0.40, 0.31, 0.58], "media_asset_id": "7b1e0c52-..."}
+ ],
+ "road_condition": "DIFFICULT",
+ "photos": 2,
+ "photos_assessed": 2,
+ "per_photo": [
+   {"media_asset_id": "7b1e0c52-...", "position": 0, "status": "assessed",
+    "road_condition": "DIFFICULT",
+    "detections": [
+      {"class": "pothole", "category": "road_damage", "confidence": 0.81,
+       "box": [0.12, 0.40, 0.31, 0.58], "media_asset_id": "7b1e0c52-..."}
+    ]},
+   {"media_asset_id": "c04d9a11-...", "position": 1, "status": "assessed",
+    "road_condition": null, "detections": []}
+ ]}
+```
+
+- `per_photo` (new): one entry per photo that has a result, in the report's photo
+  order. `position` is the photo's place in the report (0 is the first photo sent);
+  `media_asset_id` is the id from `POST /media/uploads`. Draw each entry's boxes on
+  its own photo. A photo not looked at yet has no entry.
+- `detections`: the report's strongest boxes across all its photos (at most 10), each
+  now with `media_asset_id`, the photo it is on.
+- Boxes are `[x1, y1, x2, y2]` as fractions of the photo's width and height, the
+  photo turned upright as people see it (EXIF rotation applied).
+- `status` per photo: `assessed`, or `failed` (never uploaded, or couldn't be read).
+  `road_condition` is set only when that photo counted for the road the report is on.
+- Results stored before this change read the same way: their boxes get
+  `media_asset_id` from the photo they were stored for.
+
 `POST /observations` answers with the same `photo_ai` field (never `assessed` yet).
 
 `road_status` is the road's verdict now; `status` is the rules' word (`CLOSED`,

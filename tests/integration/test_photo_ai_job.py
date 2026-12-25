@@ -114,6 +114,7 @@ async def test_a_photo_is_assessed_stored_and_passed_to_road_evidence(world: Wor
             "category": "road_damage",  # its report category (photo AI contract 2.0)
             "confidence": 0.9,
             "box": [0.4, 0.4, 0.6, 0.6],
+            "media_asset_id": photo,  # the photo the box is on
         }
     ]
 

@@ -223,8 +223,9 @@ class Settings(BaseSettings):
     #: Photo AI: path to a road-damage detector exported to ONNX (never in git). Unset:
     #: photo AI is off and reports say their photos were not assessed.
     civix_damage_model: str | None = None
-    #: Detections weaker than this are dropped.
-    photo_ai_min_confidence: float = 0.25
+    #: Detections at or below this score are dropped. Unset: the model's own
+    #: ``recommended_min_confidence`` from its ``.json``, else 0.25.
+    photo_ai_min_confidence: float | None = None
     #: Boxes of one class that overlap more than this are merged (Ultralytics' default).
     photo_ai_nms_iou: float = 0.7
     #: How often the worker looks for new report photos, and how many per run.

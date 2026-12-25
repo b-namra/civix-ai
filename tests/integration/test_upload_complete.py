@@ -91,3 +91,34 @@ async def test_another_municipalitys_upload_is_not_found(world: World, s3: FakeS
     url = f"/api/v1/media/uploads/{upload['media_asset_id']}/complete"
     assert (await world.client.post(url, headers=theirs)).status_code == 404
     assert (await world.client.post(url)).status_code == 401
+
+
+async def test_a_photo_finished_after_its_report_starts_the_photo_check(
+    world: World, s3: FakeS3, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(media, "request_photo_check", lambda: calls.append(1))
+    citizen = await world.token(UserRole.CITIZEN)
+    alone = await _start(world, citizen, len(JPEG))  # in no report
+    s3.put(await _key(world, alone["media_asset_id"]), "image/jpeg", JPEG)
+    url = f"/api/v1/media/uploads/{alone['media_asset_id']}/complete"
+    assert (await world.client.post(url, headers=citizen)).status_code == 200
+    assert calls == []  # no report yet: the report starts the check
+
+    photo = await _start(world, citizen, len(JPEG))
+    report = await world.client.post(
+        "/api/v1/observations",
+        json={
+            "latitude": LAT,
+            "longitude": 85.303,
+            "observed_at": datetime.now(UTC).isoformat(),
+            "media_asset_ids": [photo["media_asset_id"]],
+        },
+        headers=citizen | {"X-Forwarded-For": "198.51.100.78"},
+    )
+    assert report.status_code == 202, report.text
+    s3.put(await _key(world, photo["media_asset_id"]), "image/jpeg", JPEG)
+    done = await world.client.post(
+        f"/api/v1/media/uploads/{photo['media_asset_id']}/complete", headers=citizen
+    )
+    assert done.status_code == 200 and calls == [1]
