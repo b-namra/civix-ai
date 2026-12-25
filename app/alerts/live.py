@@ -27,9 +27,12 @@ CHANNEL = "civix:alerts"
 
 
 class AlertHub:
-    def __init__(self, client: Any | None = None) -> None:
-        #: A redis.asyncio client, or None to stay in this process.
+    def __init__(self, client: Any | None = None, listen_client: Any | None = None) -> None:
+        #: A redis.asyncio client for publishing (short timeouts), or None to stay in
+        #: this process.
         self.client = client
+        #: For the long-lived listener, which may wait for messages without a timeout.
+        self.listen_client = listen_client or client
         self._users: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._trips: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._listener: asyncio.Task[None] | None = None
@@ -88,7 +91,7 @@ class AlertHub:
 
     async def _listen(self) -> None:
         while True:
-            pubsub = self.client.pubsub()  # type: ignore[union-attr]
+            pubsub = self.listen_client.pubsub()  # type: ignore[union-attr]
             try:
                 await pubsub.subscribe(CHANNEL)
                 async for message in pubsub.listen():
@@ -110,9 +113,12 @@ class AlertHub:
 def build_hub() -> AlertHub:
     if settings.alert_stream_store == "memory":
         return AlertHub()
-    import redis.asyncio as redis
+    from app.infrastructure.redis_clients import listener_client, request_client
 
-    return AlertHub(redis.from_url(settings.redis_url, decode_responses=True))  # type: ignore[no-untyped-call]
+    return AlertHub(
+        request_client(settings.redis_url, decode_responses=True),
+        listen_client=listener_client(settings.redis_url, decode_responses=True),
+    )
 
 
 _hub: AlertHub | None = None

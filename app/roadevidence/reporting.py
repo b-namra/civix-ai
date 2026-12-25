@@ -97,9 +97,10 @@ class RedisRateLimiter:
 
     @classmethod
     def from_url(cls, url: str) -> RedisRateLimiter:
-        import redis.asyncio as redis
+        from app.infrastructure.redis_clients import request_client
 
-        return cls(redis.from_url(url))  # type: ignore[no-untyped-call]
+        # Short timeouts: a Redis that stops answering counts as down, not a long wait.
+        return cls(request_client(url))
 
     async def hit(self, key: str, limit: int, window_seconds: int) -> int | None:
         name = f"{self.prefix}:{key}"

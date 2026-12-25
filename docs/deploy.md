@@ -171,5 +171,9 @@ folder. Without the file the replay still runs and says the rain is not loaded.
   `CIVIX_DAMAGE_MODEL=/models/<file>.onnx` (see `docs/photo-ai.md`); unset, reports say
   their photos were not assessed.
 * Pin the image versions (`minio/minio`, `minio/mc`) to releases you have tested.
+* If Redis stops answering, requests that use it (report and sign-in limits, live
+  trips, live alerts) give up after `REDIS_REQUEST_TIMEOUT_SECONDS` (1 s) and answer
+  as they do when Redis is down, instead of waiting. Live streams and the worker keep
+  their own settings.
 
 The security checklist for this setup is in `docs/security-checklist.md`.

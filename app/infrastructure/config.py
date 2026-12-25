@@ -83,6 +83,9 @@ class Settings(BaseSettings):
         default_factory=lambda: ["image/jpeg", "image/png", "video/mp4"]
     )
     redis_url: str = "redis://localhost:6379/0"
+    #: How long a web request waits for Redis to connect, and then to answer, before
+    #: it treats Redis as down (rate limits, trips, live alerts). No retries.
+    redis_request_timeout_seconds: float = 1.0
     s3_endpoint_url: str = "http://localhost:9000"
     s3_bucket_private: str = "civix-private"
     s3_bucket_public: str = "civix-public"
