@@ -136,6 +136,25 @@ async def test_a_photo_is_assessed_stored_and_passed_to_road_evidence(world: Wor
     assert view["detections"][0]["class"] == "pothole"
 
 
+async def test_a_crack_photo_is_stored_as_road_damage_but_gives_no_road_evidence(
+    world: World,
+) -> None:
+    citizen = await _citizen(world)
+    photo = await _photo(world)
+    await _report(world, citizen, [photo], 7)
+    board = world.service.evidence_board
+    outcome = await assess_pending(world.factory, FakeDetector("crack", 0.95), _fetch, board)
+    assert (outcome.assessed, outcome.to_road) == (1, 0)
+    async with world.factory() as db:
+        [row] = (await db.execute(select(PhotoAssessment))).scalars().all()
+    assert row.status == "ASSESSED" and row.road_condition is None
+    assert row.detections[0]["class"] == "crack"
+    assert row.detections[0]["category"] == "road_damage"
+    result = await board.assess(BC)
+    assert not {r.code for r in result.reasons} & {"PHOTO_PARTIAL", "PHOTO_CONFIRMED"}
+    assert result.status.value == "UNKNOWN"  # the road has no evidence at all
+
+
 async def test_twenty_photos_of_a_fallen_tree_never_close_the_road(world: World) -> None:
     citizen = await _citizen(world)
     for n in range(4):

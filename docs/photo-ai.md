@@ -16,12 +16,29 @@ are in this repository (`.gitignore` refuses `models/`, `*.onnx` and `*.pt`).
   recorded as `FAILED`.
 * If the report is linked to a road and the strongest detection means something
   for getting through (`CLASS_CONDITION` in `app/photoai/jobs.py`: pothole and
-  alligator crack are "difficult", a fallen tree "impassable"; cracks say
+  alligator crack are "difficult", a fallen tree "impassable"; other cracks say
   nothing), it goes to road evidence as a photo-model result. The usual rules
   apply: photo weight is capped, and photos alone never make a road
   `LIKELY_BLOCKED`, so one photo can never close a road. Only an official closure
   removes a road from routing.
 * Detections weaker than `PHOTO_AI_MIN_CONFIDENCE` (0.25) are dropped.
+
+## The final damage model: `pothole` and `crack`
+
+The final model has two classes, `pothole` and `crack`. It is a contract 1.0 model:
+leave `contract_version` out of its `best.json`, or the worker refuses it (a 2.0
+model must have the six classes below).
+
+| class | stored as | road evidence |
+| --- | --- | --- |
+| `pothole` | `road_damage` | "difficult", as before |
+| `crack` | `road_damage` | none |
+
+A crack alone doesn't stop traffic, so a `crack` photo is stored and shown with the
+report as road damage but adds nothing to the road's evidence: it never makes a road
+"difficult", and never helps make one look blocked. When a photo has both, the
+pothole counts, even if the crack is the stronger detection. Pothole photos are
+judged as before: photo weight is capped, and photos alone never block a road.
 
 ## Categories and contract 2.0
 
