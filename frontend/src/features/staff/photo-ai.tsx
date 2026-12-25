@@ -1,6 +1,27 @@
 /* eslint-disable @next/next/no-img-element -- signed photo links change, so next/image cannot optimise them */
 import type { PhotoAi, PhotoDetection } from "@/lib/api/staff-photos";
 
+/** What photo AI said about one photo. */
+export interface PhotoView { status: "assessed" | "failed" | "pending" | "not_assessed"; detections: PhotoDetection[]; road_condition: string | null; model_version: string | null }
+
+/**
+ * One photo's result from a report's photo_ai: its own per_photo entry, matched by media_asset_id.
+ * No entry yet: "still checking" (or "off" when photo AI is off). Boxes from the combined
+ * detections list are used only when they name this photo.
+ */
+export function photoView(ai: PhotoAi | null | undefined, mediaAssetId: string): PhotoView | null {
+  if (!ai) return null;
+  const model_version = ai.model_version ?? null;
+  if (ai.status === "not_assessed") return { status: "not_assessed", detections: [], road_condition: null, model_version };
+  const entry = ai.per_photo?.find((p) => p.media_asset_id === mediaAssetId);
+  if (entry) return { status: entry.status, detections: entry.detections ?? [], road_condition: entry.road_condition ?? null, model_version };
+  if (ai.per_photo) return { status: "pending", detections: [], road_condition: null, model_version };
+  // An older answer without per_photo: only boxes that say which photo they are on.
+  const mine = (ai.detections ?? []).filter((d) => d.media_asset_id === mediaAssetId);
+  if (mine.length > 0) return { status: "assessed", detections: mine, road_condition: null, model_version };
+  return { status: ai.status === "failed" ? "failed" : "pending", detections: [], road_condition: null, model_version };
+}
+
 type Lang = "en" | "ne";
 
 const WORDS = {
@@ -13,7 +34,6 @@ const WORDS = {
   crackNote: { en: "A crack counts as road damage but does not change the road's status.", ne: "चर्काइलाई सडक क्षति मानिन्छ, तर यसले सडकको अवस्था बदल्दैन।" },
   roadNote: { en: "Photo AI never closes or blocks a road by itself. Staff decide.", ne: "फोटो AI आफैँले कहिल्यै सडक बन्द गर्दैन। निर्णय कर्मचारीले गर्छन्।" },
   roadHint: { en: "Counted as one piece of road evidence:", ne: "सडक प्रमाणको एउटा अंशको रूपमा गनिएको:" },
-  manyPhotos: { en: "Boxes are shown when a report has one photo.", ne: "रिपोर्टमा एउटा मात्र फोटो हुँदा बक्स देखाइन्छ।" },
   model: { en: "Model", ne: "मोडेल" },
 } as const;
 
@@ -70,19 +90,19 @@ export function PhotoWithBoxes({ url, alt, detections, lang }: { url: string; al
   );
 }
 
-/** What photo AI said about one report's photos, labelled as automatic advice. */
-export function PhotoAiSummary({ ai, lang, boxesShown }: { ai: PhotoAi; lang: Lang; boxesShown: boolean }) {
+/** What photo AI said about one photo, labelled as automatic advice. */
+export function PhotoAiSummary({ view, lang }: { view: PhotoView; lang: Lang }) {
   const say = (key: keyof typeof WORDS) => WORDS[key][lang];
-  const found = ai.status === "assessed" ? ai.detections ?? [] : [];
+  const found = view.status === "assessed" ? view.detections : [];
   const hasCrack = found.some((d) => d.class.toLowerCase() === "crack");
-  const condition = ai.road_condition ? CONDITION_WORDS[ai.road_condition]?.[lang] ?? ai.road_condition.toLowerCase() : null;
+  const condition = view.road_condition ? CONDITION_WORDS[view.road_condition]?.[lang] ?? view.road_condition.toLowerCase() : null;
   return (
-    <div className="photo-ai-summary" data-testid="photo-ai-summary" data-status={ai.status}>
+    <div className="photo-ai-summary" data-testid="photo-ai-summary" data-status={view.status}>
       <strong>{say("title")}</strong>
-      {ai.status === "pending" && <p>{say("pending")}</p>}
-      {ai.status === "not_assessed" && <p>{say("off")}</p>}
-      {ai.status === "failed" && <p>{say("failed")}</p>}
-      {ai.status === "assessed" && found.length === 0 && <p>{say("none")}</p>}
+      {view.status === "pending" && <p>{say("pending")}</p>}
+      {view.status === "not_assessed" && <p>{say("off")}</p>}
+      {view.status === "failed" && <p>{say("failed")}</p>}
+      {view.status === "assessed" && found.length === 0 && <p>{say("none")}</p>}
       {found.length > 0 && (
         <ul>
           {found.slice(0, 5).map((d, index) => (
@@ -92,11 +112,10 @@ export function PhotoAiSummary({ ai, lang, boxesShown }: { ai: PhotoAi; lang: La
           ))}
         </ul>
       )}
-      {found.length > 0 && !boxesShown && ai.photos > 1 && <p>{say("manyPhotos")}</p>}
       {hasCrack && <p>{say("crackNote")}</p>}
       {condition && <p>{say("roadHint")} {condition}</p>}
       <p>{say("roadNote")}</p>
-      {ai.model_version && <small>{say("model")}: {ai.model_version}</small>}
+      {view.model_version && <small>{say("model")}: {view.model_version}</small>}
     </div>
   );
 }

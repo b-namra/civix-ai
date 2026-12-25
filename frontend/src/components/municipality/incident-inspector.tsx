@@ -8,7 +8,7 @@ import { useWorkspace } from "@/app/providers";
 import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, assignIncident, changeIncidentVisibility, draftApproveAndPublishAlert, isDemoData, resolveIncident, reviewIncident, startIncidentWork, uploadMediaAsset } from "@/lib/api/client";
 import { reasonOk, splitReport } from "@/lib/api/duplicates";
 import { allPhotos, getInspectorReports, setPhotoPublic } from "@/lib/api/staff-photos";
-import { PhotoAiSummary, PhotoWithBoxes } from "@/features/staff/photo-ai";
+import { PhotoAiSummary, PhotoWithBoxes, photoView } from "@/features/staff/photo-ai";
 import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
 import { PlaceText } from "@/components/ui/place-text";
@@ -91,9 +91,9 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
         {photoQuery.isError && <p className="policy-note" role="status">{t("insPhotosFailed")}</p>}
         {photoQuery.isSuccess && photos.length === 0 && <p className="policy-note">{t("insNoPhotos")}</p>}
         <p className="policy-note" style={{ marginTop: 0 }}>{t("insShowPublicHelp")}</p>
-        {photos.map((photo) => { const report = photoQuery.data?.find((r) => r.observation_id === photo.observationId); const ai = report?.photo_ai ?? null; const boxes = ai?.status === "assessed" && report?.photos.length === 1 ? ai.detections ?? [] : []; return <div key={photo.media_asset_id} className="photo-ai-card">
+        {photos.map((photo) => { const report = photoQuery.data?.find((r) => r.observation_id === photo.observationId); const view = photoView(report?.photo_ai, photo.media_asset_id); const boxes = view?.status === "assessed" ? view.detections : []; return <div key={photo.media_asset_id} className="photo-ai-card" data-media-asset-id={photo.media_asset_id}>
           {photo.url ? <PhotoWithBoxes url={photo.url} alt={t("insPhotos")} detections={boxes} lang={lang} /> : <FileImage />}
-          {ai && <PhotoAiSummary ai={ai} lang={lang} boxesShown={boxes.length > 0} />}
+          {view && <PhotoAiSummary view={view} lang={lang} />}
           <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, fontSize: 14 }}>
             <input type="checkbox" role="switch" checked={photo.shown_publicly} disabled={!canPublish} aria-label={t("insShowPublic")} style={{ width: 22, height: 22 }}
               onChange={(event) => { const show = event.target.checked; void execute(setPhotoPublic(incident.id, photo.media_asset_id, show).then(() => photoQuery.refetch()), show ? t("insMsgPhotoOn") : t("insMsgPhotoOff")); }} />

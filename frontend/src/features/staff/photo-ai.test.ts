@@ -18,3 +18,38 @@ describe("photo AI display", () => {
     expect(percent(0.5953)).toBe("60%");
   });
 });
+
+import { photoView } from "./photo-ai";
+import { allPhotos, type PhotoAi } from "@/lib/api/staff-photos";
+
+const pothole = { class: "pothole", category: "road_damage", confidence: 0.81, box: [0.1, 0.4, 0.3, 0.6], media_asset_id: "a" };
+const twoPhotos: PhotoAi = {
+  status: "assessed", photos: 3, model_version: "m1", detections: [pothole],
+  per_photo: [
+    { media_asset_id: "b", position: 1, status: "assessed", road_condition: null, detections: [] },
+    { media_asset_id: "a", position: 0, status: "assessed", road_condition: "DIFFICULT", detections: [pothole] },
+  ],
+};
+
+describe("photo AI per photo", () => {
+  it("gives each photo its own boxes or nothing found", () => {
+    expect(photoView(twoPhotos, "a")).toEqual({ status: "assessed", detections: [pothole], road_condition: "DIFFICULT", model_version: "m1" });
+    expect(photoView(twoPhotos, "b")).toMatchObject({ status: "assessed", detections: [] });
+  });
+  it("says still checking for a photo with no entry", () => {
+    expect(photoView(twoPhotos, "c")).toMatchObject({ status: "pending", detections: [] });
+  });
+  it("never puts combined boxes on another photo", () => {
+    const old: PhotoAi = { status: "assessed", photos: 2, detections: [pothole, { ...pothole, media_asset_id: undefined }] };
+    expect(photoView(old, "a")?.detections).toEqual([pothole]);
+    expect(photoView(old, "b")).toMatchObject({ status: "pending", detections: [] });
+  });
+  it("says off when photo AI is off", () => {
+    expect(photoView({ status: "not_assessed", photos: 1, reason: "x" }, "a")?.status).toBe("not_assessed");
+  });
+  it("orders photos by their position in the report", () => {
+    const photo = (id: string) => ({ media_asset_id: id, url: null, mime_type: "image/jpeg", shown_publicly: false });
+    const list = allPhotos([{ observation_id: "o", description: null, photos: [photo("b"), photo("c"), photo("a")], photo_ai: twoPhotos }]);
+    expect(list.map((p) => p.media_asset_id)).toEqual(["a", "b", "c"]);
+  });
+});

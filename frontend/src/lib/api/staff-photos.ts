@@ -3,7 +3,9 @@ import { officialToken } from "./road-updates";
 
 export interface InspectorPhoto { media_asset_id: string; url: string | null; mime_type: string; shown_publicly: boolean }
 /** One thing the damage detector found: its class, the report category it means, how sure it is, and where (0-1 fractions). */
-export interface PhotoDetection { class: string; category: string | null; confidence: number; box?: number[] }
+export interface PhotoDetection { class: string; category: string | null; confidence: number; box?: number[]; media_asset_id?: string }
+/** Photo AI's result for one photo of a report (GET /incidents/{id}/inspector, docs/api-changes.md). */
+export interface PhotoResult { media_asset_id: string; position: number; status: "assessed" | "failed"; road_condition?: string | null; detections: PhotoDetection[] }
 /** What photo AI said about a report's photos (null when the report has none). */
 export interface PhotoAi {
   status: "assessed" | "pending" | "failed" | "not_assessed";
@@ -12,6 +14,8 @@ export interface PhotoAi {
   model_version?: string | null;
   road_condition?: string | null;
   photos_assessed?: number;
+  /** One entry per photo that has a result, in the report's photo order. No entry: not looked at yet. */
+  per_photo?: PhotoResult[];
   reason?: string;
 }
 export interface InspectorReport { observation_id: string; description: string | null; photos: InspectorPhoto[]; photo_ai?: PhotoAi | null }
@@ -30,4 +34,10 @@ export const setPhotoPublic = (incidentId: string, mediaAssetId: string, show: b
   staff<{ media_asset_id: string; shown_publicly: boolean }>(`/incidents/${encodeURIComponent(incidentId)}/photos/${encodeURIComponent(mediaAssetId)}/visibility`, { method: "POST", body: JSON.stringify({ public: show, reason }) });
 
 /** All photos across the reports, in order, each with the report it came from. */
-export const allPhotos = (reports: InspectorReport[]) => reports.flatMap((r) => r.photos.map((photo) => ({ ...photo, observationId: r.observation_id })));
+export const allPhotos = (reports: InspectorReport[]) => reports.flatMap((r) => {
+  const position = (id: string, index: number) => r.photo_ai?.per_photo?.find((p) => p.media_asset_id === id)?.position ?? index;
+  return r.photos
+    .map((photo, index) => ({ photo, at: position(photo.media_asset_id, index) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ photo }) => ({ ...photo, observationId: r.observation_id }));
+});
