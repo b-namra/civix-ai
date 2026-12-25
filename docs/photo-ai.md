@@ -21,7 +21,32 @@ are in this repository (`.gitignore` refuses `models/`, `*.onnx` and `*.pt`).
   apply: photo weight is capped, and photos alone never make a road
   `LIKELY_BLOCKED`, so one photo can never close a road. Only an official closure
   removes a road from routing.
-* Detections weaker than `PHOTO_AI_MIN_CONFIDENCE` (0.25) are dropped.
+* Detections at or below `PHOTO_AI_MIN_CONFIDENCE` (0.25) are dropped.
+
+## Pre-processing (matches Ultralytics)
+
+The detector prepares each photo the way Ultralytics' `predict` does for a
+fixed-size export, so it finds the same boxes as `yolo predict` on the same file:
+
+1. **Upright first.** A phone often stores a photo sideways with an EXIF
+   orientation tag. The photo is turned upright from that tag (all eight values) before
+   anything else, as OpenCV's `imread` does in Ultralytics. Boxes are fractions of
+   the upright photo, so they line up with the photo as people see it.
+2. **Resize** to fit 640 with bilinear interpolation without anti-aliasing (OpenCV's
+   `INTER_LINEAR`, done in numpy; within one grey level of OpenCV). Pillow's default
+   resize averaged over a wider area when shrinking, which blurred fine detail such
+   as cracks.
+3. **Pad** with grey (114) to a square; an odd pixel goes to the right or bottom.
+4. **Merge overlapping boxes** of one class at IoU 0.7 (`PHOTO_AI_NMS_IOU`),
+   Ultralytics' default. At 0.5 the app dropped the second of two potholes side by
+   side.
+
+To check a model against Ultralytics on your own photos, run
+`scripts/compare_photo_ai.py --model best.onnx --photos <folder>` where Ultralytics
+is installed. It runs the old steps, then adds one change at a time, and says how
+many of Ultralytics' boxes each change brings back. Give Ultralytics the `.onnx`
+file: with a `.pt` it pads only to a multiple of 32, which changes some boxes on its
+own.
 
 ## Categories and contract 2.0
 
