@@ -302,7 +302,7 @@ export function RideApp() {
     {(screen === "report" || screen === "report-pick") && <div className={screen === "report-pick" ? "hidden" : undefined}><Sheet desktop={desktop} dark={dark} label={t("reportTitle")} snap="full" onSnapChange={setSnap} onInset={setSheetInset}>
       <ReportPanel dark={dark} at={reportPoint} gpsStatus={gps.status}
         onUseMyLocation={() => { gps.start(); setReportAt(undefined); }}
-        onPickOnMap={() => setScreen("report-pick")} onClose={() => { setReportAt(undefined); go("home"); }} />
+        onPickOnMap={() => setScreen("report-pick")} onPhotoLocation={setReportAt} onClose={() => { setReportAt(undefined); go("home"); }} />
     </Sheet></div>}
 
     {screen === "report-pick" && <div className={`absolute z-20 flex flex-col gap-3 rounded-2xl p-4 shadow-2xl ${dark ? "bg-slate-900" : "bg-white"} ${desktop ? "left-4 top-4 w-[400px]" : "inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))]"}`}>

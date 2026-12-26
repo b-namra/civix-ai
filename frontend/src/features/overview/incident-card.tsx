@@ -74,7 +74,7 @@ export function IncidentCard({ id, onClose }: { id: string; onClose: () => void 
       {d.after_photo && <figure><figcaption className="mb-1 text-xs font-bold uppercase tracking-wide text-ink-muted">{t("incAfterPhoto")}</figcaption>
         {}<img src={d.after_photo.url} alt={t("incAfterPhoto")} className="max-h-48 w-full rounded-xl object-cover" /></figure>}
       {d.photos.length > 0 && <section><h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink-muted">{t("incPhotos")}</h3>
-        <div className="grid grid-cols-2 gap-2">{d.photos.map((p, i) =>  <img key={i} src={p.url} alt={`${t("incPhotos")} ${i + 1}`} className="h-28 w-full rounded-xl object-cover" />)}</div></section>}
+        <div className="grid grid-cols-2 gap-2">{d.photos.map((p, i) => <figure key={i}><img src={p.url} alt={`${t("incPhotos")} ${i + 1}`} className="h-28 w-full rounded-xl object-cover" />{(p.taken_on || p.road_name) && <figcaption className="mt-0.5 text-xs text-ink-muted" data-testid="public-photo-caption">{[p.taken_on, p.road_name].filter(Boolean).join(" · ")}</figcaption>}</figure>)}</div></section>}
       {d.public_notes.length > 0 && <section><h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink-muted">{t("incNotes")}</h3>
         {d.public_notes.map((n, i) => <p key={i} className="rounded-lg bg-slate-50 p-2">{n.text}<span className="block text-xs text-ink-muted">{day(n.at)}</span></p>)}</section>}
 

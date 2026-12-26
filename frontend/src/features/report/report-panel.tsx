@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Check, Construction, Droplets, LocateFixed, MapPin, Recycle, Trash2, TriangleAlert, Waves, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, Construction, Droplets, ImageIcon, LocateFixed, MapPin, Recycle, Trash2, TriangleAlert, Waves, X } from "lucide-react";
 import { Button } from "@/components/ui/kit";
 import { inputClass, SignInPanel } from "@/features/account/sign-in-panel";
 import { nearestPlace } from "@/lib/api/places";
 import { whoAmI } from "@/lib/api/alerts";
 import { outsideServiceArea, photoProblem, REPORT_CATEGORIES, ReportError, submitReport, uploadReportPhoto, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
 import { officialToken } from "@/lib/api/road-updates";
+import { captureWord, stampLines, usablePosition, type PhotoCapture } from "@/lib/api/capture";
+import { CameraCapture } from "./camera-capture";
 import { useWhere } from "@/hooks/use-where";
 import { destinationText } from "@/lib/where";
 import { useT } from "@/lib/i18n";
@@ -28,12 +30,20 @@ export interface ReportPanelProps {
   onUseMyLocation: () => void;
   onPickOnMap: () => void;
   onClose: () => void;
+  /** The in-app photo recorded where it was taken: put the report pin there (the person can still move it). */
+  onPhotoLocation?: (at: Coordinate) => void;
   /** Called after a report is sent, so the map can show it. */
   onSent?: (result: ReportResult) => void;
 }
 
 /** The report form: category, photo, where, a few words. Needs a signed-in account. */
-export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap, onClose, onSent }: ReportPanelProps) {
+const PHOTO_WORDS = {
+  takePhoto: { en: "Take photo", ne: "फोटो खिच्नुहोस्" },
+  gallery: { en: "Choose from gallery", ne: "ग्यालरीबाट छान्नुहोस्" },
+  pinFromPhoto: { en: "The pin is where the photo was taken. Move it if needed.", ne: "पिन फोटो खिचेको ठाउँमा छ। चाहिए सार्नुहोस्।" },
+} as const;
+
+export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap, onClose, onPhotoLocation, onSent }: ReportPanelProps) {
   const { t, lang } = useT();
   const [stored, setToken] = useState(() => officialToken.get());
   const account = useQuery({ queryKey: ["account", stored], queryFn: whoAmI, enabled: !!stored, retry: false });
@@ -46,6 +56,10 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
   const [upload, setUpload] = useState<{ status: "idle" | "uploading" | "ready" | "failed"; id?: string; error?: string }>({ status: "idle" });
   const uploadRun = useRef(0);
   const [photoIssue, setPhotoIssue] = useState<string>();
+  const [capture, setCapture] = useState<PhotoCapture>();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const gallery = useRef<HTMLInputElement>(null);
+  const photoAt = capture && usablePosition(capture.latitude, capture.longitude) ? { lat: capture.latitude as number, lon: capture.longitude as number } : undefined;
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -76,14 +90,22 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
       if (run === uploadRun.current) setUpload({ status: "failed", error: error instanceof Error ? error.message : "The photo could not be uploaded." });
     }
   }, []);
-  const choosePhoto = (file: File | null) => {
+  const photoRoad = useQuery({
+    queryKey: ["nearest-place", photoAt ? `${photoAt.lat.toFixed(4)},${photoAt.lon.toFixed(4)}` : ""],
+    queryFn: ({ signal }) => nearestPlace(photoAt!, signal),
+    enabled: !!photoAt, retry: false, staleTime: 60_000,
+  });
+  const choosePhoto = (file: File | null, how?: PhotoCapture) => {
     if (!file) return;
+    setCapture(how ?? { source: "upload" });
+    const pinAt = how && usablePosition(how.latitude, how.longitude) ? { lat: how.latitude as number, lon: how.longitude as number } : undefined;
+    if (pinAt) onPhotoLocation?.(pinAt);
     const issue = photoProblem(file);
     setPhotoIssue(issue ?? undefined);
     setPhoto(issue ? null : file);
     if (issue) { uploadRun.current++; setUpload({ status: "idle" }); } else void startUpload(file);
   };
-  const removePhoto = () => { uploadRun.current++; setPhoto(null); setUpload({ status: "idle" }); };
+  const removePhoto = () => { uploadRun.current++; setPhoto(null); setCapture(undefined); setUpload({ status: "idle" }); };
   // What is still missing, in the order a person would fix it; null means Send is ready.
   const hint = busy ? null
     : !signedIn ? (account.isPending ? null : t("hintSignIn"))
@@ -98,7 +120,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
     if (!category || !at) return;
     setBusy(true); setProblem(undefined);
     try {
-      const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo, mediaAssetId: upload.id });
+      const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo, mediaAssetId: upload.id, capture });
       setSentAt(at); setSent(result); onSent?.(result);
     } catch (error) {
       if (error instanceof ReportError && error.kind === "sign_in") setToken(null);
@@ -143,12 +165,24 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
 
     <section aria-label={t("photo")} className="flex flex-col gap-2">
       <h3 className="text-sm font-bold">{t("photo")}</h3>
-      {preview && <div className="relative overflow-hidden rounded-2xl">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={preview} alt="Your photo of the problem" className="max-h-44 w-full object-cover" />
+      {preview && <div className="relative overflow-hidden rounded-2xl" data-testid="report-photo">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={preview} alt="Your photo of the problem" className="max-h-56 w-full object-cover" />
+        {capture?.source === "in_app" && <div className="photo-stamp" data-testid="photo-stamp">{stampLines({ capturedAt: capture.capturedAt, latitude: capture.latitude, longitude: capture.longitude, accuracyM: capture.accuracyM, roadName: photoRoad.data?.name }, lang).map((l, i) => <span key={i}>{l}</span>)}</div>}
         <button type="button" onClick={removePhoto} aria-label="Remove photo" className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><X size={18} /></button></div>}
-      <label className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold ring-1 ${dark ? "bg-slate-800 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
-        <Camera size={18} aria-hidden />{photo ? t("changePhoto") : t("addPhoto")}
-        <input type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" onChange={(e) => { choosePhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-      </label>
+      {capture?.source === "in_app" && !photoAt && photo && <p role="status" className="text-sm font-semibold text-amber-800">{captureWord("noLocation", lang)}</p>}
+      {photoAt && at && Math.abs(at.lat - photoAt.lat) < 1e-7 && Math.abs(at.lon - photoAt.lon) < 1e-7 && <p role="status" className={`text-sm ${muted}`}>{PHOTO_WORDS.pinFromPhoto[lang]}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setCameraOpen(true)} className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-semibold ring-1 ${dark ? "bg-slate-800 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+          <Camera size={18} aria-hidden />{PHOTO_WORDS.takePhoto[lang]}</button>
+        <label className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold ring-1 ${dark ? "bg-slate-800 ring-slate-700" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+          <ImageIcon size={18} aria-hidden />{PHOTO_WORDS.gallery[lang]}
+          <input ref={gallery} type="file" accept="image/jpeg,image/png" className="sr-only" data-testid="gallery-input" onChange={(e) => { choosePhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+        </label>
+      </div>
+      {cameraOpen && <CameraCapture lang={lang} onClose={() => setCameraOpen(false)}
+        onGallery={() => { setCameraOpen(false); gallery.current?.click(); }}
+        onUse={(file, how) => { setCameraOpen(false); choosePhoto(file, how); }} />}
       {upload.status === "uploading" && <p role="status" className={`text-sm font-semibold ${muted}`}>{t("photoUploading")}</p>}
       {upload.status === "ready" && <p role="status" className="text-sm font-semibold text-brand-700">{t("photoUploaded")}</p>}
       {upload.status === "failed" && <div role="alert" className="flex flex-col gap-2 rounded-xl bg-red-50 p-3 text-sm font-semibold text-status-closed">

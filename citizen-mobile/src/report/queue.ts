@@ -6,6 +6,7 @@
  * to recognise a retry (the same report is never created twice).
  */
 import { retryDelay } from "../domain";
+import type { PhotoCapture } from "./photoCapture";
 
 export interface StoredReport {
   clientId: string;
@@ -18,6 +19,8 @@ export interface StoredReport {
   observedAt: string;
   /** A photo whose hidden metadata has already been removed. */
   photo?: { uri: string; mimeType: string };
+  /** How, when and where the photo was taken, kept with the report so a report sent later keeps them. */
+  photoCapture?: PhotoCapture;
   /** Set once the photo upload succeeded, so a retry does not upload it again. */
   mediaAssetId?: string;
 }

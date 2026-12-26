@@ -3,6 +3,7 @@ import { apiRequest } from "./http";
 import { MAX_UPLOAD_BYTES, UPLOAD_TYPES, uploadMediaAsset } from "./client";
 import { uprightPhoto } from "./upright-photo";
 import { officialToken } from "./road-updates";
+import { mediaCaptureEntry, type PhotoCapture } from "./capture";
 
 /**
  * What a person can report. The first column is what they see; the second is the
@@ -27,6 +28,8 @@ export interface ReportInput {
   photo: File | null;
   /** The photo, already uploaded while the form was being filled in. */
   mediaAssetId?: string;
+  /** How, when and where the photo was taken (in-app camera), or nothing for a gallery photo. */
+  capture?: PhotoCapture;
   /** Lets the server drop a repeat if the person taps Send twice. */
   clientId?: string;
 }
@@ -107,6 +110,7 @@ export async function submitReport(input: ReportInput): Promise<ReportResult> {
         observed_at: new Date().toISOString(),
         description: input.description.trim() || null,
         media_asset_ids: mediaId ? [mediaId] : [],
+        ...(mediaId ? { media_capture: [mediaCaptureEntry(mediaId, input.capture)], sent_later: false } : {}),
         raw_metadata: { client: "civix-web", picked: category.id },
       }),
     });
