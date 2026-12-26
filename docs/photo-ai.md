@@ -8,8 +8,12 @@ are in this repository (`.gitignore` refuses `models/`, `*.onnx` and `*.pt`).
 * `CIVIX_DAMAGE_MODEL` is the path to an ONNX file. When it is unset, missing or
   can't be loaded, photo AI is off: reports with photos say
   `"photo_ai": {"status": "not_assessed", "reason": "..."}`.
-* The Celery worker runs `civix.assess_photos` every 30 s
-  (`PHOTO_AI_POLL_SECONDS`). It looks at photos of citizen reports from the last
+* The Celery worker runs `civix.assess_photos` as soon as a report with uploaded
+  photos is saved, or a photo of a saved report finishes uploading
+  (`app/photoai/trigger.py`), and every 30 s (`PHOTO_AI_POLL_SECONDS`) as a backup.
+  A photo is analysed once: a run holds a database lock on each photo while it works
+  on it, so another run at the same time skips that photo, and a run that dies lets
+  go of its locks. It looks at photos of citizen reports from the last
   2 days that have no assessment yet, fetches each from object storage, runs the
   detector and stores the class, box, confidence and model version in
   `photo_assessments`. A photo still not uploaded an hour after its report is
@@ -21,7 +25,13 @@ are in this repository (`.gitignore` refuses `models/`, `*.onnx` and `*.pt`).
   apply: photo weight is capped, and photos alone never make a road
   `LIKELY_BLOCKED`, so one photo can never close a road. Only an official closure
   removes a road from routing.
-* Detections at or below `PHOTO_AI_MIN_CONFIDENCE` (0.25) are dropped.
+* Detections at or below the score threshold are dropped. The threshold is
+  `PHOTO_AI_MIN_CONFIDENCE` when it is set (even to 0.25), else the model's
+  `recommended_min_confidence` in its `.json` (`{"recommended_min_confidence": 0.35}`,
+  from 0 to below 1), else 0.25. A value in the `.json` that isn't a number in that
+  range keeps the model from loading, with the reason.
+* Each stored box has `media_asset_id`, the photo it was found on. Reports show the
+  results per photo (`per_photo`); see `docs/api-changes.md`.
 
 ## Pre-processing (matches Ultralytics)
 

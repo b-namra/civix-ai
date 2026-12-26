@@ -24,7 +24,8 @@ app finds the same boxes as ``yolo predict`` on the same photo:
   ``INTER_LINEAR``, done here in numpy), then padded with grey (114) to a square,
   split as Ultralytics splits it;
 * overlapping boxes of one class are merged at IoU 0.7 (``PHOTO_AI_NMS_IOU``), and
-  a box needs a score above ``PHOTO_AI_MIN_CONFIDENCE``.
+  a box needs a score above the threshold: ``PHOTO_AI_MIN_CONFIDENCE`` when it is
+  set, else the model's ``recommended_min_confidence`` in its ``.json``, else 0.25.
 """
 
 from __future__ import annotations
@@ -203,11 +204,40 @@ def decode_yolo(
     return found[:max_detections]
 
 
-def _names_and_version(path: Path, metadata: dict[str, str]) -> tuple[list[str], str]:
+#: The threshold when neither the environment nor the model's ``.json`` sets one.
+DEFAULT_MIN_CONFIDENCE = 0.25
+
+
+def _sidecar(path: Path) -> dict[str, Any]:
     sidecar = path.with_suffix(".json")
-    info: dict[str, Any] = (
-        json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.exists() else {}
-    )
+    info = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.exists() else {}
+    return info if isinstance(info, dict) else {}
+
+
+def min_confidence_for(path: Path) -> tuple[float, str]:
+    """The score threshold and where it came from: ``environment``, ``model`` or
+    ``default``. A ``PHOTO_AI_MIN_CONFIDENCE`` that is set wins; then the model's
+    ``recommended_min_confidence``; then 0.25."""
+    if settings.photo_ai_min_confidence is not None:
+        return float(settings.photo_ai_min_confidence), "environment"
+    recommended = _sidecar(path).get("recommended_min_confidence")
+    if recommended is not None:
+        try:
+            value = float(recommended)
+        except (TypeError, ValueError) as exc:
+            raise PhotoAIUnavailable(
+                f"recommended_min_confidence must be a number, not {recommended!r}"
+            ) from exc
+        if not 0.0 <= value < 1.0:
+            raise PhotoAIUnavailable(
+                f"recommended_min_confidence must be from 0 to below 1, not {value}"
+            )
+        return value, "model"
+    return DEFAULT_MIN_CONFIDENCE, "default"
+
+
+def _names_and_version(path: Path, metadata: dict[str, str]) -> tuple[list[str], str]:
+    info = _sidecar(path)
     raw: Any = info.get("names") or metadata.get("names")
     if isinstance(raw, str):  # Ultralytics stores "{0: 'pothole', ...}"
         raw = ast.literal_eval(raw)
@@ -250,9 +280,10 @@ class OnnxYoloDetector:
         self.names, self.model_version = _names_and_version(self.path, meta)
         shape = self.session.get_inputs()[0].shape
         self.size = int(shape[-1]) if isinstance(shape[-1], int) else 640
-        self.min_confidence = (
-            settings.photo_ai_min_confidence if min_confidence is None else min_confidence
-        )
+        if min_confidence is None:
+            self.min_confidence, self.min_confidence_source = min_confidence_for(self.path)
+        else:
+            self.min_confidence, self.min_confidence_source = min_confidence, "caller"
         self.iou = settings.photo_ai_nms_iou
 
     def detect(self, image: bytes) -> list[Detection]:

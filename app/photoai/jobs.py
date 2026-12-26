@@ -12,6 +12,13 @@ For each photo of a recent citizen observation that has no assessment yet:
 
 When photo AI is off (no ``CIVIX_DAMAGE_MODEL``) the job does nothing, and the
 reports say their photos were not assessed.
+
+A photo is analysed once. Each run holds a PostgreSQL advisory lock on a photo while
+it works on it, so a second run at the same time skips that photo, and a run checks
+again that no result was stored before it starts. If a run dies, its connection
+closes and the lock goes with it, so nothing is left stuck. The job runs as soon as a
+report's photos are uploaded (``app.photoai.trigger``) and every
+``PHOTO_AI_POLL_SECONDS`` as a backup.
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.domain.core_models import MediaAsset, ObservationMedia
 from app.domain.enums import RoadCondition
@@ -39,6 +46,8 @@ logger = logging.getLogger(__name__)
 LOOK_BACK = timedelta(days=2)
 #: A photo still missing from storage this long after its report is given up on.
 MISSING_GIVE_UP = timedelta(hours=1)
+#: The first key of the advisory lock a run holds on a photo while it works on it.
+PHOTO_LOCK_CLASS = 41_000
 
 #: What a detected class means for getting through. UNCALIBRATED. Keys are class
 #: names, lower case with spaces as underscores. Cracks say nothing about passing.
@@ -84,6 +93,14 @@ class Outcome:
     waiting: int = 0
     to_road: int = 0
 
+    def __add__(self, other: Outcome) -> Outcome:
+        return Outcome(
+            self.assessed + other.assessed,
+            self.failed + other.failed,
+            self.waiting + other.waiting,
+            self.to_road + other.to_road,
+        )
+
 
 async def assess_pending(
     session_factory: Callable[[], Any],
@@ -114,48 +131,97 @@ async def assess_pending(
                 .limit(batch)
             )
         ).all()
-    assessed = failed = waiting = to_road = 0
+    totals = Outcome()
     for asset_id, storage_key, observation in rows:
-        try:
-            image = await fetch(storage_key)
-        except PhotoMissing:
-            received = observation.received_at or now
-            if now - received < MISSING_GIVE_UP:
-                waiting += 1
-                continue
-            await _store(session_factory, asset_id, observation.id, now, error="Photo not uploaded")
-            failed += 1
-            continue
-        try:
-            detections = await asyncio.to_thread(detector.detect, image)
-        except Exception as exc:  # an unreadable image must not stop the batch
-            logger.warning("Photo %s could not be assessed: %s", asset_id, exc)
-            await _store(session_factory, asset_id, observation.id, now, error=str(exc)[:500])
-            failed += 1
-            continue
-        found = road_condition(detections)
-        condition = None
-        if found is not None and observation.road_stretch_id:
-            condition, confidence = found
-            await board.submit_photo_result(
-                observation.road_stretch_id,
-                condition,
-                confidence,
-                observed_at=now,
-                media_reference=f"media:{asset_id}",
-            )
-            to_road += 1
-        await _store(
-            session_factory,
-            asset_id,
-            observation.id,
-            now,
-            detector=detector,
-            detections=detections,
-            condition=condition,
+        async with session_factory() as lock:
+            if not await _lock(lock, asset_id):
+                continue  # another run is on this photo
+            try:
+                if await lock.get(PhotoAssessment, asset_id) is not None:
+                    continue  # another run finished it after this one listed it
+                done = await _assess_one(
+                    session_factory,
+                    detector,
+                    fetch,
+                    board,
+                    asset_id,
+                    storage_key,
+                    observation,
+                    now,
+                )
+            finally:
+                # Unlock before the commit: the lock lives on this session's connection,
+                # which a commit may hand back to the pool.
+                await _unlock(lock, asset_id)
+                await lock.commit()
+        totals = totals + done
+    return totals
+
+
+async def _assess_one(
+    session_factory: Callable[[], Any],
+    detector: Detector,
+    fetch: Fetch,
+    board: RoadEvidenceBoard,
+    asset_id: uuid.UUID,
+    storage_key: str,
+    observation: Observation,
+    now: datetime,
+) -> Outcome:
+    """Fetch, detect, store and pass on one photo, under its lock."""
+    try:
+        image = await fetch(storage_key)
+    except PhotoMissing:
+        received = observation.received_at or now
+        if now - received < MISSING_GIVE_UP:
+            return Outcome(waiting=1)
+        await _store(session_factory, asset_id, observation.id, now, error="Photo not uploaded")
+        return Outcome(failed=1)
+    try:
+        detections = await asyncio.to_thread(detector.detect, image)
+    except Exception as exc:  # an unreadable image must not stop the batch
+        logger.warning("Photo %s could not be assessed: %s", asset_id, exc)
+        await _store(session_factory, asset_id, observation.id, now, error=str(exc)[:500])
+        return Outcome(failed=1)
+    found = road_condition(detections)
+    condition = found[0] if found is not None and observation.road_stretch_id else None
+    # Stored before road evidence: a photo is never analysed or counted twice.
+    await _store(
+        session_factory,
+        asset_id,
+        observation.id,
+        now,
+        detector=detector,
+        detections=detections,
+        condition=condition,
+    )
+    if found is not None and condition is not None and observation.road_stretch_id:
+        await board.submit_photo_result(
+            observation.road_stretch_id,
+            condition,
+            found[1],
+            observed_at=now,
+            media_reference=f"media:{asset_id}",
         )
-        assessed += 1
-    return Outcome(assessed, failed, waiting, to_road)
+        return Outcome(assessed=1, to_road=1)
+    return Outcome(assessed=1)
+
+
+async def _lock(db: Any, asset_id: uuid.UUID) -> bool:
+    """Take this run's lock on the photo, held on ``db``'s connection until unlocked."""
+    return bool(
+        await db.scalar(
+            text("SELECT pg_try_advisory_lock(:cls, hashtext(:asset))"),
+            {"cls": PHOTO_LOCK_CLASS, "asset": str(asset_id)},
+        )
+    )
+
+
+async def _unlock(db: Any, asset_id: uuid.UUID) -> None:
+    await db.execute(
+        text("SELECT pg_advisory_unlock(:cls, hashtext(:asset))"),
+        {"cls": PHOTO_LOCK_CLASS, "asset": str(asset_id)},
+    )
 
 
 async def _store(
@@ -170,38 +236,70 @@ async def _store(
     error: str | None = None,
 ) -> None:
     async with session_factory() as db:
-        db.add(
-            PhotoAssessment(
-                media_asset_id=asset_id,
-                observation_id=observation_id,
-                status="FAILED" if error else "ASSESSED",
-                model_version=detector.model_version if detector else None,
-                detections=[d.as_dict() for d in detections or []],
-                road_condition=condition.value if condition else None,
-                error=error,
-                assessed_at=now,
-            )
-        )
+        row = await db.get(PhotoAssessment, asset_id)
+        if row is None:
+            row = PhotoAssessment(media_asset_id=asset_id, observation_id=observation_id)
+            db.add(row)
+        row.status = "FAILED" if error else "ASSESSED"
+        row.model_version = detector.model_version if detector else None
+        row.detections = [
+            {**d.as_dict(), "media_asset_id": str(asset_id)} for d in detections or []
+        ]
+        row.road_condition = condition.value if condition else None
+        row.error = error
+        row.assessed_at = now
         await db.commit()
 
 
 def photo_ai_view(
-    photo_count: int, rows: list[PhotoAssessment], off_reason: str | None
+    photo_count: int,
+    rows: list[PhotoAssessment],
+    off_reason: str | None,
+    photo_order: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """What a report says about its photos: assessed, pending, failed or not assessed."""
+    """What a report says about its photos: assessed, pending, failed or not assessed.
+
+    ``detections`` is the report's strongest boxes across all its photos, each with
+    ``media_asset_id``, the photo it was found on. ``per_photo`` lists each photo that
+    has a result, in the report's photo order when ``photo_order`` is given. Results
+    stored before ``media_asset_id`` was kept on each box get it from their row, so old
+    results read the same way.
+    """
     if photo_count == 0:
         return None
-    if rows:
-        best = [d for row in rows for d in row.detections]
+    done = list(rows)
+    if done:
+        if photo_order:
+            order = {asset: i for i, asset in enumerate(photo_order)}
+            done.sort(key=lambda r: order.get(str(r.media_asset_id), len(order)))
+        place = {asset: i for i, asset in enumerate(photo_order or [])}
+        boxes: dict[str, list[dict[str, Any]]] = {
+            str(r.media_asset_id): [
+                {**d, "media_asset_id": str(r.media_asset_id)} for d in r.detections
+            ]
+            for r in done
+        }
+        per_photo = [
+            {
+                "media_asset_id": str(r.media_asset_id),
+                "position": place.get(str(r.media_asset_id)),
+                "status": "assessed" if r.status == "ASSESSED" else "failed",
+                "road_condition": r.road_condition,
+                "detections": boxes[str(r.media_asset_id)],
+            }
+            for r in done
+        ]
+        best = [d for found in boxes.values() for d in found]
         best.sort(key=lambda d: -float(d.get("confidence", 0)))
-        status = "assessed" if any(r.status == "ASSESSED" for r in rows) else "failed"
+        status = "assessed" if any(r.status == "ASSESSED" for r in done) else "failed"
         return {
             "status": status,
-            "model_version": next((r.model_version for r in rows if r.model_version), None),
+            "model_version": next((r.model_version for r in done if r.model_version), None),
             "detections": best[:10],
-            "road_condition": next((r.road_condition for r in rows if r.road_condition), None),
+            "road_condition": next((r.road_condition for r in done if r.road_condition), None),
             "photos": photo_count,
-            "photos_assessed": sum(1 for r in rows if r.status == "ASSESSED"),
+            "photos_assessed": sum(1 for r in done if r.status == "ASSESSED"),
+            "per_photo": per_photo,
         }
     if off_reason is not None:
         return {"status": "not_assessed", "reason": off_reason, "photos": photo_count}

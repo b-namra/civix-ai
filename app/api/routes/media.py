@@ -16,12 +16,14 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.core_schemas import MediaUploadCreate
-from app.domain.core_models import MediaAsset
+from app.domain.core_models import MediaAsset, ObservationMedia
 from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
+from app.photoai.trigger import request_photo_check
 from app.security.auth import get_principal
 from app.security.rbac import Principal
 from app.services.object_storage import ObjectStorageService
@@ -93,6 +95,12 @@ async def complete_media_upload(
         )
     asset.processing_state = UPLOADED if check.ok else f"{REJECTED_PREFIX}{check.reason}"
     await session.commit()
+    if check.ok and await session.scalar(
+        select(ObservationMedia.observation_id)
+        .where(ObservationMedia.media_asset_id == asset.id)
+        .limit(1)
+    ):
+        request_photo_check()  # its report is already in: look at the photo now
     if not check.ok:
         raise HTTPException(
             status_code=422,
