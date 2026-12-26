@@ -5,6 +5,7 @@ import type { Locale, TranslationKey } from "../i18n";
 import { capturePhoto } from "../report/capture";
 import { readDeviceFix } from "../report/deviceLocation";
 import { isLowAccuracy, type Fix, type FixResult } from "../report/location";
+import { inAppCapture, stampLines, type PhotoCapture } from "../report/photoCapture";
 import type { SendResult } from "../useReports";
 import { inLocale, type StoredReport } from "../report/queue";
 import { outsideServiceArea } from "../account/model";
@@ -47,6 +48,7 @@ export function ReportScreen({
   const [clientId, setClientId] = useState(newClientId);
   const [photo, setPhoto] = useState<{ uri: string; mimeType: string }>();
   const [capturedAt, setCapturedAt] = useState<string>();
+  const [photoCapture, setPhotoCapture] = useState<PhotoCapture>();
   const [photoProblem, setPhotoProblem] = useState<TranslationKey>();
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("ROAD_DAMAGE");
@@ -88,8 +90,23 @@ export function ReportScreen({
     setPhotoProblem(undefined);
     const picked = await capturePhoto(camera, clientId);
     if (picked.ok) {
+      const at = new Date();
       setPhoto(picked.photo);
-      setCapturedAt(new Date().toISOString());
+      setCapturedAt(at.toISOString());
+      if (!camera) {
+        setPhotoCapture({ source: "upload" });
+        return;
+      }
+      // Taken with the app's camera: keep its time now, then a fresh GPS reading. The photo never waits for it.
+      setPhotoCapture(inAppCapture(at, undefined));
+      setFix("finding");
+      const reading = await readDeviceFix();
+      setFix(reading);
+      if (reading.ok) {
+        setPhotoCapture(inAppCapture(at, reading.fix));
+        // The report pin follows where the photo was taken; the person can still drop a pin elsewhere.
+        setWhere("gps");
+      }
     } else if (picked.reason === "unsupported") setPhotoProblem("photoUnsupported");
     else if (picked.reason === "failed") setPhotoProblem("photoFailed");
   };
@@ -113,6 +130,7 @@ export function ReportScreen({
       accuracyM: position.accuracyM,
       observedAt: capturedAt ?? new Date(position.timestamp).toISOString(),
       photo,
+      photoCapture,
     });
     setResult(outcome);
     setStep("done");
@@ -122,6 +140,7 @@ export function ReportScreen({
     setClientId(newClientId());
     setPhoto(undefined);
     setCapturedAt(undefined);
+    setPhotoCapture(undefined);
     setDescription("");
     setResult(undefined);
     setPin(undefined);
@@ -197,7 +216,16 @@ export function ReportScreen({
 
       <View style={styles.photoBox}>
         {photo ? (
-          <Image source={{ uri: photo.uri }} style={styles.photo} resizeMode="cover" />
+          <>
+            <Image source={{ uri: photo.uri }} style={styles.photo} resizeMode="cover" />
+            {photoCapture?.source === "in_app" && (
+              <View style={styles.stamp} pointerEvents="none" testID="photo-stamp">
+                {stampLines(photoCapture, locale).map((line) => (
+                  <Text key={line} style={styles.stampText}>{line}</Text>
+                ))}
+              </View>
+            )}
+          </>
         ) : (
           <Text style={shared.meta}>{say("photoNone")}</Text>
         )}
@@ -309,6 +337,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   photo: { width: "100%", height: "100%" },
+  stamp: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: "rgba(0,0,0,0.6)" },
+  stampText: { color: "#fff", fontSize: 12, fontWeight: "600" },
   pinMap: { height: 240, borderRadius: 12, overflow: "hidden" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {

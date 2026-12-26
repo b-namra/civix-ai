@@ -72,7 +72,7 @@ export function boxStyle(box: readonly number[]): { left: string; top: string; w
 }
 
 /** The photo, shown upright, with the detector's boxes drawn over it. */
-export function PhotoWithBoxes({ url, alt, detections, lang }: { url: string; alt: string; detections: PhotoDetection[]; lang: Lang }) {
+export function PhotoWithBoxes({ url, alt, detections, lang, stamp }: { url: string; alt: string; detections: PhotoDetection[]; lang: Lang; stamp?: string[] }) {
   return (
     <div className="photo-ai-frame" data-testid="photo-ai-frame">
       <img src={url} alt={alt} />
@@ -86,6 +86,7 @@ export function PhotoWithBoxes({ url, alt, detections, lang }: { url: string; al
           </span>
         );
       })}
+      {stamp && stamp.length > 0 && <div className="photo-stamp" data-testid="photo-stamp">{stamp.map((line, i) => <span key={i}>{line}</span>)}</div>}
     </div>
   );
 }

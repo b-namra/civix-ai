@@ -1,7 +1,8 @@
 import { apiRequest } from "./http";
 import { officialToken } from "./road-updates";
+import type { CaptureView } from "./capture";
 
-export interface InspectorPhoto { media_asset_id: string; url: string | null; mime_type: string; shown_publicly: boolean }
+export interface InspectorPhoto { media_asset_id: string; url: string | null; mime_type: string; shown_publicly: boolean; position?: number; capture?: CaptureView | null }
 /** One thing the damage detector found: its class, the report category it means, how sure it is, and where (0-1 fractions). */
 export interface PhotoDetection { class: string; category: string | null; confidence: number; box?: number[]; media_asset_id?: string }
 /** Photo AI's result for one photo of a report (GET /incidents/{id}/inspector, docs/api-changes.md). */
@@ -35,7 +36,7 @@ export const setPhotoPublic = (incidentId: string, mediaAssetId: string, show: b
 
 /** All photos across the reports, in order, each with the report it came from. */
 export const allPhotos = (reports: InspectorReport[]) => reports.flatMap((r) => {
-  const position = (id: string, index: number) => r.photo_ai?.per_photo?.find((p) => p.media_asset_id === id)?.position ?? index;
+  const position = (id: string, index: number) => r.photos.find((p) => p.media_asset_id === id)?.position ?? r.photo_ai?.per_photo?.find((p) => p.media_asset_id === id)?.position ?? index;
   return r.photos
     .map((photo, index) => ({ photo, at: position(photo.media_asset_id, index) }))
     .sort((a, b) => a.at - b.at)

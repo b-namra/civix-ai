@@ -10,6 +10,7 @@ import {
 } from "./queue";
 import { reportFromApi, type MineRow } from "./mapping";
 import { errorFrom, uploadPhoto } from "./upload";
+import { mediaCaptureEntry } from "./photoCapture";
 import type { MyReport } from "./status";
 
 export type Answer = "CONFIRMED" | "NOT_FIXED";
@@ -64,6 +65,9 @@ export const apiTransport: ReportTransport = {
           observed_at: report.observedAt,
           description: report.description || null,
           media_asset_ids: mediaAssetId ? [mediaAssetId] : [],
+          // A report that waited on the phone (no connection, or not signed in) was sent later.
+          sent_later: report.attempts > 0,
+          ...(mediaAssetId ? { media_capture: [mediaCaptureEntry(mediaAssetId, report.photoCapture)] } : {}),
           raw_metadata: { client: "citizen-civix", gps_accuracy_m: report.accuracyM },
         }),
       });

@@ -31,7 +31,8 @@ export interface PublicIncident {
   responsible_office: { name: string; confirmed: boolean } | null;
   due_at: string | null;
   public_notes: { at: string; text: string }[];
-  photos: { url: string; expires_at?: string }[];
+  /** Per photo only the day it was taken (Nepal time) and the road: never a position or a time of day. */
+  photos: { url: string; expires_at?: string; taken_on?: string | null; road_name?: string | null }[];
   after_photo: { url: string; expires_at?: string } | null;
   summary: { kind: "auto-summary"; text: string };
 }
