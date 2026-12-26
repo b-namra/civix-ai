@@ -13,6 +13,7 @@ import { useCivixDataset } from "@/hooks/use-civix";
 import { whoAmI } from "@/lib/api/alerts";
 import { isDemoData } from "@/lib/api/client";
 import { getStaffDashboard } from "@/lib/api/official";
+import { listMunicipalities } from "@/lib/api/municipalities";
 import { IncidentSearch } from "./incident-search";
 import { useT } from "@/lib/i18n";
 import type { CivicHeatCell } from "@/types";
@@ -20,11 +21,12 @@ import type { CivicHeatCell } from "@/types";
 const rail = [{ id: "map", key: "railMap", icon: Map }, { id: "queue", key: "railQueue", icon: ListChecks }, { id: "roads", key: "railRoads", icon: TrafficCone }, { id: "facilities", key: "railFacilities", icon: Building2 }] as const;
 
 export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { data, isLoading, isError } = useCivixDataset();
   const { selectedIncidentId, setSelectedIncidentId, publicPreview, setPublicPreview, queueOpen, setQueueOpen, layers, toggleLayer } = useWorkspace();
   const me = useQuery({ queryKey: ["staff-me"], queryFn: whoAmI, enabled: !isDemoData, retry: false, staleTime: 60_000 });
   // Overdue by the municipality's own service targets, counted by the server.
+  const municipalities = useQuery({ queryKey: ["municipalities"], queryFn: ({ signal }) => listMunicipalities(signal), enabled: !isDemoData && lang === "ne", retry: false, staleTime: 60 * 60_000 });
   const dashboard = useQuery({ queryKey: ["staff-dashboard"], queryFn: getStaffDashboard, enabled: !isDemoData, retry: false, staleTime: 30_000, refetchInterval: 60_000 });
   const [selectedCell, setSelectedCell] = useState<CivicHeatCell>();
   const selectHeat = useCallback((cell: CivicHeatCell) => { setSelectedIncidentId(undefined); setSelectedCell(cell); }, [setSelectedIncidentId]);
@@ -44,7 +46,7 @@ export function CommandCenter({ mapOnly = false }: { mapOnly?: boolean }) {
   const condition = metrics.critical > 0 ? t("condCritical") : metrics.roads > 0 || (overdue ?? metrics.highPriority) > 0 ? t("condElevated") : t("condNormal");
   // The account's own municipality; an account without one (system admin) sees all of them. The server
   // has no per-municipality filter for the incident list yet, so this is shown as text, not a menu.
-  const municipality = isDemoData ? "Kathmandu Metropolitan City" : me.data ? me.data.municipality_name ?? (me.data.role === "SYSTEM_ADMIN" ? t("allMunicipalities") : "—") : "…";
+  const municipality = isDemoData ? "Kathmandu Metropolitan City" : me.data ? (me.data.municipality_name && lang === "ne" ? municipalities.data?.find((m) => m.name === me.data?.municipality_name)?.name_ne : undefined) ?? me.data.municipality_name ?? (me.data.role === "SYSTEM_ADMIN" ? t("allMunicipalities") : "—") : "…";
   const top = [...data.incidents].sort((a, b) => (b.priorityScore ?? -1) - (a.priorityScore ?? -1))[0];
 
   return <div className="command-center">
