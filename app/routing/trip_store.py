@@ -187,16 +187,29 @@ class InMemoryTripStore:
 class RedisTripStore:
     """Trips as JSON strings in Redis, expiring after ``idle_seconds`` without activity."""
 
-    def __init__(self, client: Any, idle_seconds: float, prefix: str = KEY_PREFIX) -> None:
+    def __init__(
+        self,
+        client: Any,
+        idle_seconds: float,
+        prefix: str = KEY_PREFIX,
+        listen_client: Any | None = None,
+    ) -> None:
+        #: For calls made while a request waits (short timeouts).
         self.client = client
+        #: For the long-lived listener, which may wait for messages without a timeout.
+        self.listen_client = listen_client or client
         self.idle_seconds = max(1, int(idle_seconds))
         self.prefix = prefix
 
     @classmethod
     def from_url(cls, url: str, idle_seconds: float) -> RedisTripStore:
-        import redis.asyncio as redis
+        from app.infrastructure.redis_clients import listener_client, request_client
 
-        return cls(redis.from_url(url, decode_responses=True), idle_seconds)  # type: ignore[no-untyped-call]
+        return cls(
+            request_client(url, decode_responses=True),
+            idle_seconds,
+            listen_client=listener_client(url, decode_responses=True),
+        )
 
     async def _do(self, call: Awaitable[Any]) -> Any:
         try:
@@ -231,7 +244,7 @@ class RedisTripStore:
     async def listen(self, notify: Notify) -> None:
         """Wake local listeners when another API process changes a trip. Runs until cancelled."""
         while True:
-            pubsub = self.client.pubsub()
+            pubsub = self.listen_client.pubsub()
             try:
                 await pubsub.subscribe(CHANNEL)
                 async for message in pubsub.listen():
