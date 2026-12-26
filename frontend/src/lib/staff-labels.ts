@@ -20,3 +20,7 @@ const CAUSES = ["CONSTRUCTION", "WATERLOGGING", "FLOOD", "FALLEN_TREE", "ACCIDEN
 /** A road update's type and cause in the chosen language. */
 export const kindWord = (lang: Lang, kind: string) => (KINDS.includes(kind) ? tr(lang, `kind${kind}` as WordKey) : nice(kind));
 export const causeWord = (lang: Lang, cause: string) => (CAUSES.includes(cause) ? tr(lang, `cause${cause}` as WordKey) : nice(cause));
+
+/** Words for a review or public state. AI_PROVISIONAL means only "not confirmed yet": no AI may have been involved. */
+const STATE_WORDS: Record<string, { en: string; ne: string }> = { AI_PROVISIONAL: { en: "Not confirmed yet", ne: "अझै पुष्टि भएको छैन" } };
+export const stateWord = (lang: Lang, state: string) => STATE_WORDS[state]?.[lang] ?? state.replaceAll("_", " ");

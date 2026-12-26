@@ -2,7 +2,7 @@
 
 import { PlaceText } from "@/components/ui/place-text";
 import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, GitMerge, List, Map as MapIcon, Search, Users } from "lucide-react";
 import { useWorkspace } from "@/app/providers";
 import { CityMap } from "@/components/map/city-map";
@@ -15,14 +15,18 @@ import { ApiError } from "@/lib/api/http";
 import { officialToken } from "@/lib/api/road-updates";
 import type { Incident, Severity } from "@/types";
 import { DuplicatesPanel } from "./duplicates-panel";
+import { TriageBadge } from "./triage-panel";
+import { getTriageQueue, type Triage } from "@/lib/api/triage";
+import { isDemoData } from "@/lib/api/client";
 import { applyFilter, groupCounts, NO_FILTER, STATUS_GROUPS, type QueueFilter } from "./queue-filters";
 import { StaffGate } from "./staff-gate";
 
+const BAND_TO_SEVERITY: Record<string, Severity> = { high: "high", medium: "moderate", low: "low" };
 const SEVERITIES: Array<Severity | "ALL"> = ["ALL", "critical", "high", "moderate", "low"];
 const SEVERITY_DOT: Record<Severity, string> = { critical: "bg-status-closed", high: "bg-status-blocked", moderate: "bg-status-caution", low: "bg-status-flood", informational: "bg-ink-muted" };
 const clock = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kathmandu" });
 
-function Row({ incident, selected, onSelect }: { incident: Incident; selected: boolean; onSelect: () => void }) {
+function Row({ incident, selected, onSelect, triage }: { incident: Incident; selected: boolean; onSelect: () => void; triage?: Triage }) {
   const { t, lang } = useT();
   const team = incident.assignment?.team ?? incident.assignedAuthority;
   return <li><button type="button" onClick={onSelect} aria-pressed={selected} data-incident-id={incident.id}
@@ -33,6 +37,7 @@ function Row({ incident, selected, onSelect }: { incident: Incident; selected: b
       <span className="mt-0.5 block truncate text-xs text-ink-muted"><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></span>
       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
         <span className={`flex items-center gap-1 ${team ? "font-semibold text-brand-700" : ""}`}><Users size={12} className="deco" aria-hidden />{team ?? t("unassigned")}</span>
+        <TriageBadge triage={triage} lang={lang} />
         <span>{incident.observationCount} {incident.observationCount === 1 ? t("reportOneWord") : t("reportManyWord")}</span>
         <span>{incident.confidence == null ? t("notScored") : t("confidentPct", { n: Math.round(incident.confidence * 100) })}</span>
       </span>
@@ -49,8 +54,19 @@ function Body() {
   const [tab, setTab] = useState<"incidents" | "duplicates">("incidents");
   const [view, setView] = useState<"list" | "map">("list");
   const [filter, setFilter] = useState<QueueFilter>(NO_FILTER);
-  const incidents = useMemo(() => data?.incidents ?? [], [data]);
-  const shown = useMemo(() => applyFilter(incidents, filter), [incidents, filter]);
+  // Order and severity like the server's staff queue: staff value first, then the rules' suggestion.
+  const triageQueue = useQuery({ queryKey: ["triage-queue"], queryFn: getTriageQueue, enabled: !isDemoData, retry: false, staleTime: 15_000, refetchInterval: 60_000 });
+  const incidents = useMemo(() => (data?.incidents ?? []).map((i) => {
+    const band = triageQueue.data?.get(i.id)?.triage.severity;
+    // Without a staff severity, show the rules' band so the dot, the word and the filter agree with the badge.
+    return i.severityScore == null && band?.value != null && band.band ? { ...i, severity: BAND_TO_SEVERITY[band.band] ?? i.severity } : i;
+  }), [data, triageQueue.data]);
+  const shown = useMemo(() => {
+    const list = applyFilter(incidents, filter);
+    const ranks = triageQueue.data;
+    if (!ranks) return list;
+    return [...list].sort((a, b) => (ranks.get(a.id)?.rank ?? 1e9) - (ranks.get(b.id)?.rank ?? 1e9));
+  }, [incidents, filter, triageQueue.data]);
   const counts = useMemo(() => groupCounts(incidents), [incidents]);
   const categories = useMemo(() => [...new Set(incidents.map((i) => i.category))].sort(), [incidents]);
   const selected = incidents.find((i) => i.id === selectedIncidentId);
@@ -91,7 +107,7 @@ function Body() {
             {forbidden && <span className="mt-3 block"><Button variant="secondary" onClick={() => { officialToken.clear(); void queries.invalidateQueries(); window.dispatchEvent(new Event("civix-auth")); }}>Sign out</Button></span>}</ErrorState>}
           {!isLoading && !error && view === "list" && (shown.length === 0
             ? <EmptyState icon={<AlertTriangle className="deco" />} title={incidents.length === 0 ? t("noIncidentsYet") : t("noIncidentsMatch")}>{incidents.length === 0 ? t("noIncidentsHelp") : t("tryOtherFilter")}</EmptyState>
-            : <ul className="mx-auto flex max-w-4xl flex-col gap-2 p-4 md:p-6">{shown.map((i) => <Row key={i.id} incident={i} selected={i.id === selectedIncidentId} onSelect={() => setSelectedIncidentId(i.id === selectedIncidentId ? undefined : i.id)} />)}</ul>)}
+            : <ul className="mx-auto flex max-w-4xl flex-col gap-2 p-4 md:p-6">{shown.map((i) => <Row key={i.id} incident={i} triage={triageQueue.data?.get(i.id)?.triage} selected={i.id === selectedIncidentId} onSelect={() => setSelectedIncidentId(i.id === selectedIncidentId ? undefined : i.id)} />)}</ul>)}
           {!isLoading && !error && view === "map" && data && <div className="h-full min-h-[420px] p-3"><CityMap incidents={shown} facilities={data.facilities} heatCells={[]} className="h-full rounded-2xl" onHeatSelect={() => undefined} /></div>}
         </div>
         {selected && <IncidentInspector key={selected.id} incident={selected} reports={reports} />}
