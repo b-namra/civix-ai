@@ -3,21 +3,21 @@
 How to take `integration/trust-stack` to `main` and stand up a fresh server. Run the
 steps in order. Each step says what you should see; stop if you don't.
 
-State on 23 December 2026: `integration/trust-stack` is at `813efa5` (PR #50). The
-migration chain ends at `0024_staff_wards`. The security review is in
-`docs/security-checklist.md`.
+State on 26 December 2026: PRs #52 to #65 (except #64, which went into the citizen app
+branch) and the citizen app (#6, squashed) are merged into `integration/trust-stack`,
+after a trial merge of all of them in that order passed the backend tests (694). PR #32
+(product gap audit) is left out. The migration chain ends at `0028_suggested_priority`,
+with one head. The security review is in `docs/security-checklist.md`.
 
-## 1. Merge PR #6 (citizen app) into integration: squash
+## 1. Merge PR #6 (citizen app) into integration: squash (done 26 December)
 
 PR #6 (`feat/citizen-app` → `integration/trust-stack`) holds the citizen mobile app and
-web dashboard changes, `docs/phone-test.md`, a note in `docs/merge-plan.md` and a
-`.gitignore` addition. It changes no backend code and adds no images: its screenshots
-were removed on 23 December. A trial squash merge of its head `cf738d4` onto `813efa5`
-had no conflicts (249 files), and the backend tests passed. If the branch has moved
-since, look over the new commits before merging.
+web dashboard changes, with PR #64 (in-app photo capture) merged into it first,
+`docs/phone-test.md`, a note in `docs/merge-plan.md` and a `.gitignore` addition. It
+changes no backend code and adds no images. It was squash-merged with the title
+`Citizen app: sign-in, GPS, clean photos, offline queue, My reports (EN/NE) (#6)`.
 
-1. On GitHub, open PR #6, choose **Ready for review**, then **Squash and merge**.
-   Title: `Citizen app: sign-in, GPS, clean photos, offline queue, My reports (EN/NE)`.
+1. Done: PR #6 was marked ready for review and squash-merged.
 2. Check the merge locally:
 
    ```
@@ -56,7 +56,7 @@ before the API starts. Check it:
 ```
 C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod"
 $C ps                                        # db, redis, minio, api, worker healthy
-$C run --rm api alembic current              # 0025_ward_access (head)
+$C run --rm api alembic current              # 0028_suggested_priority (head)
 $C logs migrate | grep "Ward access"         # "0 account(s) need review" on a fresh database
 ```
 
@@ -66,7 +66,10 @@ each one in Admin (`ward_access_review` on the account) and set its wards or mak
 municipality-wide before handing the system over.
 
 A fresh database now migrates end to end (step `0022` failed on an empty database
-before PR #46).
+before PR #46). `0027_incident_wards` saves the ward on every existing incident (and a
+trigger keeps it current), and `0028_suggested_priority` only adds empty columns that
+the worker's `civix.suggest_priority` job fills in within a minute; neither needs a
+review.
 
 ## 4. Seed the three cities
 
@@ -178,12 +181,17 @@ Then with a test citizen (`POST /api/v1/auth/register`, then the token):
 
 - A report in Thamel (27.7154, 85.3123) answers 202 with `placement.status`
   `IN_WARD`, KMC.
-- A report at Ason (27.7070, 85.3098) answers `WARD_UNKNOWN`, KMC.
+- A report at Ason (27.7070, 85.3098), in the gap where wards 24 and 25 are missing,
+  answers `NEAREST_WARD`, KMC ward 22 (about 160 m away).
 - A report in Banepa (27.6320, 85.5230) answers 422 `OUTSIDE_SERVICE_AREA`.
 
 And with staff accounts:
 
-- A supervisor sees the report in `/api/v1/staff/queue` with its ward.
+- A supervisor sees the report in `/api/v1/staff/queue` with its ward. Within a minute
+  of the worker running, its `triage` shows a suggested priority (or "Not scored yet"
+  with what is missing), labelled "Suggested by rules".
+- An official area alert sent and then ended shows as "Ended" in the citizen's
+  `GET /api/v1/alerts`, and is gone from `?state=active`.
 - A ward-limited account sees only its wards and gets 403 on another ward's incident.
 - `/api/v1/staff/events` streams (nginx must not buffer it; see `docs/deploy.md`).
 - A system admin can open `/api/v1/admin/audit?format=csv`.
@@ -218,4 +226,8 @@ The tests can't cover these:
   (`docs/security-checklist.md`, item 16).
 - The signed upload URL binds the file type but not its size (item 3; the fix is in a
   file owned by another agent).
-- Kathmandu wards 24 and 25 have no boundary until OSM's outlines are fixed.
+- Kathmandu wards 24 and 25 have no boundary until OSM's outlines are fixed. Points
+  there take the nearest KMC ward within 300 m, marked `NEAREST`; after a boundary fix,
+  `scripts/import_boundaries.py` saves the incidents' wards again.
+- Suggested priority shows road class and nearby hospitals and schools as missing until
+  the road network and facilities are imported (step 6).
