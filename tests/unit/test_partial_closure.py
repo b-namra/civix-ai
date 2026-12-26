@@ -29,6 +29,7 @@ from app.routing.road_updates import (
     RoadUpdateError,
     Segment,
     describe_selection,
+    fits_current_map,
     selected_length_m,
     validate,
 )
@@ -279,7 +280,7 @@ def _update(sid: str, span: tuple[float, float] | None, *, end: datetime | None 
 
 
 def test_overlapping_updates_on_the_same_road_are_refused_but_neighbours_are_fine() -> None:
-    from app.routing.road_updates import RoadUpdateStore
+    from app.routing.road_updates import RoadUpdateStore, find_overlap
 
     store = RoadUpdateStore.from_factory(None)  # type: ignore[arg-type]
     existing = _update("s1", (10.0, 40.0))
@@ -294,15 +295,12 @@ def test_overlapping_updates_on_the_same_road_are_refused_but_neighbours_are_fin
             starts_at=now,
         )
 
+    others = list(store.updates.values())
     for clash in ((30.0, 60.0), (0.0, 20.0), (12.0, 15.0), None):
-        with pytest.raises(RoadUpdateError) as error:
-            store._check_overlaps(draft(clash), None, now)
-        assert error.value.code == "OVERLAPS_EXISTING"
-    store._check_overlaps(draft((40.0, 70.0)), None, now)  # next to it, not on it
-    store._check_overlaps(draft((50.0, 80.0)), None, now)
-    store._check_overlaps(
-        draft((10.0, 40.0)), existing.id, now
-    )  # editing itself is fine  # type: ignore[attr-defined]
+        assert find_overlap(draft(clash), others, None, now) is existing
+    assert find_overlap(draft((40.0, 70.0)), others, None, now) is None  # next to it
+    assert find_overlap(draft((50.0, 80.0)), others, None, now) is None
+    assert find_overlap(draft((10.0, 40.0)), others, existing.id, now) is None  # itself
 
 
 def test_a_typed_length_cuts_the_selection_back_or_carries_it_on_along_the_road(
@@ -322,3 +320,16 @@ def test_a_typed_length_cuts_the_selection_back_or_carries_it_on_along_the_road(
     # at the end of the road it stops rather than inventing road
     capped = network.select_span(at(LON0 + 3.5 * DEG), at(LON0 + 3.9 * DEG), length_m=5000.0)
     assert capped["length_m"] < 5000.0
+
+
+def test_a_part_closure_past_the_end_of_a_reimported_road_is_flagged(
+    network: RoadNetwork,
+) -> None:
+    stretch = network.stretches[0]
+    length = stretch.length_m
+    fits = Segment(stretch.id, RoadUpdateDirection.BOTH, 0.0, length)
+    past = Segment(stretch.id, RoadUpdateDirection.BOTH, length - 5.0, length + 20.0)
+    whole = Segment(stretch.id, RoadUpdateDirection.BOTH)
+    assert fits_current_map([fits, whole], network)
+    assert not fits_current_map([past], network)
+    assert not fits_current_map([Segment("gone", RoadUpdateDirection.BOTH)], network)
