@@ -84,9 +84,18 @@ async def require_incident_ids(
         raise HTTPException(status_code=403, detail=OUTSIDE)
 
 
-def point_in_wards(ward_ids: frozenset[uuid.UUID], location: Any) -> ColumnElement[bool]:
-    """SQL: a point (an observation's location) lies in one of these wards."""
-    return exists().where(Ward.id.in_(sorted(ward_ids)), func.ST_Covers(Ward.geometry, location))
+def point_in_wards(
+    ward_ids: frozenset[uuid.UUID], location: Any, municipality_id: Any = None
+) -> ColumnElement[bool]:
+    """SQL: a point (an observation's location) lies in one of these wards. With its
+    municipality, a point in a gap between ward outlines counts for the municipality's
+    nearest ward within 300 m (``civix_ward_at``, as incidents are placed)."""
+    ids = sorted(ward_ids)
+    inside = exists().where(Ward.id.in_(ids), func.ST_Covers(Ward.geometry, location))
+    if municipality_id is None:
+        return inside
+    chosen = func.civix_ward_at(municipality_id, location).table_valued("ward_id", "how")
+    return or_(inside, exists().select_from(chosen).where(chosen.c.ward_id.in_(ids)))
 
 
 def require_ward(principal: Principal, ward: Ward) -> None:

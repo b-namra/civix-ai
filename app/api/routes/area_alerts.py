@@ -475,6 +475,7 @@ async def end_area_alert(
     payload: EndBody,
     db: AsyncSession = Depends(get_db),
     principal: Principal = Depends(_approver),
+    notifier: ReportNotifier = Depends(get_report_notifier),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     alert = await _get(db, principal, alert_id)
@@ -488,7 +489,10 @@ async def end_area_alert(
     alert.ended_at, alert.end_reason = now, payload.reason.strip()
     alert.updated_by, alert.updated_at = principal.user_id, now
     _audit(db, principal, alert, "end", reason=alert.end_reason)
+    # Everyone it reached sees it end: a live update, and a push where the phone showed it.
+    announcement = await area.announce_end(db, alert, now, notifier.push, notifier.publish)
     await db.commit()
+    await announcement.send(db)
     return _view(alert, now)
 
 

@@ -163,7 +163,18 @@ def _summary(incident: Incident, wards: dict[uuid.UUID, Ward], state: sla.Sla) -
         "last_seen_at": incident.last_seen_at,
         "latitude": lat,
         "longitude": lon,
-        "ward": {"code": ward.code, "name": ward.name} if ward else None,
+        "ward": (
+            {
+                "code": ward.code,
+                "name": ward.name,
+                # NEAREST: in a gap between ward outlines, the nearest ward within 300 m.
+                "assigned": (
+                    incident.ward_assignment if incident.ward_id == ward.id else "IN_WARD"
+                ),
+            }
+            if ward
+            else None
+        ),
         "team": incident.assigned_entity,
         "office": incident.assigned_authority,
         "public_state": incident.public_visibility_status.value,

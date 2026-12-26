@@ -1271,6 +1271,104 @@ columns with a constant default, to `observation_media`, so no table is rewritte
 Existing photos read as `"upload"` with nothing recorded and `time_check` `"unknown"`,
 and their `received_at` is filled from their report's.
 
+## 30. Ended official alerts, the nearest ward, and wards saved on incidents (changed)
+
+### Official area alerts that end, are cancelled or run out
+
+Each person's copy of an official area alert (`kind: "OFFICIAL"` in `GET /alerts`,
+`POST /alerts/{id}/read` and the live stream) gains `area_alert`, the alert's state
+now. Other alerts have `"area_alert": null`.
+
+```json
+{
+  "id": "5b0e…",
+  "kind": "OFFICIAL",
+  "title": {"en": "Water main burst", "ne": "खानेपानी पाइप फुट्यो"},
+  "data": {"area_alert_id": "9c1d…", "version": 2, "expires_at": "…", "end_push": "SENT"},
+  "area_alert": {
+    "id": "9c1d…",
+    "status": "ENDED",
+    "label": {"en": "Ended", "ne": "समाप्त"},
+    "in_force": false,
+    "version": 2,
+    "sent_at": "2026-12-26T04:10:00+00:00",
+    "expires_at": "2026-12-26T10:10:00+00:00",
+    "ended_at": "2026-12-26T06:02:11+00:00",
+    "ends_at": "2026-12-26T06:02:11+00:00"
+  }
+}
+```
+
+- `status`: `ACTIVE` (in force), `ENDED` (ended by staff), `EXPIRED` (ran out at
+  `expires_at`) or `CANCELLED`. `label` is what to show: "Active" / "सक्रिय", "Ended" /
+  "समाप्त" for both `ENDED` and `EXPIRED`, "Cancelled" / "रद्द".
+- `in_force` is true only for `ACTIVE`. Show an alert as in force only while it is.
+- `ended_at`: when staff ended it, or `expires_at` once it ran out; `null` while active.
+  `ends_at` is `ended_at` when set, else `expires_at` (when it will end).
+- `version` is the alert's current version. A copy whose `data.version` is lower was
+  sent before an edit; when staff sent the edit again the person has a newer copy too.
+- `data.end_push`: the status of the "Ended" push for this copy, when one was sent.
+
+`GET /alerts` takes `state`: `all` (default, as before), `active` (leaves out official
+alerts that are no longer in force, and older copies of one sent again) or `ended`
+(only official alerts that are over). Use `state=active` for the list of alerts in
+force and `state=ended` (or `all`) for history. `GET /alerts/official` (public) and the
+CAP feed already list only alerts in force.
+
+**Live update.** `GET /alerts/events` sends a new event, `alert_update`, whose data is
+the whole alert again with the same `id`, whenever a copy changes: staff end or cancel
+the alert, or it runs out (the alert job notices within `ALERTS_POLL_SECONDS`, and
+announces each alert once). Replace the alert with that `id`; don't count it as new.
+
+```
+event: alert_update
+id: 5b0e…
+data: {"id": "5b0e…", "kind": "OFFICIAL", …, "area_alert": {"status": "ENDED", …}}
+```
+
+**Push.** When staff end an alert, each person whose phone showed it (push status
+`SENT`, or `LOGGED` without a push provider) and who may get a push now (push on, not
+in quiet hours unless official alerts pass them) gets one push for their newest copy:
+
+- title: `Ended: <headline>` / `समाप्त: <headline>`
+- body: "This official alert is no longer in force." / "यो आधिकारिक सूचना अब लागू छैन।"
+- data: `{"alert_id": "<copy id>", "kind": "OFFICIAL", "area_alert_id", "status":
+  "ENDED", "replaces_alert_id": "<copy id>"}`. On a tap, open that alert, and where the
+  phone still shows the first notification for `replaces_alert_id`, dismiss it.
+
+An alert that runs out gets no push (its end time was in the first one), and a
+cancelled scheduled alert reached no one, so it sends nothing.
+
+### The nearest ward for a point in a ward gap
+
+Ward outlines leave small gaps: about 0.33 km² of Kathmandu is inside the city but in no
+ward outline, for example 27.7045, 85.3075 (Basantapur), most of it where wards 24 and 25
+are missing in OpenStreetMap. A point inside a municipality but in none of its ward
+outlines now takes that municipality's nearest ward if it is within 300 m, never a ward
+of another municipality. Farther than that it stays "ward unknown". On the real
+boundaries every gap point in Kathmandu is within 300 m of a ward; Basantapur goes to
+ward 19, 93 m away. The boundary files are unchanged.
+
+- `POST /observations`: `placement.status` can be `NEAREST_WARD`, with `ward` set to
+  that ward's code. The report's provenance records `"ward": "nearest"`.
+- `POST /places/describe`: each `ward` gains `"assigned": "IN_WARD"` or `"NEAREST"`.
+
+### The ward saved on each incident
+
+Every incident now saves its ward (the rule above: inside a ward of its municipality,
+else the nearest within 300 m), set by the database whenever an incident is created or
+its location or municipality changes, whichever code does it. Staff queues, filters,
+the incident list and map, the live staff feed, analytics and the public ward
+scoreboard all match by that saved ward, so staff limited to wards now see the
+incidents in the gaps next to their wards, and raw reports there too.
+
+- Existing incidents were filled in by migration `0027_incident_wards`.
+  `scripts/import_boundaries.py` saves them again after every import, and
+  `scripts/refresh_incident_wards.py` does it by hand. Both change only incidents
+  whose ward would change, so running them again changes nothing.
+- The staff queue's and incident views' `ward` gains `"assigned": "IN_WARD"` or
+  `"NEAREST"` (an incident in a ward gap, given the nearest ward within 300 m).
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

@@ -19,7 +19,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.core_schemas import ObservationCreate
-from app.boundaries.placement import OUTSIDE_SERVICE_AREA, WARD_UNKNOWN, place
+from app.boundaries.placement import (
+    NEAREST_WARD,
+    OUTSIDE_SERVICE_AREA,
+    WARD_UNKNOWN,
+    place,
+)
 from app.domain.core_models import MediaAsset, ObservationMedia
 from app.domain.enums import ObservationDataType, ObservationSourceType
 from app.domain.models import Observation
@@ -126,6 +131,8 @@ async def create_observation(
     provenance: dict[str, Any] = {"kind": "CITIZEN_SUBMISSION", "placement": placement.status}
     if placement.status == WARD_UNKNOWN:
         provenance["ward"] = "unknown"
+    elif placement.status == NEAREST_WARD:
+        provenance["ward"] = "nearest"  # in a gap between ward outlines
     observation = Observation(
         municipality_id=municipality_id,
         submitting_user_id=principal.user_id,
