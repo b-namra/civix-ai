@@ -31,6 +31,8 @@ from app.routing.road_updates import (
     RoadUpdateError,
     RoadUpdateStore,
     Segment,
+    fits_current_map,
+    selected_length_m,
 )
 from app.routing.service import RoutingService, get_routing_service
 from app.routing.types import RoutePoint
@@ -63,7 +65,7 @@ async def _context() -> tuple[RoutingService, RoadUpdateStore, RoadNetwork]:
 
 
 def _segments(items: list[SegmentIn]) -> list[Segment]:
-    return [Segment(item.stretch_id, item.direction) for item in items]
+    return [Segment(item.stretch_id, item.direction, item.from_m, item.to_m) for item in items]
 
 
 def _official_view(
@@ -76,7 +78,8 @@ def _official_view(
         cause=update.cause,
         status=update.status(),
         segments=[
-            SegmentIn(stretch_id=s.stretch_id, direction=s.direction) for s in update.segments
+            SegmentIn(stretch_id=s.stretch_id, direction=s.direction, from_m=s.from_m, to_m=s.to_m)
+            for s in update.segments
         ],
         allowed_vehicles=sorted(update.allowed_vehicles),
         slowdown_factor=update.slowdown_factor,
@@ -91,7 +94,19 @@ def _official_view(
         created_at=update.created_at,
         updated_at=update.updated_at,
         version=update.version,
-        on_current_map=all(s.stretch_id in network.stretch_index for s in update.segments),
+        on_current_map=fits_current_map(update.segments, network),
+        length_m=round(
+            selected_length_m(
+                [s for s in update.segments if s.stretch_id in network.stretch_index], network
+            ),
+            1,
+        ),
+        reminder_due=(
+            update.expected_end_at is None
+            and update.ended_at is None
+            and update.status() == RoadUpdateStatus.ACTIVE
+            and datetime.now(tz=UTC) - update.starts_at > timedelta(hours=24)
+        ),
     )
 
 
@@ -107,6 +122,19 @@ async def select_stretches(
     *_, network = await _context()
     picked: list[tuple[int, bool | None]]
     try:
+        if payload.span and payload.start is not None and payload.end is not None:
+            found = network.select_span(
+                RoutePoint(payload.start.lat, payload.start.lon),
+                RoutePoint(payload.end.lat, payload.end.lon),
+                alternative=payload.alternative,
+                length_m=payload.length_m,
+            )
+            return SelectResponse(
+                stretches=found["segments"],
+                total_length_m=found["length_m"],
+                note="Only the part between the two points is selected.",
+                detail={k: v for k, v in found.items() if k != "segments"},
+            )
         if payload.point is not None:
             snap = network.snap_any(RoutePoint(payload.point.lat, payload.point.lon))
             picked = [(snap.stretch, None)]
@@ -157,6 +185,7 @@ async def create_road_update(
         starts_at=payload.starts_at,
         expected_end_at=payload.expected_end_at,
         note=payload.note,
+        confirm_long=payload.confirm_long,
     )
     try:
         update = await store.create(

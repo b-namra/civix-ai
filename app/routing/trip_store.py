@@ -88,6 +88,8 @@ def route_from_dict(raw: dict[str, Any]) -> CalculatedRoute:
             "edges": [_edge(e) for e in raw["edges"]],
             "coordinates": [_point(p) for p in raw["coordinates"]],
             "explanation": [RouteExplanation(**e) for e in raw["explanation"]],
+            # JSON has no tuples: give the spans back as (low, high), as they were saved.
+            "edge_span": [tuple(span) for span in raw.get("edge_span", [])],
         }
     )
 
