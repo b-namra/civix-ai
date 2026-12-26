@@ -425,3 +425,16 @@ html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); bord
 .photo-capture-badge.is-upload { background: #fef3c7; color: #78350f; }
 .photo-capture-warn { width: 100%; padding: 4px 8px; border-radius: 6px; background: #fee2e2; color: #7f1d1d; font-weight: 700; }
 .photo-capture-download { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line, #cbd5e1); background: transparent; font-weight: 700; font-size: 12px; cursor: pointer; }
+/* Command centre report search */
+.municipal-search { position: relative; }
+.municipal-search input { background: transparent; }
+.municipal-search-clear { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.municipal-search-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40; max-height: 340px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 30px rgba(0,0,0,.18); }
+.municipal-search-results button { display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.municipal-search-results button:hover, .municipal-search-results button:focus-visible { background: var(--panel-raised); }
+.municipal-search-results small { color: var(--muted); font-size: 12px; }
+.municipal-search-results .empty { padding: 8px 9px; color: var(--muted); font-size: 13px; }
+.map-rail .map-rail-link { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 5px; border-radius: 11px; color: var(--muted); font-size: 12px; font-weight: 650; line-height: 1.15; text-align: center; text-decoration: none; }
+.map-rail .map-rail-link:hover { color: var(--text); background: var(--panel-raised); }
+@media (max-width: 760px) { .map-rail .map-rail-link { min-height: 54px; } .map-rail .map-rail-link span { display: none; } }
+.map-legend i.facility-dot { width: 10px; height: 10px; background: #fff; border: 2px solid #535353; }
