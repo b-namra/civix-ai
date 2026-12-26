@@ -6,7 +6,9 @@ Erasing keeps what the city still needs and removes what points to the person:
   link to them, the description, the client id and the raw request;
 * a photo they sent is deleted (row and stored files) unless an incident that is not
   dismissed still uses it as evidence; photo rows carry no uploader, so a kept photo
-  no longer points to them once the report is unlinked;
+  no longer points to them once the report is unlinked. What the app recorded about
+  the photo (how, when and where it was taken) lives on the same link row, so it goes
+  with a deleted photo and stays with a kept one;
 * their road reports (append-only) lose the reporter, account age, network and
   device hashes, note and media reference (migration 0016 allows exactly that);
 * subscriptions, alerts, phones, saved places, settings, sign-in and sessions go;
@@ -76,13 +78,32 @@ async def export(db: Any, user: User) -> dict[str, Any]:
         )
     ).scalars()
     devices = (await db.execute(select(PushDevice).where(PushDevice.user_id == user.id))).scalars()
-    reports = (
-        await db.execute(
-            select(Observation)
-            .where(Observation.submitting_user_id == user.id)
-            .order_by(Observation.received_at.desc())
+    reports = list(
+        (
+            await db.execute(
+                select(Observation)
+                .where(Observation.submitting_user_id == user.id)
+                .order_by(Observation.received_at.desc())
+            )
+        ).scalars()
+    )
+    from app.photocapture.capture import full_view, wards_by_id
+
+    links = list(
+        (
+            await db.execute(
+                select(ObservationMedia)
+                .where(ObservationMedia.observation_id.in_([o.id for o in reports]))
+                .order_by(ObservationMedia.position)
+            )
+        ).scalars()
+    )
+    wards = await wards_by_id(db, [link.capture_ward_id for link in links])
+    photos: dict[Any, list[dict[str, Any]]] = {}
+    for link in links:
+        photos.setdefault(link.observation_id, []).append(
+            {"media_asset_id": str(link.media_asset_id), "capture": full_view(link, wards)}
         )
-    ).scalars()
     from geoalchemy2.shape import to_shape
 
     def point(value: Any) -> dict[str, float] | None:
@@ -122,6 +143,7 @@ async def export(db: Any, user: User) -> dict[str, Any]:
                 "observed_at": o.observed_at,
                 "received_at": o.received_at,
                 "incident_id": str(o.incident_id) if o.incident_id else None,
+                "photos": photos.get(o.id, []),
             }
             for o in reports
         ],
