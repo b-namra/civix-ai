@@ -166,6 +166,15 @@ class Incident(Base):
     ward_assignment: Mapped[str | None] = mapped_column(
         String(8), nullable=True, server_default=FetchedValue()
     )
+    # Suggested by rules (``app/triage``), for sorting the staff queue only. Staff
+    # values stay in severity_score / priority_score and are never written by the rules.
+    suggested_severity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    suggested_priority: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: The reasons, missing inputs and rules version (``app.triage.rules.suggest``).
+    suggestion: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    suggestion_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     public_visibility_status: Mapped[PublicVisibilityState] = mapped_column(
         nullable=False, default=PublicVisibilityState.PRIVATE_REVIEW, index=True
     )

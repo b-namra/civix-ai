@@ -1369,6 +1369,109 @@ incidents in the gaps next to their wards, and raw reports there too.
 - The staff queue's and incident views' `ward` gains `"assigned": "IN_WARD"` or
   `"NEAREST"` (an incident in a ward gap, given the nearest ward within 300 m).
 
+## 31. Suggested severity and priority, by rules (new)
+
+Real citizen reports never got a severity or priority, because nothing supplied the
+inputs. Each open incident now gets a **suggested severity** and **suggested priority**
+from simple, visible rules. They are **suggested by rules, not AI**. The rules and every
+weight live in one place, `app/triage/rules.py`, with the reasoning in its opening
+comment.
+
+What it is for: **it only sorts the staff queue.** It never closes a road, sends an
+alert, or changes trust, routing, service targets, alert drafts, public pages or
+anything else. Those still read `severity_score` and `priority_score`, the values staff
+set, and the rules never write them. The suggestion lives in its own fields.
+
+**Inputs:** the category; separate people reporting (signed-in accounts, "me too"
+included; reports without an account are listed but not counted as separate people);
+the photo check (pothole count and size, where a crack counts little); the class of
+the nearest mapped road within 30 m; a hospital or clinic, or a school, college or
+university, within 300 m; recent rain and a flood-prone road for waterlogging and
+floods; and how long it has been open. An input that isn't known adds nothing and is
+listed in `missing`, never guessed. With only one report and none of the evidence the
+category needs (a checked photo for road damage, a rain reading for waterlogging, or a
+second person), it stays **Not scored yet**.
+
+**When:** the `civix.suggest_priority` job (every `PRIORITY_SUGGEST_POLL_SECONDS`,
+default 60) scores each open incident that is new, gained a report, changed category
+or place, has a newer photo check, or was last scored over 6 hours ago (age counts).
+The photo AI job runs it straight after each batch of photos.
+
+**Staff value wins.** `PUT /incidents/{id}/priority` sets or clears staff's own values
+(0 to 1):
+
+```json
+{"severity": 0.8, "priority": 0.95, "reason": "On the ambulance route"}
+```
+
+- Leave a field out to keep it, or send `null` to clear it so the queue goes back to
+  the suggestion. Severity needs the change-severity permission (reviewer and up);
+  priority needs that or the assign permission (operator). Out of range: `422`.
+  It is recorded in the incident's history and the audit log.
+- Staff severity is the same value a review's severity correction sets, so service
+  targets and alert drafts read it as before.
+- Answer: `{"id": "...", "triage": {...}}`, as below.
+
+**What staff see.** Each item of `GET /staff/queue` and the `incident` of
+`GET /incidents/{id}/inspector` gain `triage`:
+
+```json
+"triage": {
+  "severity": {"value": 0.65, "source": "SUGGESTED_BY_RULES", "band": "medium"},
+  "priority": {"value": 0.95, "source": "STAFF"},
+  "suggestion": {
+    "status": "SCORED",
+    "label": "Suggested by rules",
+    "basis": "SUGGESTED_BY_RULES",
+    "rules_version": "triage-rules-1",
+    "why_not": null,
+    "severity": {
+      "value": 0.65, "points": 65, "band": "medium",
+      "reasons": [
+        {"points": 30, "text": "Pothole reported"},
+        {"points": 20, "text": "Photo check found 2 potholes"},
+        {"points": 15, "text": "A large pothole fills much of the photo"}
+      ]
+    },
+    "priority": {
+      "value": 0.58, "points": 58,
+      "reasons": [
+        {"points": 33, "text": "Half of the suggested severity (65)"},
+        {"points": 0, "text": "1 separate person reported it"},
+        {"points": 15, "text": "On a primary road"},
+        {"points": 10, "text": "Bir Hospital is within 300 m"},
+        {"points": 0, "text": "Reported today"}
+      ]
+    },
+    "missing": [],
+    "computed_at": "2026-12-26T12:40:00+00:00",
+    "scored_with": {"reports": 1, "category": "POTHOLE"}
+  }
+}
+```
+
+- `severity` and `priority`: what the queue uses. `source` is `STAFF` (staff set it;
+  the rules never change it), `SUGGESTED_BY_RULES`, or `NOT_SCORED` (`value` is
+  `null`). `band` is low (under 0.4), medium (0.4 to 0.69) or high (0.7 and up).
+- `suggestion`: the rules' own answer, shown for "Why this priority?" even when staff
+  set a value. `status` is `SCORED` or `NOT_SCORED`. When `NOT_SCORED`, `label` is "Not
+  scored yet", `severity` and `priority` are `null`, `why_not` says why in plain words,
+  and `missing` lists what would let it be scored. Each reason is one line, with the
+  points it added (0 when the input was known but added nothing). Show "Suggested by
+  rules", never "AI".
+- `missing`: plain names of what wasn't known, such as "Photo check (a photo is waiting
+  to be checked)", "Road class (the road map is not loaded)", "Nearby hospitals and
+  schools (the facility map is not loaded)", or "Recent rain (the rain feed is not
+  available)".
+- The top-level `severity` and `priority` of a queue item stay the staff values, as
+  before (often `null`).
+- `GET /staff/queue?sort=priority` (and `sort=severity`) orders by staff value first,
+  then the suggestion, and puts "Not scored yet" last.
+
+Migration `0028_suggested_priority` adds nullable columns to `incidents`
+(`suggested_severity`, `suggested_priority`, `suggestion`, `suggestion_at`), so no
+table is rewritten. The job fills them in.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
@@ -1382,7 +1485,8 @@ incidents in the gaps next to their wards, and raw reports there too.
 `RAIN_FEED_MAX_AGE_MINUTES`, for the overview `RAIN_FORECAST_URL`,
 `RAIN_FORECAST_CACHE_MINUTES`, `RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS`,
 `OVERVIEW_HEATMAP_CELL_M`, and for photo AI `CIVIX_DAMAGE_MODEL`,
-`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
+`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, for suggested
+priority `PRIORITY_SUGGEST_POLL_SECONDS`, and for alerts
 `ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CIVIX_PUSH`,
 `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`, `EXPO_TIMEOUT_SECONDS`, `CAP_SENDER`,
 `CAP_SENDER_NAME`. The Celery worker now runs
