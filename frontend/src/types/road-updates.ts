@@ -1,4 +1,4 @@
-import type { LiveRoute, Vehicle } from "./routing";
+import type { Coordinate, LiveRoute, Vehicle } from "./routing";
 
 export type RoadUpdateKind = "CLOSED" | "VEHICLE_RESTRICTION" | "ONE_WAY" | "SLOW";
 export type RoadUpdateCause = "CONSTRUCTION" | "WATERLOGGING" | "FLOOD" | "FALLEN_TREE" | "ACCIDENT" | "LANDSLIDE" | "EVENT" | "OTHER";
@@ -30,7 +30,25 @@ export interface SelectedStretch {
 
 export interface Selection { stretches: SelectedStretch[]; total_length_m: number; note: string }
 
-export interface RoadUpdateSegment { stretch_id: string; direction: RoadUpdateDirection }
+/** One piece of a part-selection: only `from_m` to `to_m` of the stretch, in the clicked direction. */
+export interface SpanPiece {
+  stretch_id: string; name: string; highway_class: string | null;
+  from_m: number; to_m: number; stretch_length_m: number; length_m: number;
+  direction: "FORWARD" | "BACKWARD"; one_way_on_map: boolean; mapped_directions: Array<"FORWARD" | "BACKWARD">;
+  geometry: GeoJSON.LineString;
+}
+export interface SpanDetail {
+  alternative: number;
+  alternatives: Array<{ length_m: number; roads: string[] }>;
+  length_m: number;
+  start_point: Coordinate; end_point: Coordinate;
+  snap_distance_m: number;
+  towards_end: string | null; towards_start: string | null;
+  other_roads_near_start: string[];
+}
+export interface SpanSelection { stretches: SpanPiece[]; total_length_m: number; note: string; detail: SpanDetail }
+
+export interface RoadUpdateSegment { stretch_id: string; direction: RoadUpdateDirection; from_m?: number | null; to_m?: number | null }
 
 export interface RoadUpdateInput {
   kind: RoadUpdateKind;
@@ -41,6 +59,8 @@ export interface RoadUpdateInput {
   starts_at: string | null;
   expected_end_at: string | null;
   note: string | null;
+  /** Set after the staff member confirmed a selection longer than 1 km. */
+  confirm_long?: boolean;
 }
 
 export interface RoadUpdate extends RoadUpdateInput {
@@ -56,6 +76,10 @@ export interface RoadUpdate extends RoadUpdateInput {
   updated_at: string;
   version: number;
   on_current_map: boolean;
+  /** Metres of road covered. */
+  length_m?: number;
+  /** An "until reopened" update in force for more than 24 hours. */
+  reminder_due?: boolean;
 }
 
 export interface RoadUpdateEvent {

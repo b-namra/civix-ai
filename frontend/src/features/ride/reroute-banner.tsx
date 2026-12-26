@@ -35,7 +35,7 @@ export function RerouteBanner({ proposal, onAccept, onKeep }: { proposal: Propos
     </p>}
     {proposal.retry_after && <p className="mt-1 text-xs">A way through should open around {formatClock(proposal.retry_after)}. Waiting may help.</p>}
     <div className="mt-3 flex gap-2">
-      {proposal.route && <button type="button" disabled={busy} onClick={() => act(onAccept)} className="h-12 flex-1 rounded-xl bg-emerald-600 font-bold text-white disabled:opacity-50">Accept new route</button>}
+      {proposal.route && <button type="button" disabled={busy} onClick={() => act(onAccept)} className="h-12 flex-1 rounded-xl bg-brand-600 font-bold text-white disabled:opacity-50">Accept new route</button>}
       <button type="button" disabled={busy} onClick={() => act(onKeep)} className="h-12 flex-1 rounded-xl bg-white font-bold text-amber-950 ring-1 ring-amber-300 disabled:opacity-50">{proposal.kind === "FASTER_ROUTE" ? "Keep my route" : "Keep my route anyway"}</button>
     </div>
     {error && <p className="mt-2 text-xs text-rose-700">{error}</p>}

@@ -58,6 +58,8 @@ const CIVIX_DARK: Flavor = {
   roads_label_minor: "#8b969e", roads_label_minor_halo: "#12171c",
   roads_label_major: "#b3bdc4", roads_label_major_halo: "#12171c",
   subplace_label: "#7f8a92", city_label: "#d0d7dc",
+  // Place labels (the airport, hospitals, parks) light enough to read on the dark map.
+  pois: { ...DARK.pois, blue: "#8cc8e6", green: "#7ddca4", lapis: "#9db8ff", pink: "#f0a3c8", red: "#ff9a9a", slategray: "#b8c2cc", tangerine: "#ffb870", turquoise: "#7fe0e0" },
 };
 
 /**
@@ -113,4 +115,15 @@ export function buildMapStyle(options: { theme: MapTheme; origin: string; pmtile
     sources: { [SOURCE]: { type: "vector", url: `pmtiles://${tiles}` } },
     layers: base,
   };
+}
+
+export type TilesState = "checking" | "ok" | "missing" | "unreachable";
+
+/** What to tell the person when the basemap file is not usable, and what to do about it. */
+export function basemapMessage(state: TilesState, url = PMTILES_PATH): string | null {
+  if (state === "missing")
+    return `The map background file was not found (${url}). Search and routes still work. Copy kathmandu.pmtiles to frontend/public/map/, or set NEXT_PUBLIC_MAP_PMTILES_URL to where it is hosted (docs/map-experience.md).`;
+  if (state === "unreachable")
+    return `The map background could not be loaded from ${url}. If it is hosted on another site, that site must allow this one (CORS, and Range requests). Search and routes still work.`;
+  return null;
 }

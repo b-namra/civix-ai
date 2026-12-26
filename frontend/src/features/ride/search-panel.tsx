@@ -58,8 +58,8 @@ export function SearchPanel({ dark, field, from, to, near, gps, recent, onField,
   const row = `flex min-h-14 w-full items-center gap-3 rounded-xl px-2 py-2 text-left ${dark ? "hover:bg-slate-800" : "hover:bg-slate-100"}`;
   const muted = dark ? "text-slate-400" : "text-slate-500";
   const fieldButton = (f: Field, stop: Stop | undefined, placeholder: string) => (
-    <button type="button" onClick={() => { setQuery(""); onField(f); }} className={`flex h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm ${box} ${field === f ? "ring-2 ring-blue-500" : ""}`}>
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${f === "from" ? "bg-blue-500" : "bg-rose-500"}`} />
+    <button type="button" onClick={() => { setQuery(""); onField(f); }} className={`flex h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm ${box} ${field === f ? "ring-2 ring-brand-500" : ""}`}>
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${f === "from" ? "bg-brand-500" : "bg-rose-500"}`} />
       <span className={`truncate ${stop ? "" : muted}`}>{stop?.name ?? placeholder}</span>
     </button>
   );
@@ -69,11 +69,11 @@ export function SearchPanel({ dark, field, from, to, near, gps, recent, onField,
       <button type="button" onClick={onBack} aria-label="Back to the map" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"><ArrowLeft size={22} /></button>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {field === "from"
-          ? <label className={`flex h-11 items-center gap-2 rounded-xl px-3 ring-2 ring-blue-500 ${box}`}><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-blue-500" /><span className="sr-only">Start</span>
+          ? <label className={`flex h-11 items-center gap-2 rounded-xl px-3 ring-2 ring-brand-500 ${box}`}><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand-500" /><span className="sr-only">Start</span>
               <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={from?.name ?? "Choose start"} className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" autoComplete="off" enterKeyHint="search" /></label>
           : fieldButton("from", from, "Choose start")}
         {field === "to"
-          ? <label className={`flex h-11 items-center gap-2 rounded-xl px-3 ring-2 ring-blue-500 ${box}`}><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" /><span className="sr-only">Destination</span>
+          ? <label className={`flex h-11 items-center gap-2 rounded-xl px-3 ring-2 ring-brand-500 ${box}`}><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" /><span className="sr-only">Destination</span>
               <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={to?.name ?? "Where to?"} className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" autoComplete="off" enterKeyHint="search" /></label>
           : fieldButton("to", to, "Where to?")}
       </div>

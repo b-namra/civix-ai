@@ -1,9 +1,9 @@
+import type { MyIncident, MyReport } from "../report/status";
 import type {
   CitizenIncident,
   HeatZone,
   PublicAlert,
   PublicSituation,
-  ReportActivity,
   SavedArea,
 } from "../types";
 
@@ -225,24 +225,76 @@ export const demoAlerts: PublicAlert[] = [
     read: true,
   },
 ];
-export const demoActivity: ReportActivity[] = [
-  {
-    id: "report-101",
-    title: "Water covering road edge",
-    locationName: "Teku",
-    submittedAt: ago(24),
-    status: "VERIFIED",
-    linkedIncidentId: "CIV-KTM-2401",
-    strengthenedCount: 8,
-  },
-  {
-    id: "report-099",
-    title: "Blocked drainage",
-    locationName: "Kalimati",
-    submittedAt: ago(320),
-    status: "RESOLVED",
-    strengthenedCount: 3,
-  },
+const daysAhead = (days: number) => new Date(now + days * 86_400_000).toISOString();
+const incident = (id: string, status: string, extra: Partial<MyIncident> = {}): MyIncident => ({
+  id,
+  status,
+  resolvedAt: null,
+  confirmedByReporter: false,
+  canRespond: false,
+  respondUntil: null,
+  resolution: null,
+  ...extra,
+});
+const report = (
+  id: string,
+  category: string,
+  description: string,
+  minutes: number,
+  linked: MyIncident | null,
+  at: [number, number],
+): MyReport => ({
+  observationId: id,
+  clientId: `demo-${id}`,
+  category,
+  description,
+  latitude: at[0],
+  longitude: at[1],
+  observedAt: ago(minutes),
+  receivedAt: ago(minutes),
+  incident: linked,
+});
+/** Sample reports for demo mode only: one for each lifecycle state a citizen can see. */
+export const demoMyReports: MyReport[] = [
+  report("d1", "POTHOLE", "Deep hole near the bus stop", 25, null, [27.7172, 85.324]),
+  report("d2", "ILLEGAL_DUMPING", "Garbage pile on the corner", 600, incident("i2", "UNVERIFIED"), [27.7068, 85.3145]),
+  report("d3", "WATERLOGGING", "Water covering the road edge", 2400, incident("i3", "IN_PROGRESS"), [27.6924, 85.3006]),
+  report(
+    "d4",
+    "POTHOLE",
+    "Pothole in front of the school gate",
+    6000,
+    incident("i4", "RESOLVED", {
+      resolvedAt: ago(1500),
+      canRespond: true,
+      respondUntil: daysAhead(5),
+      resolution: {
+        resolutionType: "REPAIRED",
+        note: "Filled with asphalt and levelled.",
+        afterPhotoRecorded: true,
+        afterPhotoUrl: null,
+      },
+    }),
+    [27.7011, 85.3189],
+  ),
+  report(
+    "d5",
+    "FALLEN_TREE",
+    "Tree across the lane",
+    14000,
+    incident("i5", "RESOLVED", {
+      resolvedAt: ago(9000),
+      confirmedByReporter: true,
+      resolution: {
+        resolutionType: "CLEARED",
+        note: "Tree removed.",
+        afterPhotoRecorded: true,
+        afterPhotoUrl: null,
+      },
+    }),
+    [27.6899, 85.3355],
+  ),
+  report("d6", "ROAD_DAMAGE", "Road edge collapsing again", 20000, incident("i6", "REOPENED"), [27.7203, 85.3302]),
 ];
 export const demoSavedAreas: SavedArea[] = [
   {

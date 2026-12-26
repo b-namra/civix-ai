@@ -10,9 +10,9 @@ export class ApiError extends Error {
 
 export function toApiError(status: number, body: string): ApiError {
   try {
-    const parsed = JSON.parse(body) as { detail?: string | { message?: string; code?: string; details?: Record<string, unknown> } };
+    const parsed = JSON.parse(body) as { detail?: string | { message?: string; message_ne?: string; code?: string; details?: Record<string, unknown> } };
     if (typeof parsed.detail === "string") return new ApiError(parsed.detail, status);
-    if (parsed.detail) return new ApiError(parsed.detail.message ?? `Request failed (${status})`, status, parsed.detail.code, parsed.detail.details ?? {});
+    if (parsed.detail) return new ApiError(parsed.detail.message ?? `Request failed (${status})`, status, parsed.detail.code, { ...(parsed.detail.details ?? {}), ...(parsed.detail.message_ne ? { message_ne: parsed.detail.message_ne } : {}) });
   } catch { /* not JSON */ }
   return new ApiError(body || `Request failed (${status})`, status);
 }

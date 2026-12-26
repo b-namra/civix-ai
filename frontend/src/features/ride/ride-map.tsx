@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } from "maplibre-gl";
 import { buildMapStyle, VALLEY_CENTER, type MapTheme } from "@/features/map/style";
-import { checkTiles, createCivixMap, type TilesState } from "@/features/map/engine";
+import { basemapMessage, checkTiles, createCivixMap, type TilesState } from "@/features/map/engine";
 import type { Coordinate } from "@/types/routing";
 
 export interface MapRoute { id: string; coordinates: number[][]; selected: boolean; label?: string; blocked?: boolean }
-export interface MapClosure { id: string; at: [number, number]; label: string; planned: boolean }
+export interface MapClosure { id: string; at: [number, number]; label: string; planned: boolean; tone?: "CLOSED" | "CAUTION" | "FLOOD" }
 export interface UserDot { lat: number; lon: number; heading: number | null; accuracy?: number; estimated?: boolean }
 export type CameraMode = "free" | "overview" | "follow";
 
@@ -16,6 +16,8 @@ export interface RideMapProps {
   routes: MapRoute[];
   proposed?: number[][];
   closureLines?: GeoJSON.FeatureCollection;
+  /** Every road that is not OK, from GET /overview, coloured by status. */
+  statusLines?: GeoJSON.FeatureCollection;
   closures: MapClosure[];
   origin?: Coordinate;
   destination?: Coordinate;
@@ -28,6 +30,16 @@ export interface RideMapProps {
   pick: boolean;
   onPickMove?: (center: Coordinate) => void;
   onSelectRoute?: (id: string) => void;
+  /** Show the coloured official road updates. On by default. */
+  showRoadStatus?: boolean;
+  /** The person tapped a coloured road update. */
+  onTapUpdate?: (id: string) => void;
+  /** The person tapped a road from the network-wide status layer. */
+  onTapStatusRoad?: (road: { id: string; name: string | null }) => void;
+  /** The person tapped the chosen route, at this point. */
+  onTapRoute?: (at: [number, number]) => void;
+  /** The person tapped empty map. */
+  onTapEmpty?: () => void;
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -37,15 +49,17 @@ const line = (coordinates: number[][], properties: Record<string, unknown>): Geo
 function addOverlays(map: MapLibreMap, theme: MapTheme) {
   const dark = theme === "dark";
   map.addSource("closure-lines", { type: "geojson", data: EMPTY });
+  map.addSource("status-lines", { type: "geojson", data: EMPTY });
   map.addSource("routes", { type: "geojson", data: EMPTY });
   map.addSource("proposed", { type: "geojson", data: EMPTY });
-  map.addLayer({ id: "closure-lines", type: "line", source: "closure-lines", layout: { "line-cap": "round" }, paint: { "line-color": "#e5484d", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 6], "line-dasharray": [1.5, 1], "line-opacity": 0.9 } });
+  map.addLayer({ id: "status-lines", type: "line", source: "status-lines", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["match", ["get", "status"], "CLOSED", "#d92d3a", "LIKELY_BLOCKED", "#e8590c", "FLOOD_PRONE", "#1c7ed6", "#d19a00"], "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3, 16, 8], "line-opacity": 0.9 } });
+  map.addLayer({ id: "closure-lines", type: "line", source: "closure-lines", layout: { "line-cap": "round" }, paint: { "line-color": ["match", ["get", "tone"], "CLOSED", "#d92d3a", "FLOOD", "#1c7ed6", "LIKELY_BLOCKED", "#e8590c", "#d19a00"], "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3, 16, 8], "line-opacity": ["case", ["==", ["get", "status"], "PLANNED"], 0.6, 0.95] } });
   // Unselected routes sit underneath in grey; the chosen one is thick and blue with an outline.
-  map.addLayer({ id: "route-alt", type: "line", source: "routes", filter: ["!", ["get", "selected"]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#5b6b78" : "#9aa7b1", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 9], "line-opacity": 0.9 } });
-  map.addLayer({ id: "route-casing", type: "line", source: "routes", filter: ["get", "selected"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#0b1a2a" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 15] } });
-  map.addLayer({ id: "route-line", type: "line", source: "routes", filter: ["get", "selected"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", ["get", "blocked"], "#e5484d", "#1f6feb"], "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 9] } });
+  map.addLayer({ id: "route-alt", type: "line", source: "routes", filter: ["!", ["get", "selected"]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#6b6b6b" : "#a3a3a3", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 9], "line-opacity": 0.9 } });
+  map.addLayer({ id: "route-casing", type: "line", source: "routes", filter: ["get", "selected"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#000000" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 15] } });
+  map.addLayer({ id: "route-line", type: "line", source: "routes", filter: ["get", "selected"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", ["get", "blocked"], "#d92d3a", dark ? "#f2f2f2" : "#111111"], "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 9] } });
   map.addLayer({ id: "proposed-casing", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#0b1a2a" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 14] } });
-  map.addLayer({ id: "proposed-line", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#16a34a", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 8], "line-dasharray": [2, 1] } });
+  map.addLayer({ id: "proposed-line", type: "line", source: "proposed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dark ? "#bdbdbd" : "#404040", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 8], "line-dasharray": [2, 1] } });
 }
 
 function markerEl(className: string, label: string, html = ""): HTMLElement {
@@ -57,7 +71,7 @@ function markerEl(className: string, label: string, html = ""): HTMLElement {
   return el;
 }
 
-const CLOSURE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h16v6H4z" fill="#fff"/><path d="M6 9l3 6M11 9l3 6M16 9l3 6" stroke="#e5484d" stroke-width="2"/><path d="M6 15v4M18 15v4" stroke="#fff" stroke-width="2"/></svg>';
+const CLOSURE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="5" y="10" width="14" height="4" rx="1.5" fill="#fff"/></svg>';
 
 /**
  * The full-screen map. Lines are map layers, so they follow the 3D camera; the
@@ -87,19 +101,35 @@ export function RideMap(props: RideMapProps) {
       return;
     }
     mapRef.current = map;
+    // Lets the browser tests and screenshots find roads on screen. Not in production builds.
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __civixMap?: MapLibreMap }).__civixMap = map;
     const install = () => {
       if (!map.getSource("routes")) addOverlays(map, themeRef.current);
       setReady((n) => n + 1);
     };
     map.on("style.load", install);
-    for (const layer of ["route-alt", "route-line"]) {
-      map.on("click", layer, (event) => {
-        const id = event.features?.[0]?.properties?.id;
-        if (typeof id === "string") latest.current.onSelectRoute?.(id);
-      });
-      map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
-    }
+    // One click handler for everything tappable. A finger is wider than a line, so look in a small box.
+    map.on("click", (event) => {
+      const { x, y } = event.point;
+      const layers = ["closure-lines", "status-lines", "route-alt", "route-line"].filter((id) => map.getLayer(id));
+      const hits = layers.length ? map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers }) : [];
+      const on = (id: string) => hits.find((f) => f.layer.id === id);
+      const alt = on("route-alt");
+      const here = on("route-line");
+      const update = on("closure-lines");
+      const status = on("status-lines");
+      if (alt && typeof alt.properties?.id === "string") latest.current.onSelectRoute?.(alt.properties.id);
+      else if (update && typeof update.properties?.id === "string") latest.current.onTapUpdate?.(update.properties.id);
+      else if (status && typeof status.properties?.road_stretch_id === "string") latest.current.onTapStatusRoad?.({ id: status.properties.road_stretch_id, name: (status.properties.name as string) || null });
+      else if (here) latest.current.onTapRoute?.([event.lngLat.lng, event.lngLat.lat]);
+      else latest.current.onTapEmpty?.();
+    });
+    map.on("mousemove", (event) => {
+      const { x, y } = event.point;
+      const layers = ["closure-lines", "status-lines", "route-alt", "route-line"].filter((id) => map.getLayer(id));
+      const over = layers.length > 0 && map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers }).length > 0;
+      map.getCanvas().style.cursor = over ? "pointer" : "";
+    });
     map.on("moveend", () => {
       if (!latest.current.pick) return;
       const c = map.getCenter();
@@ -131,7 +161,15 @@ export function RideMap(props: RideMapProps) {
     (map.getSource("routes") as GeoJSONSource).setData({ type: "FeatureCollection", features: ordered.map((r) => line(r.coordinates, { id: r.id, selected: r.selected, blocked: !!r.blocked })) });
     (map.getSource("proposed") as GeoJSONSource).setData(props.proposed ? { type: "FeatureCollection", features: [line(props.proposed, {})] } : EMPTY);
     (map.getSource("closure-lines") as GeoJSONSource).setData(props.closureLines ?? EMPTY);
-  }, [ready, props.routes, props.proposed, props.closureLines]);
+    (map.getSource("status-lines") as GeoJSONSource).setData(props.statusLines ?? EMPTY);
+  }, [ready, props.routes, props.proposed, props.closureLines, props.statusLines]);
+
+  // The road-status layer can be switched off.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !map.getLayer("closure-lines")) return;
+    for (const id of ["closure-lines", "status-lines"]) map.setLayoutProperty(id, "visibility", props.showRoadStatus === false ? "none" : "visible");
+  }, [ready, props.showRoadStatus]);
 
   // Start, end and closure icons.
   useEffect(() => {
@@ -151,7 +189,7 @@ export function RideMap(props: RideMapProps) {
     const map = mapRef.current;
     if (!map) return;
     markers.current.closures.forEach((marker) => marker.remove());
-    markers.current.closures = props.closures.map((c) => new maplibregl.Marker({ element: markerEl(`ride-closure${c.planned ? " ride-closure-planned" : ""}`, c.label, CLOSURE_ICON) }).setLngLat(c.at).addTo(map));
+    markers.current.closures = props.closures.map((c) => new maplibregl.Marker({ element: markerEl(`ride-closure ride-closure-${c.tone ?? "CLOSED"}${c.planned ? " ride-closure-planned" : ""}`, c.label, CLOSURE_ICON) }).setLngLat(c.at).addTo(map));
   }, [props.closures]);
 
   // The location dot, with a cone for the direction of travel.
@@ -218,12 +256,12 @@ export function RideMap(props: RideMapProps) {
   }, [recenter]);
 
   return <div className="absolute inset-0">
-    <div ref={container} className="absolute inset-0" data-testid="ride-map" />
+    <div ref={container} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} data-testid="ride-map" />
     {props.pick && <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-full" aria-hidden="true">
       <div className="ride-pick-pin" />
     </div>}
-    {(tiles === "missing" || failed) && <p role="status" className="absolute left-1/2 top-20 z-10 w-[min(92%,420px)] -translate-x-1/2 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:top-4 md:left-auto md:right-4 md:translate-x-0">
-      {failed ? `The map picture can't load here (${failed}). Search and routes still work.` : "The map tiles aren't installed yet, so the background is blank. Search and routes still work. See docs/map-experience.md."}
+    {(basemapMessage(tiles) || failed) && <p role="status" className="absolute bottom-24 left-3 right-3 z-10 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-900 shadow md:bottom-4 md:left-auto md:right-20 md:w-96">
+      {failed ? `The map picture can't load here (${failed}). Search and routes still work.` : basemapMessage(tiles)}
     </p>}
   </div>;
 }

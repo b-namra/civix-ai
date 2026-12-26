@@ -130,9 +130,7 @@ timeout 300 python -m pytest -q tests/integration/test_signin_limit.py \
 This is the frontend and mobile PR. Its one backend commit is already in #7, so
 merging it adds no backend change. Two things to decide before merging:
 
-* It adds 10 PNG screenshots under `docs/citizen-app-screenshots/`. That goes against
-  the rule of keeping images out of git; they could be removed from the PR, or kept on
-  purpose as documentation.
+* Its screenshots were removed from the PR (23 December), so it adds no images.
 * It changes `docker-compose.yml`.
 
 ```

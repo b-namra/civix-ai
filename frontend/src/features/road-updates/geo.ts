@@ -1,10 +1,11 @@
+import { updateTone } from "@/features/ride/road-tone";
 import type { PublicRoadUpdate, RoadUpdate, SelectedStretch } from "@/types/road-updates";
 
 /** Road updates as map lines, one feature per update, tagged with kind and status. */
 export function updatesToFeatures(updates: Array<PublicRoadUpdate | RoadUpdate>): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
-    features: updates.map((u) => ({ type: "Feature", properties: { id: u.id, kind: u.kind, status: u.status }, geometry: u.geometry })),
+    features: updates.map((u) => ({ type: "Feature", properties: { id: u.id, kind: u.kind, status: u.status, tone: updateTone(u) }, geometry: u.geometry })),
   };
 }
 

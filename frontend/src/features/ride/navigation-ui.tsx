@@ -12,13 +12,13 @@ export function ManeuverIcon({ step, size = 28 }: { step: Pick<Maneuver, "type" 
   return <ArrowUp size={size} />;
 }
 
-/** The green banner at the top while driving: the next turn and how far away it is. */
+/** The teal banner at the top while driving: the next turn and how far away it is. */
 export function TurnBanner({ step, metres, text }: { step: Maneuver; metres: number; text: string }) {
-  return <section aria-label="Next turn" className="flex items-center gap-3 rounded-2xl bg-emerald-700 px-4 py-3 text-white shadow-xl">
+  return <section aria-label="Next turn" className="flex items-center gap-3 rounded-2xl bg-brand-700 px-4 py-3 text-white shadow-xl">
     <ManeuverIcon step={step} size={34} />
     <div className="min-w-0">
       <p className="text-2xl font-black leading-tight">{step.type === "arrive" && metres < 30 ? "Arriving" : formatDistance(metres)}</p>
-      <p className="truncate text-sm font-semibold text-emerald-50">{text}</p>
+      <p className="truncate text-sm font-semibold text-brand-50">{text}</p>
     </div>
   </section>;
 }
