@@ -158,6 +158,7 @@ export const STAFF_WORDS = {
   legendCritical: { en: "Critical", ne: "अति गम्भीर" },
   legendVerified: { en: "Verified", ne: "प्रमाणित" },
   legendProvisional: { en: "Provisional", ne: "अस्थायी" },
+  legendFacilities: { en: "Hospitals and facilities", ne: "अस्पताल र सुविधा" },
   legendPressure: { en: "Overall civic pressure", ne: "समग्र नागरिक दबाब" },
   // command centre
   municipalityWord: { en: "Municipality", ne: "नगरपालिका" },

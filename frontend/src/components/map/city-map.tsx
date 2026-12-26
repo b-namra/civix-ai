@@ -31,7 +31,7 @@ function facilityGeoJSON(facilities: Facility[]): GeoJSON.FeatureCollection {
   return { type: "FeatureCollection", features: facilities.map((facility) => ({ type: "Feature", id: facility.id, properties: { id: facility.id, name: facility.name, type: facility.type }, geometry: { type: "Point", coordinates: [facility.location.longitude, facility.location.latitude] } })) };
 }
 
-type CityMapProps = { incidents: Incident[]; facilities: Facility[]; heatCells?: CivicHeatCell[]; className?: string; onHeatSelect?: (cell: CivicHeatCell) => void };
+type CityMapProps = { incidents: Incident[]; facilities: Facility[]; heatCells?: CivicHeatCell[]; className?: string; onHeatSelect?: (cell: CivicHeatCell) => void; /** Always show the facility dots (the infrastructure page); otherwise the Facilities toggle decides. */ showFacilities?: boolean };
 
 /** The staff map. Made again when the site switches between light and dark, so it uses the matching base map. */
 export const CityMap = memo(function CityMap(props: CityMapProps) {
@@ -39,7 +39,7 @@ export const CityMap = memo(function CityMap(props: CityMapProps) {
   return <CityMapInner key={theme} theme={theme} {...props} />;
 });
 
-const CityMapInner = memo(function CityMapInner({ incidents, facilities, heatCells = [], className = "", onHeatSelect, theme }: CityMapProps & { theme: MapTheme }) {
+const CityMapInner = memo(function CityMapInner({ incidents, facilities, heatCells = [], className = "", onHeatSelect, showFacilities, theme }: CityMapProps & { theme: MapTheme }) {
   const { t } = useT();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
@@ -47,6 +47,7 @@ const CityMapInner = memo(function CityMapInner({ incidents, facilities, heatCel
   const [failed, setFailed] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const { selectedIncidentId, setSelectedIncidentId, layers, toggleLayer, publicPreview } = useWorkspace();
+  const facilitiesOn = showFacilities ?? layers.infrastructure;
   const heatMode: HeatMode = layers.priority ? "priority" : layers.rainfall ? "rainfall" : layers.water ? "water" : "pressure";
 
   useEffect(() => {
@@ -85,8 +86,8 @@ const CityMapInner = memo(function CityMapInner({ incidents, facilities, heatCel
     const heatVisible = layers.pressure || layers.priority || layers.rainfall || layers.water;
     for (const id of ["civic-pressure", "heat-hit-area"]) if (map.current.getLayer(id)) map.current.setLayoutProperty(id, "visibility", heatVisible ? "visible" : "none");
     for (const id of ["incident-clusters", "cluster-count", "incident-points", "incident-symbols"]) if (map.current.getLayer(id)) map.current.setLayoutProperty(id, "visibility", layers.incidents ? "visible" : "none");
-    for (const id of ["facility-points", "facility-labels"]) if (map.current.getLayer(id)) map.current.setLayoutProperty(id, "visibility", layers.infrastructure ? "visible" : "none");
-  }, [layers, ready]);
+    for (const id of ["facility-points", "facility-labels"]) if (map.current.getLayer(id)) map.current.setLayoutProperty(id, "visibility", facilitiesOn ? "visible" : "none");
+  }, [layers, ready, facilitiesOn]);
 
   return <div className={`municipal-map relative overflow-hidden bg-[#d9e3e8] ${className}`}>
     <div ref={container} className="absolute inset-0" style={{ position: "absolute", inset: 0 }} aria-label="Live municipality map" data-testid="municipality-map" />
@@ -98,7 +99,7 @@ const CityMapInner = memo(function CityMapInner({ incidents, facilities, heatCel
       {layersOpen && <div className="layer-drawer" aria-label="Map layers">{layerGroups.map((group) => <section key={group.name}><h3>{group.name}</h3>{group.items.map((item) => <label key={item.id} className={item.unavailable ? "unavailable" : ""}><input type="checkbox" disabled={Boolean(item.unavailable)} checked={layers[item.id]} onChange={() => toggleLayer(item.id)} /><span><strong>{item.label}</strong>{item.unavailable && <small>{item.unavailable}</small>}</span></label>)}</section>)}</div>}
     </div>
     <div className="absolute bottom-24 right-4 z-20 flex flex-col overflow-hidden rounded-xl bg-white shadow-lg"><button onClick={() => map.current?.zoomIn()} className="map-icon-button border-b" aria-label="Zoom in"><Plus /></button><button onClick={() => map.current?.zoomOut()} className="map-icon-button" aria-label="Zoom out"><Minus /></button></div>
-    <div className="map-legend absolute bottom-4 left-1/2 z-20 -translate-x-1/2"><span><i className="bg-[#bd2e3a]" />{t("sevCritical")}</span><span><i className="bg-[#e15d32]" />{t("sevHigh")}</span><span><i className="bg-[#d79b21]" />{t("sevModerate")}</span><span className="border-l pl-3"><b className="verification verified">✓</b> {t("legendVerified")}</span><span><b className="verification provisional">?</b> {t("legendProvisional")}</span><span className="border-l pl-3 font-semibold text-slate-700">{heatMode === "rainfall" ? "Observed rainfall" : heatMode === "water" ? "Water-related incidents" : heatMode === "priority" ? "Intervention priority" : t("legendPressure")}</span></div>
+    <div className="map-legend absolute bottom-4 left-1/2 z-20 -translate-x-1/2"><span><i className="bg-[#bd2e3a]" />{t("sevCritical")}</span><span><i className="bg-[#e15d32]" />{t("sevHigh")}</span><span><i className="bg-[#d79b21]" />{t("sevModerate")}</span><span className="border-l pl-3"><b className="verification verified">✓</b> {t("legendVerified")}</span><span><b className="verification provisional">?</b> {t("legendProvisional")}</span>{facilitiesOn && <span className="border-l pl-3" data-testid="legend-facilities"><i className="facility-dot" />{t("legendFacilities")}</span>}<span className="border-l pl-3 font-semibold text-slate-700">{heatMode === "rainfall" ? "Observed rainfall" : heatMode === "water" ? "Water-related incidents" : heatMode === "priority" ? "Intervention priority" : t("legendPressure")}</span></div>
     {publicPreview && <div className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-indigo-700 px-4 py-2 text-sm font-semibold text-white shadow-lg">Public view · exactly what citizens can see</div>}
   </div>;
 });

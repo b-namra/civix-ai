@@ -28,7 +28,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }));
   const [selectedIncidentId, setSelectedIncidentId] = useState<string>();
   const [commandOpen, setCommandOpen] = useState(false);
-  const [layers, setLayers] = useState<Record<MapLayer, boolean>>({ incidents: true, pressure: true, priority: false, density: false, roads: true, rainfall: false, water: false, hazards: false, infrastructure: true, boundaries: false, unverified: true, verified: true, assigned: true, alerts: true, restrictions: true, routing: false });
+  const [layers, setLayers] = useState<Record<MapLayer, boolean>>({ incidents: true, pressure: true, priority: false, density: false, roads: true, rainfall: false, water: false, hazards: false, infrastructure: false, boundaries: false, unverified: true, verified: true, assigned: true, alerts: true, restrictions: true, routing: false });
   const [publicPreview, setPublicPreview] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [role, setRole] = useState<OperatorRole>("MUNICIPAL_ADMIN");

@@ -429,3 +429,4 @@ html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); bord
 .map-rail .map-rail-link { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 5px; border-radius: 11px; color: var(--muted); font-size: 12px; font-weight: 650; line-height: 1.15; text-align: center; text-decoration: none; }
 .map-rail .map-rail-link:hover { color: var(--text); background: var(--panel-raised); }
 @media (max-width: 760px) { .map-rail .map-rail-link { min-height: 54px; } .map-rail .map-rail-link span { display: none; } }
+.map-legend i.facility-dot { width: 10px; height: 10px; background: #fff; border: 2px solid #535353; }
