@@ -14,7 +14,7 @@ import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
 import { PlaceText } from "@/components/ui/place-text";
 import { useWhere } from "@/hooks/use-where";
-import { roadText } from "@/lib/where";
+import { areaText, roadText } from "@/lib/where";
 import { severityWord, statusWord } from "@/lib/staff-labels";
 import { InspectorOfficial } from "@/features/staff/inspector-official";
 
@@ -112,16 +112,17 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
             : <button disabled={!canWrite} onClick={() => { setSplitId(report.id); setSplitReason(""); }}>{t("insSplitOpen")}</button>}
         </div>)}
       </InspectorSection>}
-      <InspectorSection title={t("inspAi")} icon={Brain}>
+      {/* Only when there is a stored assessment; photo AI results for real reports are shown under each photo. */}
+      {incident.aiAssessment && <InspectorSection title={t("inspAi")} icon={Brain}>
         <div className="ai-card"><div><strong>{incident.aiAssessment?.classification.replaceAll("_", " ")}</strong><span>{t("insPctConfidence", { p: Math.round((incident.aiAssessment?.confidence ?? 0) * 100) })}</span></div><p>{incident.aiAssessment?.characteristics.join(" · ")}</p><p className="uncertainty"><AlertTriangle size={14} className="deco" aria-hidden />{t("insUncertainty")} {incident.aiAssessment?.uncertainty}</p><small>{t("insOriginalKept", { model: incident.aiAssessment?.modelVersion ?? "" })}</small></div>
-      </InspectorSection>
+      </InspectorSection>}
       <InspectorSection title={t("inspContext")}>
-        <div className="context-list"><p><strong>{incident.ward}</strong><span>{t("insAdminArea")}</span></p><p><strong>{incident.nearbyFacilities.join(", ") || t("insNoFacilities")}</strong><span>{t("insNearby")}</span></p><p><strong>{incident.roadImpact?.state ?? t("insNoRestriction")}</strong><span>{t("insRoadAccess")} · {incident.roadImpact?.confidence ? t("insPctConfidence", { p: Math.round(incident.roadImpact.confidence * 100) }) : t("insNotAffected")}</span></p></div>
+        <div className="context-list"><p data-testid="inspector-admin-area"><strong>{(where.data && areaText(where.data, lang)) || incident.ward || (where.isLoading ? "…" : t("insAreaUnknown"))}</strong><span>{t("insAdminArea")}</span></p><p><strong>{incident.nearbyFacilities.join(", ") || t("insNoFacilities")}</strong><span>{t("insNearby")}</span></p><p><strong>{incident.roadImpact?.state ?? t("insNoRestriction")}</strong><span>{t("insRoadAccess")} · {incident.roadImpact?.confidence ? t("insPctConfidence", { p: Math.round(incident.roadImpact.confidence * 100) }) : t("insNotAffected")}</span></p></div>
       </InspectorSection>
-      <InspectorSection title={t("inspWhy")}>
+      {incident.priorityScore != null && incident.riskFactors.length > 0 && <InspectorSection title={t("inspWhy")}>
         {incident.riskFactors.map((factor, index) => <div className="priority-factor" key={factor}><span>{factor}</span><div><i style={{ width: `${Math.max(42, 92 - index * 17)}%` }} /></div></div>)}
         <p className="policy-note">{t("insPolicy")}</p>
-      </InspectorSection>
+      </InspectorSection>}
       <InspectorSection title={t("inspReview")} icon={ShieldCheck}>
         {!canWrite && <p className="permission-note"><ShieldCheck size={15} className="deco" aria-hidden />{t("readOnlyRole")}</p>}
         <div className="button-grid"><button disabled={!canWrite} onClick={verify} className="primary-action">{t("btnVerify")}</button><button disabled={!canWrite} onClick={() => setOverrideOpen(!overrideOpen)}>{t("btnModify")}</button><button disabled={!canWrite} onClick={() => document.getElementById("official-actions")?.scrollIntoView({ block: "center" })}>{t("btnReject")}</button><button disabled={!canWrite} onClick={() => execute(reviewIncident(incident.id, "NEEDS_EVIDENCE", "Additional independent evidence requested"), t("insMsgEvidence"))}>{t("insRequestEvidence")}</button></div>

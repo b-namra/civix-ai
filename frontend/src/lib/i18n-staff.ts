@@ -224,6 +224,7 @@ export const STAFF_WORDS = {
   insUncertainty: { en: "Uncertainty:", ne: "अनिश्चितता:" },
   insOriginalKept: { en: "Original inference preserved · model {model}", ne: "मूल अनुमान सुरक्षित · मोडेल {model}" },
   insAdminArea: { en: "Administrative area", ne: "प्रशासनिक क्षेत्र" },
+  insAreaUnknown: { en: "Not known", ne: "थाहा छैन" },
   insNoFacilities: { en: "No critical facilities within threshold", ne: "सीमाभित्र कुनै महत्त्वपूर्ण सुविधा छैन" },
   insNearby: { en: "Nearby infrastructure", ne: "नजिकका पूर्वाधार" },
   insNoRestriction: { en: "No restriction", ne: "कुनै प्रतिबन्ध छैन" },
