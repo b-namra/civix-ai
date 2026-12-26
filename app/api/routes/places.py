@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database import get_db
+from app.places.describe import MAX_POINTS, describe_points
 from app.places.search import PlaceHit, nearest_place, place_count, search_places
 
 router = APIRouter(tags=["places"])
@@ -75,3 +76,32 @@ async def places_nearest(
 async def places_status(db: AsyncSession = Depends(get_db)) -> PlaceStatus:
     count, version, base = await place_count(db)
     return PlaceStatus(places=count, import_version=version, osm_base=base)
+
+
+class DescribePoint(BaseModel):
+    lat: float = Field(ge=26.0, le=31.0)
+    lon: float = Field(ge=79.0, le=89.0)
+
+
+class DescribeRequest(BaseModel):
+    points: list[DescribePoint] = Field(min_length=1, max_length=MAX_POINTS)
+
+
+@router.post("/places/describe")
+async def places_describe(
+    body: DescribeRequest, db: AsyncSession = Depends(get_db)
+) -> list[dict[str, object]]:
+    """Where each point is: its road, else the nearest named road, municipality and ward.
+
+    Names come only from the imported map. ``name_ne`` is present only when the map has it.
+    """
+    found = await describe_points(db, [(p.lat, p.lon) for p in body.points])
+    return [
+        {
+            "road": None if d.road is None else vars(d.road),
+            "near_road": None if d.near_road is None else vars(d.near_road),
+            "municipality": d.municipality,
+            "ward": d.ward,
+        }
+        for d in found
+    ]
