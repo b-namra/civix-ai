@@ -84,3 +84,7 @@ export interface AuditEntry { at: string; source: string; actor_user_id: string 
 export const listAudit = (params: { action?: string; actor?: string; resource_type?: string; limit?: number; offset?: number }) =>
   staff<{ from: string; to: string; count: number; entries: AuditEntry[] }>(`/admin/audit${qs({ ...params, limit: params.limit ?? 100 })}`);
 export const auditCsvUrl = () => "/admin/audit?format=csv";
+
+/** The staff dashboard counts, from the municipality's own service targets (GET /staff/dashboard). */
+export interface StaffDashboard { open_total: number; overdue: number; due_soon: number; due_today: number; needs_review: number; sla_note?: string }
+export const getStaffDashboard = () => staff<StaffDashboard>("/staff/dashboard");

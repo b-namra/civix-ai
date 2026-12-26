@@ -9,6 +9,8 @@ import { nearestPlace } from "@/lib/api/places";
 import { whoAmI } from "@/lib/api/alerts";
 import { outsideServiceArea, photoProblem, REPORT_CATEGORIES, ReportError, submitReport, uploadReportPhoto, type ReportCategoryId, type ReportResult } from "@/lib/api/report";
 import { officialToken } from "@/lib/api/road-updates";
+import { useWhere } from "@/hooks/use-where";
+import { destinationText } from "@/lib/where";
 import { useT } from "@/lib/i18n";
 import type { GpsStatus } from "@/features/ride/use-geolocation";
 import type { Coordinate } from "@/types/routing";
@@ -48,6 +50,12 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState<ReportResult>();
+  // Where the sent report went, kept from the pin at the moment of sending.
+  const [sentAt, setSentAt] = useState<Coordinate>();
+  const whereNow = useWhere(at?.lat, at?.lon);
+  const whereSent = useWhere(sentAt?.lat, sentAt?.lon);
+  const goesTo = destinationText(whereNow.data, lang, "before");
+  const wentTo = destinationText(whereSent.data, lang, "after");
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : undefined), [photo]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   useEffect(() => { if (stored && account.isError) officialToken.clear(); }, [stored, account.isError]);
@@ -91,7 +99,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
     setBusy(true); setProblem(undefined);
     try {
       const result = await submitReport({ category, latitude: at.lat, longitude: at.lon, description: details, photo, mediaAssetId: upload.id });
-      setSent(result); onSent?.(result);
+      setSentAt(at); setSent(result); onSent?.(result);
     } catch (error) {
       if (error instanceof ReportError && error.kind === "sign_in") setToken(null);
       setProblem(error instanceof ReportError && error.code === "OUTSIDE_SERVICE_AREA" && lang === "ne" && error.messageNe ? error.messageNe : error instanceof Error ? error.message : "The report could not be sent.");
@@ -109,6 +117,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
     <div role="status" className="flex flex-col items-center gap-2 rounded-2xl bg-brand-50 p-6 text-center text-ink">
       <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white"><Check size={24} /></span>
       <p className="text-lg font-bold">{t("thanks")}</p>
+      {wentTo && <p className="text-sm font-semibold" data-testid="report-sent-to">{wentTo}</p>}
       {sent.duplicate && <p className="text-sm">We already had this report.</p>}
       {sent.roadMessage && <p className="text-sm text-ink-muted">{sent.roadMessage}</p>}
       <p className="text-sm text-ink-muted">You can follow it under My reports in the Civix phone app.</p>
@@ -153,6 +162,7 @@ export function ReportPanel({ dark, at, gpsStatus, onUseMyLocation, onPickOnMap,
       <h3 className="text-sm font-bold">{t("location")}</h3>
       <p className={`flex items-center gap-1.5 text-sm ${at ? "" : muted}`}><MapPin size={16} className="shrink-0 text-brand-600" aria-hidden />
         {at ? (near.data ? `Near ${near.data.name}` : `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`) : gpsStatus === "locating" ? t("locating") : t("movePin")}</p>
+      {at && goesTo && <p role="status" data-testid="report-goes-to" className="rounded-xl bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-900">{goesTo}</p>}
       {!at && (gpsStatus === "denied" || gpsStatus === "unavailable" || gpsStatus === "unsupported") && <p role="alert" className="text-sm font-semibold text-status-closed">{t(gpsStatus === "denied" ? "gpsDenied" : gpsStatus === "unsupported" ? "gpsUnsupported" : "gpsUnavailable")}</p>}
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={onUseMyLocation}><LocateFixed size={16} aria-hidden />{t("useMyLocation")}</Button>

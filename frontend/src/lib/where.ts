@@ -47,3 +47,23 @@ export function whereLine(where: Where | undefined, lang: Lang): string | null {
 }
 
 export const coordinateText = (lat: number, lon: number): string => `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+
+const NE_DIGITS = "०१२३४५६७८९";
+const neNumber = (n: number) => String(n).replace(/[0-9]/g, (d) => NE_DIGITS[Number(d)] ?? d);
+
+/**
+ * Which municipality (and ward) a report at this point goes to, from the same boundaries the server
+ * uses to route it. "before": "This will go to Nagarjun Municipality, ward 3"; "after": "Sent to …".
+ * Null when the point is in no known municipality.
+ */
+export function destinationText(where: Where | undefined, lang: Lang, when: "before" | "after"): string | null {
+  const m = where?.municipality;
+  if (!m) return null;
+  const n = where?.ward?.number;
+  if (lang === "ne") {
+    const place = `${m.name_ne ?? m.name}${n != null ? `, वडा नं. ${neNumber(n)}` : ""}`;
+    return when === "before" ? `यो रिपोर्ट ${place} मा जानेछ` : `${place} मा पठाइयो`;
+  }
+  const place = `${m.name}${n != null ? `, ward ${n}` : ""}`;
+  return when === "before" ? `This will go to ${place}` : `Sent to ${place}`;
+}

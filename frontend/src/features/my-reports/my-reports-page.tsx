@@ -11,6 +11,8 @@ import { isDemoData } from "@/lib/api/client";
 import { listMyReports, STAGE_WORDS, stageOf, type MyReport } from "@/lib/api/my-reports";
 import { REPORT_CATEGORIES } from "@/lib/api/report";
 import { useT } from "@/lib/i18n";
+import { useWhere } from "@/hooks/use-where";
+import { destinationText } from "@/lib/where";
 
 const STAGE_TONE: Record<string, string> = { received: "bg-slate-100 text-ink-muted", reviewing: "bg-sky-50 text-sky-800", assigned: "bg-sky-50 text-sky-800", fixing: "bg-amber-50 text-amber-800", fixed: "bg-emerald-50 text-emerald-800", closed: "bg-slate-100 text-ink-muted" };
 const ROAD_WORD: Record<string, string> = { closed: "Closed", likely_blocked: "Likely blocked", caution: "Caution", ok: "Open" };
@@ -22,9 +24,11 @@ function Row({ report, lang }: { report: MyReport; lang: "en" | "ne" }) {
   const label = category ? category[lang] : report.category.replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
   const when = new Date(report.received_at ?? report.observed_at ?? 0).toLocaleString(lang === "ne" ? "ne-NP" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kathmandu" });
   const after = report.incident?.resolution?.after_photo_url;
+  const went = destinationText(useWhere(report.latitude, report.longitude).data, lang, "after");
   return <li><Card className="flex flex-col gap-2 !p-4" >
     <div className="flex flex-wrap items-center gap-2"><b className="text-base">{label}</b><span data-stage={stage} className={`rounded-full px-2.5 py-1 text-xs font-bold ${STAGE_TONE[stage]}`}>{STAGE_WORDS[stage][lang]}</span><time className="ml-auto text-xs text-ink-muted">{when}</time></div>
     {report.description && <p className="text-sm text-ink">{report.description}</p>}
+    {went && <p className="text-xs font-semibold text-ink-muted" data-testid="my-report-sent-to">{went}</p>}
     {report.road_status && report.road_status.label !== "ok" && <p className="text-xs text-ink-muted">{t("roadNow")}: <b>{ROAD_WORD[report.road_status.label] ?? report.road_status.label}</b></p>}
     {stage === "fixed" && <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><CheckCircle2 size={16} aria-hidden />{report.incident?.resolution?.note ?? STAGE_WORDS.fixed[lang]}</p>}
     {after && <a className="text-sm font-semibold text-brand-700 underline" href={after} target="_blank" rel="noopener noreferrer">{t("afterPhoto")}</a>}
