@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { useAlerts } from "../alerts/useAlerts";
+import { alertInForce } from "../alerts/api";
 import { PrimaryButton, SectionTitle } from "../components/ui";
 import type { Locale, TranslationKey } from "../i18n";
 import { readDeviceFix } from "../report/deviceLocation";
@@ -77,14 +78,14 @@ export function MyAlerts({
       {alerts.unread > 0 && (
         <PrimaryButton label={say("markAllRead")} onPress={() => run(alerts.markAllRead)} secondary />
       )}
-      {alerts.alerts.map((alert) => (
+      {[...alerts.alerts].sort((a, b) => Number(alertInForce(b)) - Number(alertInForce(a))).map((alert) => (
         <Pressable
           key={alert.id}
           style={shared.card}
           onPress={() => !alert.read_at && run(() => alerts.markRead(alert.id))}
         >
           <Text style={shared.title}>
-            {!alert.read_at ? `● ${say("alertNew")} · ` : ""}
+            {!alertInForce(alert) ? `${alert.area_alert?.label[locale] ?? (locale === "ne" ? "समाप्त" : "Ended")} · ` : !alert.read_at ? `● ${say("alertNew")} · ` : ""}
             {alert.title[locale]}
           </Text>
           <Text style={shared.meta}>{alert.body[locale]}</Text>

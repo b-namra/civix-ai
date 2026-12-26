@@ -5,7 +5,8 @@ export interface Where {
   road: RoadName | null;
   near_road: RoadName | null;
   municipality: { code: string; name: string; name_ne: string | null } | null;
-  ward: { name: string; name_ne: string | null; number: number | null } | null;
+  /** `assigned` NEAREST: the point is in a gap between ward outlines and took the nearest ward within 300 m. */
+  ward: { name: string; name_ne: string | null; number: number | null; assigned?: "IN_WARD" | "NEAREST" | string } | null;
 }
 
 /** The road's name in the reader's language. When the map has only one form, that one is shown as it is. */
@@ -15,6 +16,11 @@ export function roadText(road: RoadName, lang: Lang): string {
 
 /** "Kathmandu Metropolitan City ward 29", or the Nepali form. Empty when no area is known. */
 export function areaText(where: Where, lang: Lang): string {
+  const text = areaTextOnly(where, lang);
+  return text && where.ward?.assigned === "NEAREST" ? `${text} (${lang === "ne" ? "नजिकको वडा" : "nearest ward"})` : text;
+}
+
+function areaTextOnly(where: Where, lang: Lang): string {
   const { municipality: m, ward: w } = where;
   if (lang === "ne") {
     if (w?.name_ne) return w.name_ne;
