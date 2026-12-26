@@ -47,9 +47,11 @@ DEFAULT_INCIDENT: dict[ReportCategory, IncidentCategory] = {
     ReportCategory.OTHER: IncidentCategory.OTHER,
 }
 
-#: Class names of earlier photo models, read as report categories.
+#: Class names of earlier photo models, and of the final two-class damage model
+#: (``pothole``, ``crack``), read as report categories.
 LEGACY_PHOTO_LABELS: dict[str, ReportCategory] = {
     "pothole": ReportCategory.ROAD_DAMAGE,
+    "crack": ReportCategory.ROAD_DAMAGE,
     "alligator_crack": ReportCategory.ROAD_DAMAGE,
     "longitudinal_crack": ReportCategory.ROAD_DAMAGE,
     "transverse_crack": ReportCategory.ROAD_DAMAGE,

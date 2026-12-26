@@ -50,7 +50,11 @@ MISSING_GIVE_UP = timedelta(hours=1)
 PHOTO_LOCK_CLASS = 41_000
 
 #: What a detected class means for getting through. UNCALIBRATED. Keys are class
-#: names, lower case with spaces as underscores. Cracks say nothing about passing.
+#: names, lower case with spaces as underscores. Cracks say nothing about passing:
+#: ``crack`` (the final damage model's second class), ``longitudinal_crack``,
+#: ``transverse_crack``, ``d00`` and ``d10`` are left out on purpose, so a photo of a
+#: crack is stored as road damage but gives road evidence nothing. ``alligator_crack``
+#: (``d20``) is broken surface, so it counts like a pothole.
 CLASS_CONDITION: dict[str, RoadCondition] = {
     "pothole": RoadCondition.DIFFICULT,
     "alligator_crack": RoadCondition.DIFFICULT,

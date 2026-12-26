@@ -16,7 +16,7 @@ from app.domain.enums import RoadCondition
 from app.infrastructure.config import settings
 from app.photoai import detector as detector_module
 from app.photoai.detector import Detection, _names_and_version, decode_yolo, load_detector
-from app.photoai.jobs import photo_ai_view, road_condition
+from app.photoai.jobs import CLASS_CONDITION, photo_ai_view, road_condition
 from app.photoai.models import PhotoAssessment
 
 
@@ -119,6 +119,27 @@ def test_what_a_detected_class_means_for_getting_through() -> None:
     assert road_condition([crack, pothole]) == (RoadCondition.DIFFICULT, 0.7)
     assert road_condition([pothole, tree]) == (RoadCondition.DIFFICULT, 0.7)  # strongest wins
     assert road_condition([tree]) == (RoadCondition.IMPASSABLE, 0.6)
+
+
+def test_the_final_models_crack_class_gives_no_road_evidence_and_pothole_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    crack = Detection("crack", 0.95, (0, 0, 1, 1))
+    pothole = Detection("pothole", 0.6, (0, 0, 1, 1))
+    assert road_condition([crack]) is None
+    assert road_condition([Detection("Crack", 0.9, (0, 0, 1, 1))]) is None
+    # the strongest detection that means something wins: the pothole, as before
+    assert road_condition([crack, pothole]) == (RoadCondition.DIFFICULT, 0.6)
+    assert road_condition([pothole]) == (RoadCondition.DIFFICULT, 0.6)
+    assert "crack" not in CLASS_CONDITION
+    # each detection is stored with its report category
+    assert crack.as_dict()["category"] == "road_damage"
+    assert pothole.as_dict()["category"] == "road_damage"
+    # the two-class model loads as a contract 1.0 model
+    model = tmp_path / "best.onnx"
+    model.write_bytes(b"weights")
+    names, _ = _names_and_version(model, {"names": "{0: 'pothole', 1: 'crack'}"})
+    assert names == ["pothole", "crack"]
 
 
 def test_what_a_report_says_about_its_photos() -> None:

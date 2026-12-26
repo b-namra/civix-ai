@@ -119,6 +119,9 @@ def test_photo_labels_old_and_new_have_a_report_category() -> None:
     assert photo_category("D40") is ReportCategory.ROAD_DAMAGE
     assert photo_category("fallen tree") is ReportCategory.OBSTRUCTION
     assert photo_category("cat") is None
+    assert photo_category("crack") is ReportCategory.ROAD_DAMAGE  # final damage model
+    assert photo_category("Crack") is ReportCategory.ROAD_DAMAGE
+    assert photo_category("pothole") is ReportCategory.ROAD_DAMAGE
     found = Detection("garbage", 0.9, (0.1, 0.1, 0.2, 0.2)).as_dict()
     assert found["category"] == "garbage"
     assert road_condition([Detection("obstruction", 0.8, (0, 0, 1, 1))]) == (
