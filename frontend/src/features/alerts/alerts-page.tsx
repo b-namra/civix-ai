@@ -12,6 +12,7 @@ import { followArea, markAlertRead, markAllAlertsRead, signOut, unfollowArea } f
 import { isDemoData } from "@/lib/api/client";
 import type { Place } from "@/types/places";
 import type { UserAlert } from "@/types/alerts";
+import { splitAlerts } from "@/lib/alerts-state";
 
 const RADII = [500, 1000, 2000, 3000];
 const SOURCE: Record<string, string> = { OFFICIAL: "Official", CITIZEN_REPORTS: "Reported by citizens, not an official closure", RAIN_HEURISTIC: "Rain amount, not a flood forecast" };
@@ -63,14 +64,18 @@ function FollowPanel({ onChanged, count }: { onChanged: () => void; count: numbe
   </Card>;
 }
 
+const HISTORY = { en: "Ended alerts", ne: "समाप्त सूचनाहरू" } as const;
+const ENDED_WORD = { en: "Ended", ne: "समाप्त" } as const;
+
 function AlertCard({ alert, lang, onRead }: { alert: UserAlert; lang: "en" | "ne"; onRead: () => void }) {
   const { t } = useT();
-  const unread = !alert.read_at;
-  const tone = alert.status === "CLOSED" ? "bg-status-closed" : alert.status === "LIKELY_BLOCKED" ? "bg-status-blocked" : "bg-status-flood";
+  const over = !!alert.area_alert && !alert.area_alert.in_force;
+  const unread = !alert.read_at && !over;
+  const tone = over ? "bg-slate-400" : alert.status === "CLOSED" ? "bg-status-closed" : alert.status === "LIKELY_BLOCKED" ? "bg-status-blocked" : "bg-status-flood";
   return <li><button onClick={onRead} aria-label={`${unread ? "Unread: " : ""}${alert.title[lang]}`} className={`flex w-full gap-3 rounded-card p-4 text-left ring-1 ${unread ? "bg-brand-50 ring-brand-100" : "bg-white ring-line"}`}>
     <span className={`mt-1 h-3 w-3 shrink-0 rounded-full ${tone}`} aria-hidden />
     <span className="min-w-0 flex-1">
-      <span className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">{unread && <b className="rounded-full bg-brand-600 px-2 py-0.5 text-white">{t("newBadge")}</b>}{SOURCE[alert.source] ?? alert.source}<time className="ml-auto" dateTime={alert.created_at}>{new Date(alert.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" })}</time></span>
+      <span className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">{unread && <b className="rounded-full bg-brand-600 px-2 py-0.5 text-white">{t("newBadge")}</b>}{over && <b data-testid="alert-ended" className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">{alert.area_alert?.label?.[lang] ?? ENDED_WORD[lang]}</b>}{SOURCE[alert.source] ?? alert.source}<time className="ml-auto" dateTime={alert.created_at}>{new Date(alert.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu" })}</time></span>
       <span className="mt-1 block text-base font-bold text-ink">{alert.title[lang]}</span>
       <span className="block text-sm text-ink-muted">{alert.body[lang]}</span>
     </span>
@@ -81,6 +86,8 @@ export function AlertsPage() {
   const feed = useAlertsFeed();
   const { lang, t } = useT();
   const [problem, setProblem] = useState<string>();
+  const split = splitAlerts(feed.alerts?.alerts ?? []);
+  const activeUnread = split.active.filter((a) => !a.read_at).length;
   const act = async (action: () => Promise<unknown>) => { setProblem(undefined); try { await action(); await feed.refresh(); } catch (error) { setProblem(problemText(error)); } };
 
   const shell = (children: React.ReactNode) => <div className="flex h-dvh flex-col bg-canvas text-ink"><CitizenBar /><div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex max-w-2xl flex-col gap-4 p-4 md:p-6">{children}</div></div></div>;
@@ -106,13 +113,17 @@ export function AlertsPage() {
           <Button variant="secondary" className="h-10 !px-3" aria-label={`Stop following ${a.name}`} onClick={() => act(() => unfollowArea(a.id))}><Trash2 size={16} /></Button></Card>)}
       </section>
       <section aria-label="Alerts" className="flex flex-col gap-2">
-        <div className="flex items-center gap-2"><h2 className="flex items-center gap-2 text-lg font-bold"><BellRing size={18} className="text-brand-600" />{t("alerts")}{feed.alerts && feed.alerts.unread > 0 ? ` (${feed.alerts.unread})` : ""}</h2>
-          {!!feed.alerts?.unread && <Button variant="ghost" className="ml-auto h-9" onClick={() => act(markAllAlertsRead)}>{t("markAllRead")}</Button>}</div>
+        <div className="flex items-center gap-2"><h2 className="flex items-center gap-2 text-lg font-bold"><BellRing size={18} className="text-brand-600" />{t("alerts")}{activeUnread > 0 ? ` (${activeUnread})` : ""}</h2>
+          {activeUnread > 0 && <Button variant="ghost" className="ml-auto h-9" onClick={() => act(markAllAlertsRead)}>{t("markAllRead")}</Button>}</div>
         {feed.error && <ErrorState title="Your alerts could not be loaded" onRetry={() => void feed.refresh()}>Check your connection.</ErrorState>}
         {!feed.error && !feed.alerts && <LoadingRows rows={3} label="Loading alerts" />}
-        {feed.alerts?.alerts.length === 0 && <Card><EmptyState icon={<Bell />} title={t("allQuiet")}>{t("noAlerts")}</EmptyState></Card>}
-        <ul className="flex flex-col gap-2">{feed.alerts?.alerts.map((a) => <AlertCard key={a.id} alert={a} lang={lang} onRead={() => !a.read_at && void act(() => markAlertRead(a.id))} />)}</ul>
+        {feed.alerts && split.active.length === 0 && <Card><EmptyState icon={<Bell />} title={t("allQuiet")}>{t("noAlerts")}</EmptyState></Card>}
+        <ul className="flex flex-col gap-2" data-testid="alerts-active">{split.active.map((a) => <AlertCard key={a.id} alert={a} lang={lang} onRead={() => !a.read_at && void act(() => markAlertRead(a.id))} />)}</ul>
       </section>
+      {split.ended.length > 0 && <section aria-label={HISTORY[lang]} className="flex flex-col gap-2">
+        <h2 className="text-lg font-bold text-ink-muted">{HISTORY[lang]}</h2>
+        <ul className="flex flex-col gap-2 opacity-80" data-testid="alerts-ended">{split.ended.map((a) => <AlertCard key={a.id} alert={a} lang={lang} onRead={() => !a.read_at && void act(() => markAlertRead(a.id))} />)}</ul>
+      </section>}
     </>}
   </>);
 }

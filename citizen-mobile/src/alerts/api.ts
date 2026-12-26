@@ -12,7 +12,12 @@ export interface MyAlert {
   body: Words;
   created_at: string;
   read_at: string | null;
+  /** An official area alert's state now; null for other alerts (docs/api-changes.md section 30). */
+  area_alert?: { id: string; status: string; label: Words; in_force: boolean } | null;
 }
+
+/** False once an official alert has ended, been cancelled or run out. */
+export const alertInForce = (alert: MyAlert): boolean => !alert.area_alert || alert.area_alert.in_force;
 
 export interface FollowedArea {
   id: string;

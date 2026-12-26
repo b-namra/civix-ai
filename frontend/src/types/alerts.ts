@@ -13,6 +13,21 @@ export interface UserAlert {
   delivery: string;
   created_at: string;
   read_at: string | null;
+  data?: { area_alert_id?: string; version?: number; expires_at?: string } & Record<string, unknown>;
+  /** For an official area alert: its state now (docs/api-changes.md section 30). Null for other alerts. */
+  area_alert?: AreaAlertState | null;
+}
+
+export interface AreaAlertState {
+  id: string;
+  status: "ACTIVE" | "ENDED" | "EXPIRED" | "CANCELLED" | string;
+  label: Words;
+  in_force: boolean;
+  version: number;
+  sent_at: string | null;
+  expires_at: string | null;
+  ended_at: string | null;
+  ends_at: string | null;
 }
 
 export interface AlertList { unread: number; alerts: UserAlert[] }

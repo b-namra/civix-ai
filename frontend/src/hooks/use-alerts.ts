@@ -6,6 +6,8 @@ import { listAlerts, listFollowedAreas, openAlertStream, whoAmI } from "@/lib/ap
 import { followStream } from "@/lib/api/sse";
 import { officialToken } from "@/lib/api/road-updates";
 import { ApiError } from "@/lib/api/http";
+import { applyAlertUpdate } from "@/lib/alerts-state";
+import type { AlertList, UserAlert } from "@/types/alerts";
 
 const KEY = ["alerts"] as const;
 
@@ -39,7 +41,14 @@ export function useAlertsFeed() {
       signal: stream.signal,
       open: openAlertStream,
       onState: setLive,
-      onEvent: () => {
+      onEvent: (event) => {
+        if (event.event === "alert_update") {
+          // The same alert, changed (ended, cancelled or run out): replace it at once, then confirm with the server.
+          try {
+            const updated = JSON.parse(event.data) as UserAlert;
+            client.setQueriesData<AlertList>({ queryKey: [...KEY, "list"] }, (current) => applyAlertUpdate(current, updated));
+          } catch { /* a malformed event: the refetch below still brings the change */ }
+        }
         void client.invalidateQueries({ queryKey: [...KEY, "list"] });
         // An alert usually means something changed: a report moved on, or a road's status did.
         for (const key of ["my-reports", "public-road-updates", "overview"]) void client.invalidateQueries({ queryKey: [key] });
