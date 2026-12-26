@@ -54,15 +54,38 @@ class LiveNetworkProvider:
         self._lock = asyncio.Lock()
         self.network: RoadNetwork | None = None
         self._checked_at = 0.0
+        self._task: asyncio.Task[None] | None = None
+        #: "idle" (never asked), "loading", "ready", "missing" (no import) or "failed".
+        self.state = "idle"
+
+    @property
+    def loading(self) -> bool:
+        """True while the first load is running or about to run (no map to use yet)."""
+        return self.network is None and self.state in ("idle", "loading")
+
+    def start(self) -> None:
+        """Begin the first load in the background, once. Callers never wait for it."""
+        if self._task is not None or self.network is not None:
+            return
+
+        async def run() -> None:
+            try:
+                await self.get()
+            except RoutingError as exc:
+                logger.warning("Road network not loaded: %s", exc)
+
+        self._task = asyncio.get_running_loop().create_task(run())
 
     async def get(self) -> RoadNetwork:
         fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
         if self.network is not None and fresh:
             return self.network
-        async with self._lock:
+        async with self._lock:  # one load at a time, however many callers ask
             fresh = time.monotonic() - self._checked_at < settings.routing_network_refresh_seconds
             if self.network is not None and fresh:
                 return self.network
+            if self.network is None:
+                self.state = "loading"
             try:
                 version = await self._latest_version()
                 if version is None:
@@ -70,6 +93,8 @@ class LiveNetworkProvider:
                 elif self.network is None or self.network.info.import_version != version:
                     self.network = await self._load()
             except Exception as exc:
+                if self.network is None:
+                    self.state = "failed"
                 if self.network is not None:
                     logger.warning("Road network refresh failed; keeping loaded map: %s", exc)
                     self._checked_at = time.monotonic()
@@ -79,6 +104,7 @@ class LiveNetworkProvider:
                     "The road network couldn't be loaded from the database.",
                 ) from exc
             self._checked_at = time.monotonic()
+        self.state = "ready" if self.network is not None else "missing"
         if self.network is None:
             raise RoutingError(
                 "ROAD_NETWORK_NOT_IMPORTED",
@@ -140,6 +166,20 @@ class RoutingService:
             return self._engine.network
         assert self._provider is not None
         return await self._provider.get()
+
+    def network_now(self) -> RoadNetwork | None:
+        """The road network if it is already in memory; never waits and never loads."""
+        if self._engine is not None:
+            return self._engine.network
+        return None if self._provider is None else self._provider.network
+
+    def network_loading(self) -> bool:
+        """True while the road network is still being loaded; starts the load if needed."""
+        if self._provider is None:
+            return False
+        if self._provider.network is None:
+            self._provider.start()
+        return self._provider.loading
 
     async def engine(self) -> NetworkRoutingEngine:
         if self._engine is not None:
@@ -394,8 +434,18 @@ def build_live_service() -> RoutingService:
         return None if found is None else found[0]
 
     async def load() -> RoadNetwork | None:
+        from app.routing import network_cache
+
+        version = await latest()
+        if version is not None:
+            cached = await asyncio.to_thread(network_cache.read, version)
+            if cached is not None:
+                return cached
         async with get_session_factory()() as session:
-            return await load_network(session)
+            network = await load_network(session)
+        if network is not None:
+            await asyncio.to_thread(network_cache.write, network)
+        return network
 
     from app.roadevidence.risk_table import FileRiskSource, SqlRiskSource
     from app.roadevidence.rule_store import RuleCache

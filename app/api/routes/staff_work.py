@@ -46,6 +46,8 @@ from app.infrastructure.media_links import signed_download
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
 from app.photoai.models import PhotoAssessment
+from app.photocapture.capture import full_view as capture_view
+from app.photocapture.capture import wards_by_id
 from app.security import ward_scope
 from app.security.auth import get_principal, require_permission
 from app.security.rbac import Permission, Principal
@@ -53,6 +55,8 @@ from app.services import duplicate_review, lifecycle
 from app.services.report_pipeline import MERGE_REVIEW
 from app.services.workflows import enqueue_domain_event
 from app.staff import sla
+from app.triage.suggest import queue_priority, queue_severity
+from app.triage.suggest import staff_view as triage_view
 
 router = APIRouter(tags=["staff-work"])
 
@@ -161,10 +165,24 @@ def _summary(incident: Incident, wards: dict[uuid.UUID, Ward], state: sla.Sla) -
         "last_seen_at": incident.last_seen_at,
         "latitude": lat,
         "longitude": lon,
-        "ward": {"code": ward.code, "name": ward.name} if ward else None,
+        "ward": (
+            {
+                "code": ward.code,
+                "name": ward.name,
+                # NEAREST: in a gap between ward outlines, the nearest ward within 300 m.
+                "assigned": (
+                    incident.ward_assignment if incident.ward_id == ward.id else "IN_WARD"
+                ),
+            }
+            if ward
+            else None
+        ),
         "team": incident.assigned_entity,
         "office": incident.assigned_authority,
         "public_state": incident.public_visibility_status.value,
+        # Severity and priority for sorting: the staff value, else suggested by rules,
+        # with the reasons for "Why this priority?". Only the queue's order uses it.
+        "triage": triage_view(incident),
         "sla": state.view(),
     }
 
@@ -260,10 +278,13 @@ def _sort_key(sort: Sort, states: dict[uuid.UUID, sla.Sla], now: datetime) -> An
 
     def key(incident: Incident) -> Any:
         seen = incident.first_seen_at or incident.created_at or now
+        # Staff values first, else the rules' suggestion; "Not scored yet" sorts last.
         if sort is Sort.PRIORITY:
-            return (-(incident.priority_score or 0.0), seen)
+            value = queue_priority(incident)
+            return (value is None, -(value or 0.0), seen)
         if sort is Sort.SEVERITY:
-            return (-(incident.severity_score or 0.0), seen)
+            value = queue_severity(incident)
+            return (value is None, -(value or 0.0), seen)
         if sort is Sort.DUE:
             return (states[incident.id].due_at or far, seen)
         if sort is Sort.OLDEST:
@@ -396,6 +417,7 @@ async def inspector(
     ).all()
     photos: dict[uuid.UUID, list[dict[str, Any]]] = {}
     show_photos = principal.can(Permission.VIEW_SENSITIVE_EVIDENCE)
+    capture_wards = await wards_by_id(session, [link.capture_ward_id for link, _ in media])
     for link, asset in media:
         url = None
         if show_photos:
@@ -406,6 +428,8 @@ async def inspector(
                 "url": url,
                 "mime_type": asset.mime_type,
                 "shown_publicly": asset.shown_publicly,
+                "position": link.position,
+                "capture": capture_view(link, capture_wards),
             }
         )
     assessments: dict[uuid.UUID, list[PhotoAssessment]] = {}
@@ -539,6 +563,64 @@ async def set_photo_visibility(
 
 
 # ------------------------------------------------------------------- reject
+
+
+class StaffPriority(BaseModel):
+    """Staff's own severity and priority (0 to 1). ``null`` clears it, so the queue goes
+    back to the rules' suggestion; leaving a field out keeps it as it is."""
+
+    severity: float | None = Field(default=None, ge=0, le=1)
+    priority: float | None = Field(default=None, ge=0, le=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.put("/incidents/{incident_id}/priority")
+async def set_priority(
+    incident_id: str,
+    payload: StaffPriority,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Staff set (or clear) the incident's severity and priority. The rules never
+    overwrite a staff value. Severity is the one service targets and alert drafts read,
+    as when it is corrected in a review."""
+    given = payload.model_fields_set & {"severity", "priority"}
+    if not given:
+        raise HTTPException(status_code=422, detail="Give severity, priority or both")
+    if "severity" in given and not principal.can(Permission.CHANGE_SEVERITY):
+        raise HTTPException(status_code=403, detail="Not allowed to change severity")
+    if "priority" in given and not (
+        principal.can(Permission.CHANGE_SEVERITY) or principal.can(Permission.ASSIGN_INCIDENT)
+    ):
+        raise HTTPException(status_code=403, detail="Not allowed to change priority")
+    incident = await load_incident(session, incident_id, principal)
+    previous = {"severity": incident.severity_score, "priority": incident.priority_score}
+    if "severity" in given:
+        incident.severity_score = payload.severity
+    if "priority" in given:
+        incident.priority_score = payload.priority
+    new = {"severity": incident.severity_score, "priority": incident.priority_score}
+    lifecycle.record(
+        session,
+        incident,
+        event_type="priority_set_by_staff",
+        previous_state=None,
+        new_state=None,
+        actor_user_id=principal.user_id,
+        explanation=(payload.reason or "").strip() or None,
+        metadata={"previous": previous, "new": new},
+    )
+    lifecycle.audit(
+        session,
+        incident,
+        actor_user_id=principal.user_id,
+        action="incident.set_priority",
+        previous=previous,
+        new=new,
+        reason=(payload.reason or "").strip() or None,
+    )
+    await session.commit()
+    return {"id": str(incident.id), "triage": triage_view(incident)}
 
 
 class RejectReason(StrEnum):

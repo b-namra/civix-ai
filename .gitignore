@@ -57,3 +57,6 @@ models/
 
 # Fetched road risk table (scripts/fetch_risk_table.py)
 data/risk/
+
+# Prepared road network copy (rebuilt from the database)
+.cache/

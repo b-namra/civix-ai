@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     routing_max_snap_distance_m: float = 500.0
     #: Seconds between checks for a newer imported road network.
     routing_network_refresh_seconds: float = 60.0
+    #: Folder for the prepared copy of the road network (rebuilt only when a new import
+    #: arrives). Empty turns the copy off. Road closures never come from it.
+    routing_network_cache_dir: str = ".cache/civix"
     routing_default_evidence_ttl_minutes: int = 120
     #: Another stretch counts as the same physical road as a closed stretch when
     #: at least ``routing_overlap_min_length_m`` of it lies within
@@ -183,6 +186,15 @@ class Settings(BaseSettings):
     reports_per_account: int = 20
     reports_per_address: int = 40
     report_rate_window_seconds: int = 3600
+    #: Limits on POST /places/describe, counted in points (not requests) per signed-in
+    #: account, or per network address when signed out, over the window. The staff list
+    #: shows up to 100 incidents and sends their points in one call; answers are kept in
+    #: the browser for 10 minutes, so 2,000 points in 10 minutes is about 20 full pages
+    #: of new incidents. An address is shared by many phones on one mobile network, so
+    #: it gets more. Counted in the same store as the report limits.
+    places_describe_points_per_account: int = 2000
+    places_describe_points_per_address: int = 4000
+    places_describe_window_seconds: int = 600
     #: Where the report counters live. ``redis`` is shared by every API process;
     #: ``memory`` is for tests and local tools only.
     rate_limit_store: Literal["redis", "memory"] = "redis"
@@ -233,6 +245,8 @@ class Settings(BaseSettings):
     photo_ai_batch: int = 20
     #: Alerts: how often the worker looks for road changes and rain to alert about.
     alerts_poll_seconds: float = 30.0
+    #: How often the job scores new or changed incidents (suggested severity and priority).
+    priority_suggest_poll_seconds: float = 60.0
     #: Where live alerts travel between the worker and API processes. ``redis`` (default)
     #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
     alert_stream_store: Literal["redis", "memory"] = "redis"

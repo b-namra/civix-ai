@@ -77,6 +77,8 @@ class Outcome:
     muted: int = 0
     #: Scheduled official area alerts sent in this run.
     area_alerts_sent: int = 0
+    #: Official area alerts that ran out in this run, announced to the people they reached.
+    area_alerts_expired: int = 0
     alert_ids: list[str] = field(default_factory=list)
 
 
@@ -307,8 +309,39 @@ class AlertWriter:
         self._pending.clear()
 
 
-def alert_view(alert: UserAlert) -> dict[str, Any]:
-    """An alert as the API and the live stream show it."""
+#: How an official area alert's state reads, in both languages. EXPIRED reads "Ended".
+STATE_LABELS = {
+    "ACTIVE": {"en": "Active", "ne": "सक्रिय"},
+    "ENDED": {"en": "Ended", "ne": "समाप्त"},
+    "EXPIRED": {"en": "Ended", "ne": "समाप्त"},
+    "CANCELLED": {"en": "Cancelled", "ne": "रद्द"},
+}
+
+
+def _area_state_at_delivery(alert: UserAlert) -> dict[str, Any] | None:
+    """An official area alert's copy as it was when sent: in force until it expires."""
+    data = alert.data or {}
+    if alert.kind != "OFFICIAL" or not data.get("area_alert_id"):
+        return None
+    return {
+        "id": data["area_alert_id"],
+        "status": "ACTIVE",
+        "label": STATE_LABELS["ACTIVE"],
+        "in_force": True,
+        "version": data.get("version"),
+        "sent_at": alert.created_at.isoformat(),
+        "expires_at": data.get("expires_at"),
+        "ended_at": None,
+        "ends_at": data.get("expires_at"),
+    }
+
+
+def alert_view(alert: UserAlert, area_state: dict[str, Any] | None = None) -> dict[str, Any]:
+    """An alert as the API and the live stream show it.
+
+    ``area_alert`` is set on a copy of an official area alert (kind ``OFFICIAL``): its
+    status now (``area_state``, from ``app.alerts.area.citizen_state``), or, without one,
+    as it was when sent."""
     return {
         "id": str(alert.id),
         "kind": alert.kind,
@@ -323,6 +356,7 @@ def alert_view(alert: UserAlert) -> dict[str, Any]:
         "push_status": alert.push_status,
         "created_at": alert.created_at.isoformat(),
         "read_at": alert.read_at.isoformat() if alert.read_at else None,
+        "area_alert": area_state if area_state is not None else _area_state_at_delivery(alert),
     }
 
 
@@ -462,4 +496,5 @@ async def run(
     writer.outcome.area_alerts_sent = await area.deliver_due(
         factory, push or NoPush(), publish, now
     )
+    writer.outcome.area_alerts_expired = await area.announce_expired(factory, publish, now)
     return writer.outcome

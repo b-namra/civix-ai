@@ -1,9 +1,14 @@
 """Which municipality and ward a reported point belongs to.
 
 * ``IN_WARD``: inside a loaded ward of the municipality that covers the point.
-* ``WARD_UNKNOWN``: inside a municipality but no loaded ward covers it (for example
-  Kathmandu wards 24 and 25, whose OSM outlines don't close). The municipality takes
-  the report, and its municipal office handles it.
+* ``NEAREST_WARD``: inside the municipality but in none of its ward outlines (the
+  outlines leave small gaps, about 0.33 km² of Kathmandu, Basantapur among them), so
+  the nearest ward of that same municipality within ``NEAREST_WARD_M`` is used. Never
+  a ward of another municipality. The rule is the database's ``civix_ward_at``
+  (migration 0027), which incidents use too.
+* ``WARD_UNKNOWN``: inside a municipality but no loaded ward covers it or is that
+  near (for example Kathmandu wards 24 and 25, whose OSM outlines don't close). The
+  municipality takes the report, and its municipal office handles it.
 * ``OUTSIDE_SERVICE_AREA``: boundaries are loaded, and the point is outside the
   service area box or outside every municipality.
 * ``NO_BOUNDARIES``: no municipality has a boundary yet, so nothing can be placed and
@@ -16,7 +21,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.core_models import Municipality, Ward
@@ -25,6 +30,9 @@ from app.infrastructure.config import get_settings
 log = logging.getLogger(__name__)
 
 IN_WARD = "IN_WARD"
+NEAREST_WARD = "NEAREST_WARD"
+#: How far a point in a ward gap may be from a ward of its municipality.
+NEAREST_WARD_M = 300.0
 WARD_UNKNOWN = "WARD_UNKNOWN"
 OUTSIDE_SERVICE_AREA = "OUTSIDE_SERVICE_AREA"
 NO_BOUNDARIES = "NO_BOUNDARIES"
@@ -71,15 +79,17 @@ async def place(
     ).scalar_one_or_none()
     if municipality is None:
         return Placement(OUTSIDE_SERVICE_AREA)
-    ward = (
+    chosen = (
         await db.execute(
-            select(Ward)
-            .where(Ward.municipality_id == municipality.id, func.ST_Covers(Ward.geometry, point))
-            .order_by(Ward.code)
-            .limit(1)
+            text(
+                "SELECT ward_id, how FROM civix_ward_at("
+                ":m, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :max_m)"
+            ),
+            {"m": municipality.id, "lon": lon, "lat": lat, "max_m": NEAREST_WARD_M},
         )
-    ).scalar_one_or_none()
-    if ward is None:
+    ).first()
+    ward = await db.get(Ward, chosen.ward_id) if chosen is not None else None
+    if ward is None or chosen is None:
         log.info(
             "ward unknown: %.6f,%.6f is in %s but in none of its loaded wards",
             lat,
@@ -87,7 +97,8 @@ async def place(
             municipality.code,
         )
         return Placement(WARD_UNKNOWN, municipality.id, municipality.code)
-    return Placement(IN_WARD, municipality.id, municipality.code, ward.id, ward.code)
+    status = NEAREST_WARD if chosen.how == "NEAREST" else IN_WARD
+    return Placement(status, municipality.id, municipality.code, ward.id, ward.code)
 
 
 async def is_served(db: AsyncSession, municipality: Municipality) -> bool:

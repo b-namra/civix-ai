@@ -56,8 +56,14 @@ before the API starts. Check it:
 ```
 C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod"
 $C ps                                        # db, redis, minio, api, worker healthy
-$C run --rm api alembic current              # 0024_staff_wards (head)
+$C run --rm api alembic current              # 0025_ward_access (head)
+$C logs migrate | grep "Ward access"         # "0 account(s) need review" on a fresh database
 ```
+
+On a database that already has staff accounts, `0025_ward_access` keeps every account's
+access and lists any it couldn't classify ("Ward access needs review: account …"). Open
+each one in Admin (`ward_access_review` on the account) and set its wards or make it
+municipality-wide before handing the system over.
 
 A fresh database now migrates end to end (step `0022` failed on an empty database
 before PR #46).
@@ -92,8 +98,13 @@ $C run --rm api python scripts/import_boundaries.py \
 ```
 
 Expect: `18 municipalities, 227 wards`, `municipalities updated: BMC, ... KMC, ... LMC`
-and the other 15 added. KMC has 30 of its 32 wards; 24 and 25 are missing in OSM, so
-reports there go to KMC with "ward unknown".
+and the other 15 added, then `incidents whose saved ward changed: N`. KMC has 30 of its
+32 wards; 24 and 25 are missing in OSM. Their area (about 0.33 km², Basantapur among it)
+is all within 300 m of another KMC ward, so reports and incidents there take the nearest
+KMC ward, marked `NEAREST`, never a ward of another municipality. Anything farther from
+every ward would still go to KMC with "ward unknown". To save incident wards again
+without an import: `$C run --rm api python scripts/refresh_incident_wards.py` (safe to
+repeat).
 
 ## 6. Load the road network and places
 
@@ -109,7 +120,18 @@ $C run --rm -v /path/to/kathmandu-valley.osm.gz:/map.osm.gz:ro api \
   python scripts/import_places.py --osm-file /map.osm.gz
 ```
 
-The running API picks up a new road import within a minute. For the map background,
+Before the first start, create the road map copy folder and give it to uid 10001, as in
+`docs/deploy.md` ("Road map copy folder"), and set `ROUTING_NETWORK_CACHE_DIR`. Check it
+after the API has loaded the map:
+
+```
+$C exec api sh -c 'ls -l "$ROUTING_NETWORK_CACHE_DIR"'
+$C logs api | grep -i "prepared road network"
+```
+
+The folder should hold one `road-network-*.pickle` owned by `civix`, and the log
+should not say "Could not save". The running API picks up a new road import within a
+minute. For the map background,
 build or copy `kathmandu.pmtiles` and serve it as in `docs/basemap.md`.
 
 ## 7. Fetch the risk table and the replay rain

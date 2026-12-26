@@ -27,12 +27,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.alerts import cap, planned
+from app.alerts import area, cap, planned
+from app.alerts.area_models import AreaAlert
 from app.alerts.coverage import area_cells, area_stretches, trip_cells, trip_stretches
-from app.alerts.engine import alert_view
 from app.alerts.live import get_hub, sse
 from app.alerts.models import AlertSubscription, PushDevice, UserAlert
 from app.alerts.push import EXPO_TOKEN, mask, provider_name
@@ -379,11 +380,35 @@ async def my_alerts(
     unread_only: bool = False,
     limit: int = Query(default=50, ge=1, le=200),
     before: datetime | None = None,
+    state: Literal["all", "active", "ended"] = "all",
     principal: Principal = Depends(get_principal),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    """The signed-in person's alerts, newest first, with how many are unread."""
+    """The signed-in person's alerts, newest first, with how many are unread.
+
+    ``state=active`` leaves out official area alerts that ended, were cancelled or ran
+    out, and older copies of one that was sent again; ``state=ended`` lists only those
+    that are over. Other alerts have no end and are always "active"."""
+    now = datetime.now(UTC)
     query = select(UserAlert).where(UserAlert.user_id == principal.user_id)
+    if state != "all":
+        live = exists().where(
+            AreaAlert.id == area.area_alert_ref(),
+            AreaAlert.status == "SENT",
+            AreaAlert.expires_at > now,
+        )
+        newer = aliased(UserAlert)
+        replaced = exists().where(
+            newer.user_id == UserAlert.user_id,
+            newer.kind == area.KIND,
+            newer.data["area_alert_id"].astext == UserAlert.data["area_alert_id"].astext,
+            newer.created_at > UserAlert.created_at,
+        )
+        official = UserAlert.kind == area.KIND
+        if state == "active":
+            query = query.where(or_(~official, and_(live, ~replaced)))
+        else:
+            query = query.where(official, ~live)
     if unread_only:
         query = query.where(UserAlert.read_at.is_(None))
     if before is not None:
@@ -396,7 +421,8 @@ async def my_alerts(
         .select_from(UserAlert)
         .where(UserAlert.user_id == principal.user_id, UserAlert.read_at.is_(None))
     )
-    return {"unread": unread or 0, "alerts": [alert_view(r) for r in rows]}
+    states = await area.states_for(db, list(rows), now)
+    return {"unread": unread or 0, "alerts": [area.view_with_state(r, states) for r in rows]}
 
 
 @router.post("/alerts/read-all")
@@ -425,7 +451,8 @@ async def read_one(
     if alert.read_at is None:
         alert.read_at = datetime.now(UTC)
         await db.commit()
-    return alert_view(alert)
+    states = await area.states_for(db, [alert], datetime.now(UTC))
+    return area.view_with_state(alert, states)
 
 
 # ---------------------------------------------------------------------- live
@@ -454,7 +481,9 @@ async def _stream_user(
 
 @router.get("/alerts/events")
 async def alert_events(request: Request, user_id: str = Depends(_stream_user)) -> StreamingResponse:
-    """Server-Sent Events: an ``alert`` event for each alert sent to the signed-in person."""
+    """Server-Sent Events: an ``alert`` event for each alert sent to the signed-in person,
+    and an ``alert_update`` event (the whole alert again, same ``id``) when one changes,
+    such as an official area alert that ended, was cancelled or ran out."""
     hub = get_hub()
     queue = hub.subscribe(user_id=user_id)
 
@@ -471,7 +500,8 @@ async def alert_events(request: Request, user_id: str = Depends(_stream_user)) -
                     yield ": keep-alive\n\n"
                     continue
                 alert = event["alert"]
-                yield sse("alert", alert, alert.get("id"))
+                kind = "alert_update" if event.get("event") == "alert_update" else "alert"
+                yield sse(kind, alert, alert.get("id"))
         finally:
             hub.unsubscribe(queue)
 

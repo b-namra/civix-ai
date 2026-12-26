@@ -92,7 +92,9 @@ async def get_observation(
     if municipality_id is not None:
         stmt = stmt.where(Observation.municipality_id == municipality_id)
     if ward_ids:
-        stmt = stmt.where(point_in_wards(ward_ids, Observation.location))
+        stmt = stmt.where(
+            point_in_wards(ward_ids, Observation.location, Observation.municipality_id)
+        )
     result = await session.execute(stmt)
     observation = result.scalars().first()
     if observation is None:
@@ -115,7 +117,9 @@ async def list_observations(
     if municipality_id is not None:
         stmt = stmt.where(Observation.municipality_id == municipality_id)
     if ward_ids:
-        stmt = stmt.where(point_in_wards(ward_ids, Observation.location))
+        stmt = stmt.where(
+            point_in_wards(ward_ids, Observation.location, Observation.municipality_id)
+        )
     if source_type is not None:
         stmt = stmt.where(Observation.source_type == source_type)
     if category is not None:

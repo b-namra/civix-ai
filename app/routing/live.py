@@ -211,7 +211,8 @@ def first_blocked_ahead(
             continue  # already behind the traveller
         # The traveller reaches this road after the roads between here and it.
         reach = now.timestamp() + remaining
-        state: StretchCondition = board.edge_condition(edge_index, reach, route.vehicle)
+        within = route.edge_span[index] if index < len(route.edge_span) else None
+        state: StretchCondition = board.edge_condition(edge_index, reach, route.vehicle, within)
         if not state.passable:
             effect = state.effect
             road = route.edges[index].name or network.road_name(network.e_stretch[edge_index])

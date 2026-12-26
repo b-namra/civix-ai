@@ -6,7 +6,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
 from app.domain.enums import (
     ApprovalState,
@@ -26,6 +33,38 @@ CategoryIn = Annotated[
 ]
 
 
+class PhotoCaptureIn(BaseModel):
+    """How, when and where the app says one photo of the report was taken.
+
+    Recorded by the app, not proof: a phone's clock and location can be wrong or
+    changed. Values that can't be true are refused (422); values that are merely
+    unlikely (a clock days off, a spot far from the pin) are kept and checked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    media_asset_id: str = Field(max_length=64)
+    #: ``in_app``: taken with the app's camera; ``upload``: picked from the phone.
+    source: Literal["in_app", "upload"] = "upload"
+    #: When the photo was taken, with its UTC offset (``2026-12-26T11:42:10+05:45``).
+    captured_at: AwareDatetime | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    #: The phone's own estimate of how far off the position may be, in metres.
+    accuracy_m: float | None = Field(default=None, gt=0, le=100_000)
+    #: Compass direction the camera faced, degrees clockwise from north.
+    heading: float | None = Field(default=None, ge=0, lt=360)
+
+    @model_validator(mode="after")
+    def position_is_whole(self) -> PhotoCaptureIn:
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude come together")
+        if self.latitude is not None and self.latitude == 0 and self.longitude == 0:
+            raise ValueError("0, 0 is not a position (the phone had no fix)")
+        if self.accuracy_m is not None and self.latitude is None:
+            raise ValueError("accuracy_m needs latitude and longitude")
+        return self
+
+
 class ObservationCreate(BaseModel):
     source_id: str | None = Field(default=None, max_length=255)
     category_suggested: CategoryIn | None = None
@@ -38,6 +77,22 @@ class ObservationCreate(BaseModel):
     #: What the report says about the road, if anything. Without it the category decides
     #: (see ``app/roadevidence/linking.py``); a category like dumping says nothing.
     road_condition: RoadCondition | None = None
+    #: Capture details per photo in ``media_asset_ids``; a photo with none counts as
+    #: an ``upload`` with nothing recorded (what older apps send).
+    media_capture: list[PhotoCaptureIn] = Field(default_factory=list, max_length=8)
+    #: The app kept the report while offline and sent it later, so a photo taken
+    #: well before the server received it is expected.
+    sent_later: bool = False
+
+    @model_validator(mode="after")
+    def captures_match_photos(self) -> ObservationCreate:
+        ids = [c.media_asset_id for c in self.media_capture]
+        if len(ids) != len(set(ids)):
+            raise ValueError("media_capture names a photo twice")
+        unknown = set(ids) - set(self.media_asset_ids)
+        if unknown:
+            raise ValueError("media_capture names a photo that is not in media_asset_ids")
+        return self
 
 
 class MediaUploadCreate(BaseModel):

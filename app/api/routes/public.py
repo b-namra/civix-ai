@@ -18,6 +18,7 @@ from app.domain.models import Incident
 from app.domain.report_categories import report_category
 from app.infrastructure.database import get_db
 from app.infrastructure.media_links import signed_download
+from app.photocapture.capture import public_view as capture_public_view
 
 router = APIRouter(tags=["public"])
 
@@ -39,7 +40,7 @@ async def public_photos(session: AsyncSession, incident_id: object) -> list[dict
     rows = (
         (
             await session.execute(
-                select(MediaAsset)
+                select(MediaAsset, ObservationMedia)
                 .join(ObservationMedia, ObservationMedia.media_asset_id == MediaAsset.id)
                 .join(
                     IncidentObservation,
@@ -51,19 +52,29 @@ async def public_photos(session: AsyncSession, incident_id: object) -> list[dict
                     ~MediaAsset.processing_state.startswith("REJECTED"),
                 )
                 .order_by(MediaAsset.shown_publicly_at, MediaAsset.id)
-                .distinct()
             )
         )
-        .scalars()
+        .tuples()
         .all()
     )
     photos = []
-    for asset in rows:
+    seen: set[object] = set()
+    for asset, link in rows:
+        if asset.id in seen:  # one photo linked from two reports of the incident
+            continue
+        seen.add(asset.id)
         url, expires = signed_download(
             asset.public_storage_key or asset.storage_key, PUBLIC_PHOTO_SECONDS
         )
         photos.append(
-            {"id": str(asset.id), "url": url, "expires_at": expires, "mime_type": asset.mime_type}
+            {
+                "id": str(asset.id),
+                "url": url,
+                "expires_at": expires,
+                "mime_type": asset.mime_type,
+                # Only the day it was taken and the road: never where, or by whom.
+                **capture_public_view(link),
+            }
         )
     return photos
 

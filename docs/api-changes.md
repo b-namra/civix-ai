@@ -1175,9 +1175,340 @@ What the apps see:
 - **Sign-up and `PATCH /me`:** once boundaries are loaded, a municipality outside the
   service area answers like an unknown code (422).
 
+## 28. Review follow-ups: ward access, place lookups, road map copy (changed)
+
+- **Ward access is stored** (`users.ward_limited`, migration `0025_ward_access`). An
+  account limited to wards stays limited when its wards are deleted: it can still sign
+  in, but every staff action answers
+  `403 {"code": "NO_WARDS", "message": "Your account is limited to wards and has none now. Ask an administrator to set your wards."}`.
+- **`/auth/official/me`** adds `ward_access` (`WARDS` or `MUNICIPALITY`) and
+  `needs_wards` (limited with no wards left).
+- **Admin `GET /admin/staff`, `POST /admin/staff`, `PATCH /admin/staff/{id}`:** each
+  account adds `ward_access`, `needs_wards` and `ward_access_review` (the migration's
+  reason when it couldn't classify the account: `WARDS_REMOVED`, `ROLE_IGNORES_WARDS` or
+  `WARDS_IN_OTHER_MUNICIPALITY`; `null` once an admin edits it). The request bodies take
+  `ward_access`:
+  - Giving `ward_codes` makes the account `WARDS`.
+  - `"ward_codes": []` removes the wards but keeps a `WARDS` account limited (it then
+    needs wards). Moving it to another municipality does the same.
+  - Only `"ward_access": "MUNICIPALITY"` makes it municipality-wide (422 together with
+    ward codes). That is logged as `admin.staff.make_municipality_wide`, with `reason`.
+  - Creating an account with no wards makes it municipality-wide, as before;
+    `"ward_access": "WARDS"` with no codes makes one that waits for its wards.
+- **`POST /places/describe`:** at most 100 points a call (422 past it). Points are
+  counted per signed-in account (2,000 in 10 minutes) or, signed out, per network
+  address (4,000). Past it: `429 {"code": "RATE_LIMITED"}` with `Retry-After`. If the
+  counter can't be reached: `503 {"code": "PLACES_UNAVAILABLE"}`. The staff list's full
+  page of 100 is one call.
+- **Road map copy:** refreshed when any code that loads or builds the graph, or any
+  routing setting it reads, changes. A folder that can't be written logs a warning and
+  the API carries on without the copy. A copy other users could write is ignored.
+
+## 29. How, when and where a report photo was taken (new)
+
+The app can say, per photo, how it was taken, when and where. These details are
+**recorded by the app, not proof**: a phone's clock and location can be wrong or
+deliberately changed. The server keeps them, adds the time it received the photo, and
+runs two checks that only point staff at photos worth a second look. A report is
+never refused because of them.
+
+**Sending (`POST /observations`)**, two new optional fields:
+
+```json
+{
+  "media_asset_ids": ["8f0c…", "2d1e…"],
+  "sent_later": false,
+  "media_capture": [
+    {
+      "media_asset_id": "8f0c…",
+      "source": "in_app",
+      "captured_at": "2026-12-26T11:42:10+05:45",
+      "latitude": 27.70112,
+      "longitude": 85.30018,
+      "accuracy_m": 8,
+      "heading": 270
+    }
+  ]
+}
+```
+
+- `media_capture`: at most 8 entries, at most one per photo, each naming a photo in
+  `media_asset_ids`. A photo with no entry, and every photo from an older app that
+  sends neither field, counts as `"source": "upload"` with nothing recorded.
+- `source`: `"in_app"` (taken with the app's camera) or `"upload"` (picked from the
+  phone). Defaults to `"upload"`.
+- `captured_at`: ISO 8601 with a UTC offset (`Z` or `+05:45`). Optional.
+- `latitude` and `longitude`: optional, but both or neither.
+- `accuracy_m`: the phone's estimate in metres, only with a position.
+- `heading`: degrees clockwise from north, in [0, 360). Optional.
+- `sent_later`: `true` when the app kept the report offline and sent it later.
+
+Refused with `422`, and nothing saved, for values that can't be true: an unknown
+`source`; a time without an offset; latitude outside -90..90 or longitude outside
+-180..180; only one of the two; exactly 0, 0 (the phone had no fix); `accuracy_m` of 0
+or less, over 100,000, or without a position; `heading` outside [0, 360); a number
+that isn't a number (NaN); an unknown key; an entry for a photo that isn't in
+`media_asset_ids`, or two entries for one photo. A clock that is merely wrong (a day
+off, or in the future) is kept, and the time check says so.
+
+**The checks**, worked out when the report is saved:
+
+- `time_check`: `"ok"` when the photo was taken within 10 minutes of when the server
+  received it (either way); `"sent_later"` when `sent_later` is true and the photo is
+  older than that (never newer); `"mismatch"` otherwise; `"unknown"` when no time was
+  recorded. `time_ok` is `true` for `ok` and `sent_later`, `false` for `mismatch`, and
+  `null` for `unknown`.
+- `distance_m`: metres between where the photo was taken and the report's pin, or
+  `null` with no position. `far_from_pin` is `true` when that is more than 100 m plus
+  `accuracy_m` (100 m when no accuracy was sent).
+- `road_name` and `ward`: the named road at the photo's position (or the nearest named
+  road within reach) and the ward it falls in, from the imported map and boundaries;
+  `null` when unknown.
+
+**What each reader sees**, as `capture` on each photo:
+
+```json
+{
+  "basis": "RECORDED_BY_APP",
+  "source": "in_app",
+  "captured_at": "2026-12-26T05:57:10+00:00",
+  "received_at": "2026-12-26T05:58:02+00:00",
+  "position": {"latitude": 27.70112, "longitude": 85.30018, "accuracy_m": 8.0},
+  "heading": 270.0,
+  "road_name": "Bagmati Road",
+  "ward": {"code": "7", "name": "Ward 7", "name_ne": "वडा ७"},
+  "checks": {"time_ok": true, "time_check": "ok", "distance_m": 14.2, "far_from_pin": false}
+}
+```
+
+- `basis` is always `"RECORDED_BY_APP"`: show it as "Recorded by the app", never as
+  verified. `position` is `null` when none was sent; `ward` is `null` when unknown.
+  Times are in UTC.
+- **Staff**, `GET /incidents/{id}/inspector`: each entry of `reports[].photos` gains
+  `position` (its order in the report) and `capture`. Every staff role that can open the
+  inspector gets it, as it already gets each report's pin.
+- **The citizen who sent it**, `GET /observations/mine`: each report gains
+  `photos: [{"media_asset_id", "position", "capture"}]` for their own photos only.
+- **The public**, `GET /public/incidents/{id}`: each entry of `photos` gains only
+  `"taken_on": "2026-12-26"` (the day it was taken, in Nepal time, or `null`) and
+  `"road_name"` (or `null`). Never a position, heading, time of day, ward or check.
+- `GET /me/export` lists each report's `photos` with the same `capture`.
+
+**Deleting an account** treats these details like the photo they belong to: they are
+stored on the photo's link to the report, so they are deleted with a deleted photo and
+kept with a photo kept as evidence for a live incident.
+
+Migration `0026_photo_capture` (after `0025_ward_access`) adds nullable columns, or
+columns with a constant default, to `observation_media`, so no table is rewritten.
+Existing photos read as `"upload"` with nothing recorded and `time_check` `"unknown"`,
+and their `received_at` is filled from their report's.
+
+## 30. Ended official alerts, the nearest ward, and wards saved on incidents (changed)
+
+### Official area alerts that end, are cancelled or run out
+
+Each person's copy of an official area alert (`kind: "OFFICIAL"` in `GET /alerts`,
+`POST /alerts/{id}/read` and the live stream) gains `area_alert`, the alert's state
+now. Other alerts have `"area_alert": null`.
+
+```json
+{
+  "id": "5b0e…",
+  "kind": "OFFICIAL",
+  "title": {"en": "Water main burst", "ne": "खानेपानी पाइप फुट्यो"},
+  "data": {"area_alert_id": "9c1d…", "version": 2, "expires_at": "…", "end_push": "SENT"},
+  "area_alert": {
+    "id": "9c1d…",
+    "status": "ENDED",
+    "label": {"en": "Ended", "ne": "समाप्त"},
+    "in_force": false,
+    "version": 2,
+    "sent_at": "2026-12-26T04:10:00+00:00",
+    "expires_at": "2026-12-26T10:10:00+00:00",
+    "ended_at": "2026-12-26T06:02:11+00:00",
+    "ends_at": "2026-12-26T06:02:11+00:00"
+  }
+}
+```
+
+- `status`: `ACTIVE` (in force), `ENDED` (ended by staff), `EXPIRED` (ran out at
+  `expires_at`) or `CANCELLED`. `label` is what to show: "Active" / "सक्रिय", "Ended" /
+  "समाप्त" for both `ENDED` and `EXPIRED`, "Cancelled" / "रद्द".
+- `in_force` is true only for `ACTIVE`. Show an alert as in force only while it is.
+- `ended_at`: when staff ended it, or `expires_at` once it ran out; `null` while active.
+  `ends_at` is `ended_at` when set, else `expires_at` (when it will end).
+- `version` is the alert's current version. A copy whose `data.version` is lower was
+  sent before an edit; when staff sent the edit again the person has a newer copy too.
+- `data.end_push`: the status of the "Ended" push for this copy, when one was sent.
+
+`GET /alerts` takes `state`: `all` (default, as before), `active` (leaves out official
+alerts that are no longer in force, and older copies of one sent again) or `ended`
+(only official alerts that are over). Use `state=active` for the list of alerts in
+force and `state=ended` (or `all`) for history. `GET /alerts/official` (public) and the
+CAP feed already list only alerts in force.
+
+**Live update.** `GET /alerts/events` sends a new event, `alert_update`, whose data is
+the whole alert again with the same `id`, whenever a copy changes: staff end or cancel
+the alert, or it runs out (the alert job notices within `ALERTS_POLL_SECONDS`, and
+announces each alert once). Replace the alert with that `id`; don't count it as new.
+
+```
+event: alert_update
+id: 5b0e…
+data: {"id": "5b0e…", "kind": "OFFICIAL", …, "area_alert": {"status": "ENDED", …}}
+```
+
+**Push.** When staff end an alert, each person whose phone showed it (push status
+`SENT`, or `LOGGED` without a push provider) and who may get a push now (push on, not
+in quiet hours unless official alerts pass them) gets one push for their newest copy:
+
+- title: `Ended: <headline>` / `समाप्त: <headline>`
+- body: "This official alert is no longer in force." / "यो आधिकारिक सूचना अब लागू छैन।"
+- data: `{"alert_id": "<copy id>", "kind": "OFFICIAL", "area_alert_id", "status":
+  "ENDED", "replaces_alert_id": "<copy id>"}`. On a tap, open that alert, and where the
+  phone still shows the first notification for `replaces_alert_id`, dismiss it.
+
+An alert that runs out gets no push (its end time was in the first one), and a
+cancelled scheduled alert reached no one, so it sends nothing.
+
+### The nearest ward for a point in a ward gap
+
+Ward outlines leave small gaps: about 0.33 km² of Kathmandu is inside the city but in no
+ward outline, for example 27.7045, 85.3075 (Basantapur), most of it where wards 24 and 25
+are missing in OpenStreetMap. A point inside a municipality but in none of its ward
+outlines now takes that municipality's nearest ward if it is within 300 m, never a ward
+of another municipality. Farther than that it stays "ward unknown". On the real
+boundaries every gap point in Kathmandu is within 300 m of a ward; Basantapur goes to
+ward 19, 93 m away. The boundary files are unchanged.
+
+- `POST /observations`: `placement.status` can be `NEAREST_WARD`, with `ward` set to
+  that ward's code. The report's provenance records `"ward": "nearest"`.
+- `POST /places/describe`: each `ward` gains `"assigned": "IN_WARD"` or `"NEAREST"`.
+
+### The ward saved on each incident
+
+Every incident now saves its ward (the rule above: inside a ward of its municipality,
+else the nearest within 300 m), set by the database whenever an incident is created or
+its location or municipality changes, whichever code does it. Staff queues, filters,
+the incident list and map, the live staff feed, analytics and the public ward
+scoreboard all match by that saved ward, so staff limited to wards now see the
+incidents in the gaps next to their wards, and raw reports there too.
+
+- Existing incidents were filled in by migration `0027_incident_wards`.
+  `scripts/import_boundaries.py` saves them again after every import, and
+  `scripts/refresh_incident_wards.py` does it by hand. Both change only incidents
+  whose ward would change, so running them again changes nothing.
+- The staff queue's and incident views' `ward` gains `"assigned": "IN_WARD"` or
+  `"NEAREST"` (an incident in a ward gap, given the nearest ward within 300 m).
+
+## 31. Suggested severity and priority, by rules (new)
+
+Real citizen reports never got a severity or priority, because nothing supplied the
+inputs. Each open incident now gets a **suggested severity** and **suggested priority**
+from simple, visible rules. They are **suggested by rules, not AI**. The rules and every
+weight live in one place, `app/triage/rules.py`, with the reasoning in its opening
+comment.
+
+What it is for: **it only sorts the staff queue.** It never closes a road, sends an
+alert, or changes trust, routing, service targets, alert drafts, public pages or
+anything else. Those still read `severity_score` and `priority_score`, the values staff
+set, and the rules never write them. The suggestion lives in its own fields.
+
+**Inputs:** the category; separate people reporting (signed-in accounts, "me too"
+included; reports without an account are listed but not counted as separate people);
+the photo check (pothole count and size, where a crack counts little); the class of
+the nearest mapped road within 30 m; a hospital or clinic, or a school, college or
+university, within 300 m; recent rain and a flood-prone road for waterlogging and
+floods; and how long it has been open. An input that isn't known adds nothing and is
+listed in `missing`, never guessed. With only one report and none of the evidence the
+category needs (a checked photo for road damage, a rain reading for waterlogging, or a
+second person), it stays **Not scored yet**.
+
+**When:** the `civix.suggest_priority` job (every `PRIORITY_SUGGEST_POLL_SECONDS`,
+default 60) scores each open incident that is new, gained a report, changed category
+or place, has a newer photo check, or was last scored over 6 hours ago (age counts).
+The photo AI job runs it straight after each batch of photos.
+
+**Staff value wins.** `PUT /incidents/{id}/priority` sets or clears staff's own values
+(0 to 1):
+
+```json
+{"severity": 0.8, "priority": 0.95, "reason": "On the ambulance route"}
+```
+
+- Leave a field out to keep it, or send `null` to clear it so the queue goes back to
+  the suggestion. Severity needs the change-severity permission (reviewer and up);
+  priority needs that or the assign permission (operator). Out of range: `422`.
+  It is recorded in the incident's history and the audit log.
+- Staff severity is the same value a review's severity correction sets, so service
+  targets and alert drafts read it as before.
+- Answer: `{"id": "...", "triage": {...}}`, as below.
+
+**What staff see.** Each item of `GET /staff/queue` and the `incident` of
+`GET /incidents/{id}/inspector` gain `triage`:
+
+```json
+"triage": {
+  "severity": {"value": 0.65, "source": "SUGGESTED_BY_RULES", "band": "medium"},
+  "priority": {"value": 0.95, "source": "STAFF"},
+  "suggestion": {
+    "status": "SCORED",
+    "label": "Suggested by rules",
+    "basis": "SUGGESTED_BY_RULES",
+    "rules_version": "triage-rules-1",
+    "why_not": null,
+    "severity": {
+      "value": 0.65, "points": 65, "band": "medium",
+      "reasons": [
+        {"points": 30, "text": "Pothole reported"},
+        {"points": 20, "text": "Photo check found 2 potholes"},
+        {"points": 15, "text": "A large pothole fills much of the photo"}
+      ]
+    },
+    "priority": {
+      "value": 0.58, "points": 58,
+      "reasons": [
+        {"points": 33, "text": "Half of the suggested severity (65)"},
+        {"points": 0, "text": "1 separate person reported it"},
+        {"points": 15, "text": "On a primary road"},
+        {"points": 10, "text": "Bir Hospital is within 300 m"},
+        {"points": 0, "text": "Reported today"}
+      ]
+    },
+    "missing": [],
+    "computed_at": "2026-12-26T12:40:00+00:00",
+    "scored_with": {"reports": 1, "category": "POTHOLE"}
+  }
+}
+```
+
+- `severity` and `priority`: what the queue uses. `source` is `STAFF` (staff set it;
+  the rules never change it), `SUGGESTED_BY_RULES`, or `NOT_SCORED` (`value` is
+  `null`). `band` is low (under 0.4), medium (0.4 to 0.69) or high (0.7 and up).
+- `suggestion`: the rules' own answer, shown for "Why this priority?" even when staff
+  set a value. `status` is `SCORED` or `NOT_SCORED`. When `NOT_SCORED`, `label` is "Not
+  scored yet", `severity` and `priority` are `null`, `why_not` says why in plain words,
+  and `missing` lists what would let it be scored. Each reason is one line, with the
+  points it added (0 when the input was known but added nothing). Show "Suggested by
+  rules", never "AI".
+- `missing`: plain names of what wasn't known, such as "Photo check (a photo is waiting
+  to be checked)", "Road class (the road map is not loaded)", "Nearby hospitals and
+  schools (the facility map is not loaded)", or "Recent rain (the rain feed is not
+  available)".
+- The top-level `severity` and `priority` of a queue item stay the staff values, as
+  before (often `null`).
+- `GET /staff/queue?sort=priority` (and `sort=severity`) orders by staff value first,
+  then the suggestion, and puts "Not scored yet" last.
+
+Migration `0028_suggested_priority` adds nullable columns to `incidents`
+(`suggested_severity`, `suggested_priority`, `suggestion`, `suggestion_at`), so no
+table is rewritten. The job fills them in.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,
+`PLACES_DESCRIBE_POINTS_PER_ACCOUNT`, `PLACES_DESCRIBE_POINTS_PER_ADDRESS`,
+`PLACES_DESCRIBE_WINDOW_SECONDS`, `ROUTING_NETWORK_CACHE_DIR`,
 `TRUSTED_PROXY_HOPS` (how many proxies may set `X-Forwarded-For`),
 `REPORT_HASH_SECRET`, `TRIP_STORE`, `RATE_LIMIT_STORE`, `ROAD_RISK_TABLE_FILE`,
 `DEFAULT_MUNICIPALITY_CODE`, `SERVICE_AREA_BBOX`, `AFTER_PHOTO_URL_SECONDS`, `DUPLICATE_MATCHER`,
@@ -1186,7 +1517,8 @@ What the apps see:
 `RAIN_FEED_MAX_AGE_MINUTES`, for the overview `RAIN_FORECAST_URL`,
 `RAIN_FORECAST_CACHE_MINUTES`, `RAIN_FORECAST_TIMEOUT_SECONDS`, `OVERVIEW_CACHE_SECONDS`,
 `OVERVIEW_HEATMAP_CELL_M`, and for photo AI `CIVIX_DAMAGE_MODEL`,
-`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, and for alerts
+`PHOTO_AI_MIN_CONFIDENCE`, `PHOTO_AI_POLL_SECONDS`, `PHOTO_AI_BATCH`, for suggested
+priority `PRIORITY_SUGGEST_POLL_SECONDS`, and for alerts
 `ALERTS_POLL_SECONDS`, `ALERT_STREAM_STORE`, `ALERTS_PUSH_PROVIDER`, `CIVIX_PUSH`,
 `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`, `EXPO_TIMEOUT_SECONDS`, `CAP_SENDER`,
 `CAP_SENDER_NAME`. The Celery worker now runs

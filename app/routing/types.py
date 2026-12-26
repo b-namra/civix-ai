@@ -110,3 +110,5 @@ class CalculatedRoute:
     edge_index: list[int] = field(default_factory=list)
     edge_start_s: list[float] = field(default_factory=list)
     edge_end_s: list[float] = field(default_factory=list)
+    #: Part of each stretch the route uses, metres from the stretch's first point (low, high).
+    edge_span: list[tuple[float, float]] = field(default_factory=list)

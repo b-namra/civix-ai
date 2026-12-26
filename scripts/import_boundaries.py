@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.boundaries.incident_wards import refresh_incident_wards  # noqa: E402
 from app.boundaries.loader import (  # noqa: E402
     MUNICIPALITY_LEVEL,
     WARD_LEVEL,
@@ -95,12 +96,15 @@ async def run(
             if served:
                 keep = set(result.municipalities_added + result.municipalities_updated)
                 removed, cleared = await unload_outside(db, keep)
+            # New or changed ward outlines: save each incident's ward again.
+            moved = await refresh_incident_wards(db)
             await db.commit()
     finally:
         await dispose_engine()
     print(f"municipalities added: {', '.join(result.municipalities_added) or 'none'}")
     print(f"municipalities updated: {', '.join(result.municipalities_updated) or 'none'}")
     print(f"wards added {result.wards_added}, updated {result.wards_updated}")
+    print(f"incidents whose saved ward changed: {moved}")
     if removed:
         print(f"unloaded (outside the service area): {', '.join(removed)}")
     if cleared:

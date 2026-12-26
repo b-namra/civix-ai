@@ -18,24 +18,41 @@ from app.overview.heatmap import open_public_incidents
 
 Place = tuple[uuid.UUID | None, uuid.UUID | None]  # (municipality, ward)
 
+# The ward comes from ``civix_ward_at`` (migration 0027): the covering ward of the
+# municipality the point is in, or its nearest ward within 300 m when the point falls in
+# a gap between ward outlines; never a ward of another municipality. Where no
+# municipality boundary covers the point (boundaries not loaded), a ward outline that
+# covers it still names the ward.
 _CONTAINS = text(
     """
-    SELECT DISTINCT ON (p.k) p.k, m.id AS municipality_id, w.id AS ward_id,
+    SELECT DISTINCT ON (p.k) p.k, m.id AS municipality_id,
+           COALESCE(chosen.ward_id, w.id) AS ward_id,
+           COALESCE(chosen.how, CASE WHEN w.id IS NOT NULL THEN 'IN_WARD' END) AS how,
            w.municipality_id AS ward_municipality_id
     FROM unnest(CAST(:keys AS text[]), CAST(:lats AS float8[]), CAST(:lons AS float8[]))
          AS p(k, lat, lon)
     LEFT JOIN municipalities m
       ON m.boundary IS NOT NULL
-     AND ST_Contains(m.boundary, ST_SetSRID(ST_MakePoint(p.lon, p.lat), 4326))
+     AND ST_Covers(m.boundary, ST_SetSRID(ST_MakePoint(p.lon, p.lat), 4326))
+    LEFT JOIN LATERAL civix_ward_at(m.id, ST_SetSRID(ST_MakePoint(p.lon, p.lat), 4326))
+         AS chosen ON m.id IS NOT NULL
     LEFT JOIN wards w
-      ON ST_Contains(w.geometry, ST_SetSRID(ST_MakePoint(p.lon, p.lat), 4326))
-    ORDER BY p.k, m.id, w.id
+      ON m.id IS NULL
+     AND ST_Covers(w.geometry, ST_SetSRID(ST_MakePoint(p.lon, p.lat), 4326))
+    ORDER BY p.k, ST_Area(m.boundary), w.code
     """
 )
 
 
 async def locate(db: AsyncSession, points: Sequence[tuple[str, float, float]]) -> dict[str, Place]:
     """Which municipality and ward each (key, lat, lon) falls in, by loaded boundaries."""
+    return {k: (m, w) for k, (m, w, _) in (await locate_wards(db, points)).items()}
+
+
+async def locate_wards(
+    db: AsyncSession, points: Sequence[tuple[str, float, float]]
+) -> dict[str, tuple[uuid.UUID | None, uuid.UUID | None, str | None]]:
+    """As ``locate``, with how the ward was found: ``IN_WARD``, ``NEAREST`` or None."""
     if not points:
         return {}
     result = await db.execute(
@@ -46,9 +63,9 @@ async def locate(db: AsyncSession, points: Sequence[tuple[str, float, float]]) -
             "lons": [lon for _, _, lon in points],
         },
     )
-    found: dict[str, Place] = {}
-    for key, municipality, ward, ward_municipality in result.all():
-        found[key] = (municipality or ward_municipality, ward)
+    found: dict[str, tuple[uuid.UUID | None, uuid.UUID | None, str | None]] = {}
+    for key, municipality, ward, how, ward_municipality in result.all():
+        found[key] = (municipality or ward_municipality, ward, how if ward else None)
     return found
 
 
