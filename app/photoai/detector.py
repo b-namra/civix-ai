@@ -14,6 +14,17 @@ A model made for photo AI contract 2.0 says so in that file
 (``"contract_version": "2.0"``); its classes must then be the six report
 categories in the contract's order (``PHOTO_CLASSES_V2``), or it is not loaded.
 Each detection is also given the report category its class means.
+
+Pre-processing follows Ultralytics' own ``predict`` for a fixed-size export, so the
+app finds the same boxes as ``yolo predict`` on the same photo:
+
+* the photo is turned upright from its EXIF orientation first, as ``cv2.imread`` does,
+  and boxes are fractions of the upright photo, as people see it;
+* it is resized with bilinear interpolation without anti-aliasing (OpenCV's
+  ``INTER_LINEAR``, done here in numpy), then padded with grey (114) to a square,
+  split as Ultralytics splits it;
+* overlapping boxes of one class are merged at IoU 0.7 (``PHOTO_AI_NMS_IOU``), and
+  a box needs a score above ``PHOTO_AI_MIN_CONFIDENCE``.
 """
 
 from __future__ import annotations
@@ -68,21 +79,62 @@ class PhotoAIUnavailable(RuntimeError):
     pass
 
 
-def _letterbox(image: bytes, size: int) -> tuple[np.ndarray, float, float, float, int, int]:
-    """RGB 0-1 CHW array padded to ``size`` square, plus scale, pads and original size."""
-    from PIL import Image
+def open_upright(image: bytes) -> np.ndarray:
+    """The photo as an RGB ``H x W x 3`` uint8 array, turned upright from its EXIF
+    orientation (all eight values), so it reads as people see it."""
+    from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(image)) as opened:
-        rgb = opened.convert("RGB")
-        width, height = rgb.size
-        scale = min(size / width, size / height)
-        new_w, new_h = max(1, round(width * scale)), max(1, round(height * scale))
-        resized = rgb.resize((new_w, new_h))
-    canvas = Image.new("RGB", (size, size), (114, 114, 114))
-    pad_x, pad_y = (size - new_w) / 2, (size - new_h) / 2
-    canvas.paste(resized, (int(pad_x), int(pad_y)))
-    array = np.asarray(canvas, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
-    return array, scale, int(pad_x), int(pad_y), width, height
+        upright = ImageOps.exif_transpose(opened)
+        pixels: np.ndarray = np.asarray(upright.convert("RGB"), dtype=np.uint8)
+    return pixels
+
+
+def resize_linear(pixels: np.ndarray, new_w: int, new_h: int) -> np.ndarray:
+    """Bilinear resize without anti-aliasing, as OpenCV's ``INTER_LINEAR``.
+
+    Pixel centres sit at +0.5 and edges are repeated. Pillow's own bilinear and bicubic
+    filters average over a wider area when shrinking, which gives a softer image than
+    the one the model was trained and checked on."""
+    height, width = pixels.shape[:2]
+    if (width, height) == (new_w, new_h):
+        return pixels
+
+    def axis(src: int, dst: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        pos = np.clip((np.arange(dst) + 0.5) * (src / dst) - 0.5, 0, src - 1)
+        low = np.floor(pos).astype(np.intp)
+        high = np.minimum(low + 1, src - 1)
+        return low, high, (pos - low).astype(np.float32)
+
+    y0, y1, wy = axis(height, new_h)
+    x0, x1, wx = axis(width, new_w)
+    data = pixels.astype(np.float32)
+    top, bottom = data[y0], data[y1]
+    wx3 = wx[None, :, None]
+    upper = top[:, x0] * (1 - wx3) + top[:, x1] * wx3
+    lower = bottom[:, x0] * (1 - wx3) + bottom[:, x1] * wx3
+    out = upper * (1 - wy[:, None, None]) + lower * wy[:, None, None]
+    resized: np.ndarray = np.clip(np.rint(out), 0, 255).astype(np.uint8)
+    return resized
+
+
+def _letterbox(image: bytes, size: int) -> tuple[np.ndarray, float, float, float, int, int]:
+    """RGB 0-1 CHW array padded to ``size`` square, plus scale, pads and upright size.
+
+    The same steps as Ultralytics' ``LetterBox`` for a fixed-size model: scale to fit,
+    round the new size, resize bilinearly, and pad with grey, the odd pixel going to
+    the right and bottom."""
+    pixels = open_upright(image)
+    height, width = pixels.shape[:2]
+    scale = min(size / width, size / height)
+    new_w, new_h = max(1, round(width * scale)), max(1, round(height * scale))
+    resized = resize_linear(pixels, new_w, new_h)
+    half_w, half_h = (size - new_w) / 2, (size - new_h) / 2
+    left, top = round(half_w - 0.1), round(half_h - 0.1)
+    canvas = np.full((size, size, 3), 114, dtype=np.uint8)
+    canvas[top : top + new_h, left : left + new_w] = resized
+    array = canvas.astype(np.float32).transpose(2, 0, 1)[None] / 255.0
+    return array, scale, left, top, width, height
 
 
 def _iou(box: np.ndarray, others: np.ndarray) -> np.ndarray:
@@ -106,10 +158,12 @@ def decode_yolo(
     width: int,
     height: int,
     min_confidence: float,
-    iou: float = 0.5,
+    iou: float = 0.7,
     max_detections: int = 50,
 ) -> list[Detection]:
-    """Turn a YOLO ``1 x (4 + classes) x N`` output into detections, with per-class NMS."""
+    """Turn a YOLO ``1 x (4 + classes) x N`` output into detections, with per-class NMS.
+
+    ``iou`` 0.7 and a score strictly above ``min_confidence`` are Ultralytics' defaults."""
     rows = np.asarray(output)[0].T  # N x (4 + classes)
     if rows.shape[1] != 4 + len(names):
         raise PhotoAIUnavailable(
@@ -118,7 +172,7 @@ def decode_yolo(
     scores = rows[:, 4:]
     classes = scores.argmax(axis=1)
     confidence = scores[np.arange(len(rows)), classes]
-    keep = confidence >= min_confidence
+    keep = confidence > min_confidence
     rows, classes, confidence = rows[keep], classes[keep], confidence[keep]
     cx, cy, w, h = rows[:, 0], rows[:, 1], rows[:, 2], rows[:, 3]
     boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
@@ -199,6 +253,7 @@ class OnnxYoloDetector:
         self.min_confidence = (
             settings.photo_ai_min_confidence if min_confidence is None else min_confidence
         )
+        self.iou = settings.photo_ai_nms_iou
 
     def detect(self, image: bytes) -> list[Detection]:
         array, scale, pad_x, pad_y, width, height = _letterbox(image, self.size)
@@ -213,6 +268,7 @@ class OnnxYoloDetector:
             width=width,
             height=height,
             min_confidence=self.min_confidence,
+            iou=self.iou,
         )
 
 

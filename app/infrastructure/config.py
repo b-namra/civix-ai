@@ -237,6 +237,8 @@ class Settings(BaseSettings):
     civix_damage_model: str | None = None
     #: Detections weaker than this are dropped.
     photo_ai_min_confidence: float = 0.25
+    #: Boxes of one class that overlap more than this are merged (Ultralytics' default).
+    photo_ai_nms_iou: float = 0.7
     #: How often the worker looks for new report photos, and how many per run.
     photo_ai_poll_seconds: float = 30.0
     photo_ai_batch: int = 20
