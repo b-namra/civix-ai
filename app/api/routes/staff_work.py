@@ -46,6 +46,8 @@ from app.infrastructure.media_links import signed_download
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
 from app.photoai.models import PhotoAssessment
+from app.photocapture.capture import full_view as capture_view
+from app.photocapture.capture import wards_by_id
 from app.security import ward_scope
 from app.security.auth import get_principal, require_permission
 from app.security.rbac import Permission, Principal
@@ -396,6 +398,7 @@ async def inspector(
     ).all()
     photos: dict[uuid.UUID, list[dict[str, Any]]] = {}
     show_photos = principal.can(Permission.VIEW_SENSITIVE_EVIDENCE)
+    capture_wards = await wards_by_id(session, [link.capture_ward_id for link, _ in media])
     for link, asset in media:
         url = None
         if show_photos:
@@ -406,6 +409,8 @@ async def inspector(
                 "url": url,
                 "mime_type": asset.mime_type,
                 "shown_publicly": asset.shown_publicly,
+                "position": link.position,
+                "capture": capture_view(link, capture_wards),
             }
         )
     assessments: dict[uuid.UUID, list[PhotoAssessment]] = {}

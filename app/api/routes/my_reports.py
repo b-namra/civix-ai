@@ -38,6 +38,8 @@ from app.infrastructure.media_links import signed_download
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
 from app.photoai.models import PhotoAssessment
+from app.photocapture.capture import full_view as capture_view
+from app.photocapture.capture import wards_by_id
 from app.roadevidence.linking import road_verdict
 from app.routing.service import get_routing_service
 from app.security.auth import get_principal
@@ -125,6 +127,26 @@ async def my_reports(
         .group_by(ObservationMedia.observation_id)
     )
     photo_counts: dict[Any, int] = {obs_id: int(n) for obs_id, n in counted.all()}
+    # Everything the app recorded about each of the person's own photos.
+    links = list(
+        (
+            await session.execute(
+                select(ObservationMedia)
+                .where(ObservationMedia.observation_id.in_(ids))
+                .order_by(ObservationMedia.position)
+            )
+        ).scalars()
+    )
+    capture_wards = await wards_by_id(session, [link.capture_ward_id for link in links])
+    own_photos: dict[Any, list[dict[str, Any]]] = {}
+    for link in links:
+        own_photos.setdefault(link.observation_id, []).append(
+            {
+                "media_asset_id": str(link.media_asset_id),
+                "position": link.position,
+                "capture": capture_view(link, capture_wards),
+            }
+        )
     assessments: dict[Any, list[PhotoAssessment]] = {}
     for row in (
         await session.execute(
@@ -164,6 +186,7 @@ async def my_reports(
                 "road_stretch_id": stretch,
                 "road_status": verdicts[stretch] if stretch is not None else None,
                 "road_condition": road.condition.value if road else None,
+                "photos": own_photos.get(observation.id, []),
                 "photo_ai": photo_ai_view(
                     photo_counts.get(observation.id, 0),
                     assessments.get(observation.id, []),

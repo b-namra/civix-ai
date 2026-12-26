@@ -1172,6 +1172,105 @@ What the apps see:
   routing setting it reads, changes. A folder that can't be written logs a warning and
   the API carries on without the copy. A copy other users could write is ignored.
 
+## 29. How, when and where a report photo was taken (new)
+
+The app can say, per photo, how it was taken, when and where. These details are
+**recorded by the app, not proof**: a phone's clock and location can be wrong or
+deliberately changed. The server keeps them, adds the time it received the photo, and
+runs two checks that only point staff at photos worth a second look. A report is
+never refused because of them.
+
+**Sending (`POST /observations`)**, two new optional fields:
+
+```json
+{
+  "media_asset_ids": ["8f0c…", "2d1e…"],
+  "sent_later": false,
+  "media_capture": [
+    {
+      "media_asset_id": "8f0c…",
+      "source": "in_app",
+      "captured_at": "2026-12-26T11:42:10+05:45",
+      "latitude": 27.70112,
+      "longitude": 85.30018,
+      "accuracy_m": 8,
+      "heading": 270
+    }
+  ]
+}
+```
+
+- `media_capture`: at most 8 entries, at most one per photo, each naming a photo in
+  `media_asset_ids`. A photo with no entry, and every photo from an older app that
+  sends neither field, counts as `"source": "upload"` with nothing recorded.
+- `source`: `"in_app"` (taken with the app's camera) or `"upload"` (picked from the
+  phone). Defaults to `"upload"`.
+- `captured_at`: ISO 8601 with a UTC offset (`Z` or `+05:45`). Optional.
+- `latitude` and `longitude`: optional, but both or neither.
+- `accuracy_m`: the phone's estimate in metres, only with a position.
+- `heading`: degrees clockwise from north, in [0, 360). Optional.
+- `sent_later`: `true` when the app kept the report offline and sent it later.
+
+Refused with `422`, and nothing saved, for values that can't be true: an unknown
+`source`; a time without an offset; latitude outside -90..90 or longitude outside
+-180..180; only one of the two; exactly 0, 0 (the phone had no fix); `accuracy_m` of 0
+or less, over 100,000, or without a position; `heading` outside [0, 360); a number
+that isn't a number (NaN); an unknown key; an entry for a photo that isn't in
+`media_asset_ids`, or two entries for one photo. A clock that is merely wrong (a day
+off, or in the future) is kept, and the time check says so.
+
+**The checks**, worked out when the report is saved:
+
+- `time_check`: `"ok"` when the photo was taken within 10 minutes of when the server
+  received it (either way); `"sent_later"` when `sent_later` is true and the photo is
+  older than that (never newer); `"mismatch"` otherwise; `"unknown"` when no time was
+  recorded. `time_ok` is `true` for `ok` and `sent_later`, `false` for `mismatch`, and
+  `null` for `unknown`.
+- `distance_m`: metres between where the photo was taken and the report's pin, or
+  `null` with no position. `far_from_pin` is `true` when that is more than 100 m plus
+  `accuracy_m` (100 m when no accuracy was sent).
+- `road_name` and `ward`: the named road at the photo's position (or the nearest named
+  road within reach) and the ward it falls in, from the imported map and boundaries;
+  `null` when unknown.
+
+**What each reader sees**, as `capture` on each photo:
+
+```json
+{
+  "basis": "RECORDED_BY_APP",
+  "source": "in_app",
+  "captured_at": "2026-12-26T05:57:10+00:00",
+  "received_at": "2026-12-26T05:58:02+00:00",
+  "position": {"latitude": 27.70112, "longitude": 85.30018, "accuracy_m": 8.0},
+  "heading": 270.0,
+  "road_name": "Bagmati Road",
+  "ward": {"code": "7", "name": "Ward 7", "name_ne": "वडा ७"},
+  "checks": {"time_ok": true, "time_check": "ok", "distance_m": 14.2, "far_from_pin": false}
+}
+```
+
+- `basis` is always `"RECORDED_BY_APP"`: show it as "Recorded by the app", never as
+  verified. `position` is `null` when none was sent; `ward` is `null` when unknown.
+  Times are in UTC.
+- **Staff**, `GET /incidents/{id}/inspector`: each entry of `reports[].photos` gains
+  `position` (its order in the report) and `capture`. Every staff role that can open the
+  inspector gets it, as it already gets each report's pin.
+- **The citizen who sent it**, `GET /observations/mine`: each report gains
+  `photos: [{"media_asset_id", "position", "capture"}]` for their own photos only.
+- **The public**, `GET /public/incidents/{id}`: each entry of `photos` gains only
+  `"taken_on": "2026-12-26"` (the day it was taken, in Nepal time, or `null`) and
+  `"road_name"` (or `null`). Never a position, heading, time of day, ward or check.
+- `GET /me/export` lists each report's `photos` with the same `capture`.
+
+**Deleting an account** treats these details like the photo they belong to: they are
+stored on the photo's link to the report, so they are deleted with a deleted photo and
+kept with a photo kept as evidence for a live incident.
+
+Migration `0026_photo_capture` (after `0025_ward_access`) adds nullable columns, or
+columns with a constant default, to `observation_media`, so no table is rewritten.
+Existing photos read as `"upload"` with nothing recorded and `time_check` `"unknown"`,
+and their `received_at` is filled from their report's.
+
 ## Server settings the apps may notice
 
 `REPORTS_PER_ACCOUNT`, `REPORTS_PER_ADDRESS`, `REPORT_RATE_WINDOW_SECONDS`,

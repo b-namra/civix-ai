@@ -163,6 +163,33 @@ class ObservationMedia(Base):
         ForeignKey("media_assets.id", ondelete="RESTRICT"), primary_key=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # How, when and where the app says the photo was taken (``app/photocapture``).
+    # Recorded by the app, not proof. Deleted with the photo's link row.
+    capture_source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="upload", server_default=text("'upload'")
+    )
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    capture_latitude: Mapped[float | None] = mapped_column(Float)
+    capture_longitude: Mapped[float | None] = mapped_column(Float)
+    capture_accuracy_m: Mapped[float | None] = mapped_column(Float)
+    capture_heading: Mapped[float | None] = mapped_column(Float)
+    #: When the server received the photo with its report.
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: ``ok``, ``sent_later``, ``mismatch`` or ``unknown`` (no time recorded).
+    capture_time_check: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="unknown", server_default=text("'unknown'")
+    )
+    #: Metres between where the photo was taken and the report's pin.
+    capture_distance_m: Mapped[float | None] = mapped_column(Float)
+    #: Farther from the pin than 100 m plus the phone's accuracy: for staff to look at.
+    capture_far_from_pin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: The named road and ward at the photo's position, from the imported map.
+    capture_road_name: Mapped[str | None] = mapped_column(String(255))
+    capture_ward_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("wards.id", ondelete="SET NULL")
+    )
 
 
 class IncidentObservation(Base):

@@ -8,6 +8,7 @@ also goes to the road evidence service as that citizen's report.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +26,7 @@ from app.domain.models import Observation
 from app.infrastructure.database import get_db
 from app.photoai.detector import load_detector
 from app.photoai.jobs import photo_ai_view
+from app.photocapture.capture import checks, place_names
 from app.roadevidence.linking import (
     RoadLink,
     condition_for,
@@ -44,6 +46,8 @@ from app.routing.service import get_routing_service
 from app.security.auth import get_principal
 from app.security.rbac import Principal
 from app.services.workflows import enqueue_domain_event
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["observations"])
 
@@ -143,14 +147,7 @@ async def create_observation(
     )
     session.add(observation)
     await session.flush()
-    for position, media_id in enumerate(payload.media_asset_ids):
-        session.add(
-            ObservationMedia(
-                observation_id=observation.id,
-                media_asset_id=media_id,
-                position=position,
-            )
-        )
+    await _link_photos(session, payload, observation)
     await enqueue_domain_event(
         session,
         aggregate_type="observation",
@@ -202,6 +199,63 @@ async def create_observation(
         "road_report": road_report,
         "photo_ai": photo_ai_view(len(payload.media_asset_ids), [], load_detector().reason),
     }
+
+
+async def _link_photos(
+    session: AsyncSession, payload: ObservationCreate, observation: Observation
+) -> None:
+    """Link the report's photos, with what the app recorded about each and the checks.
+
+    A photo the app said nothing about counts as an ``upload`` with nothing recorded.
+    The checks only flag photos for staff; they never refuse the report."""
+    captures = {c.media_asset_id: c for c in payload.media_capture}
+    received = observation.received_at or datetime.now(UTC)
+    positioned = [
+        c for c in captures.values() if c.latitude is not None and c.longitude is not None
+    ]
+    names: dict[str, tuple[str | None, Any]] = {}
+    if positioned:
+        try:  # a lookup problem leaves the names empty; it never refuses the report
+            async with session.begin_nested():
+                found_names = await place_names(
+                    session,
+                    [(float(c.latitude), float(c.longitude)) for c in positioned],  # type: ignore[arg-type]
+                )
+            names = dict(zip([c.media_asset_id for c in positioned], found_names, strict=True))
+        except Exception:
+            logger.warning("Road and ward of report photos not found", exc_info=True)
+    for position, media_id in enumerate(payload.media_asset_ids):
+        capture = captures.get(media_id)
+        link = ObservationMedia(
+            observation_id=observation.id,
+            media_asset_id=media_id,
+            position=position,
+            received_at=received,
+        )
+        if capture is not None:
+            found = checks(
+                captured_at=capture.captured_at,
+                latitude=capture.latitude,
+                longitude=capture.longitude,
+                accuracy_m=capture.accuracy_m,
+                received_at=received,
+                sent_later=payload.sent_later,
+                pin_latitude=payload.latitude,
+                pin_longitude=payload.longitude,
+            )
+            road_name, ward_id = names.get(media_id, (None, None))
+            link.capture_source = capture.source
+            link.captured_at = capture.captured_at
+            link.capture_latitude = capture.latitude
+            link.capture_longitude = capture.longitude
+            link.capture_accuracy_m = capture.accuracy_m
+            link.capture_heading = capture.heading
+            link.capture_time_check = found.time_check
+            link.capture_distance_m = found.distance_m
+            link.capture_far_from_pin = found.far_from_pin
+            link.capture_road_name = road_name
+            link.capture_ward_id = ward_id
+        session.add(link)
 
 
 __all__ = ["router"]
