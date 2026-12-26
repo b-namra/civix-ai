@@ -47,11 +47,3 @@ export function aroundSummary(incidents: CitizenIncident[]): {
 export function retryDelay(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt));
 }
-export function demoReportLink(category: string): {
-  linkedIncidentId?: string;
-  corroborations?: number;
-} {
-  return category === "ROAD_OBSTRUCTION"
-    ? { linkedIncidentId: "CIV-KTM-2402", corroborations: 5 }
-    : {};
-}

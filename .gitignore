@@ -11,6 +11,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
 
 # Frontend
 frontend/node_modules/
@@ -26,6 +27,7 @@ citizen-mobile/.env.local
 
 # Reproducible generated geospatial artifacts
 data/generated/
+data/replay-rain/
 
 # DVC-managed Nepal dataset payloads (manifests and placeholders remain in Git)
 datasets/raw/**
@@ -42,3 +44,24 @@ datasets/metadata/validation-report.json
 Thumbs.db
 .idea/
 .vscode/
+
+# Citizen mobile app
+citizen-mobile/node_modules/
+citizen-mobile/.expo/
+citizen-mobile/dist/
+citizen-mobile/web-build/
+# Vector map tiles: kept on the data/osm-map branch, never in feature branches
+frontend/public/map/*.pmtiles
+map-data/
+frontend/screenshots/
+
+# Model weights never go in git (photo AI reads CIVIX_DAMAGE_MODEL from outside the repo)
+models/
+*.onnx
+*.pt
+
+# Fetched road risk table (scripts/fetch_risk_table.py)
+data/risk/
+
+# Prepared road network copy (rebuilt from the database)
+.cache/

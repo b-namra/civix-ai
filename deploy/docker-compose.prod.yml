@@ -1,0 +1,145 @@
+# Production stack for one small VPS. See docs/deploy.md.
+#
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod up -d
+#
+# Every secret comes from deploy/.env.prod (never committed); a missing one stops
+# compose with an error instead of falling back to a development default. Only the
+# API is published, on 127.0.0.1, for the reverse proxy in front of it.
+
+x-env: &app-env
+  CIVIX_ENV: production
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-civix}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-civix}
+  REDIS_URL: redis://redis:6379/0
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+  REPORT_HASH_SECRET: ${REPORT_HASH_SECRET:?set REPORT_HASH_SECRET}
+  CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:?set CORS_ALLOW_ORIGINS, e.g. ["https://civix.example.org"]}
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  DEFAULT_MUNICIPALITY_CODE: ${DEFAULT_MUNICIPALITY_CODE:-KMC}
+  CAP_SENDER: ${CAP_SENDER:-civix-ai.local}
+  ALERTS_PUSH_PROVIDER: ${ALERTS_PUSH_PROVIDER:-none}
+
+services:
+  db:
+    profiles: [prod]
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-civix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-civix}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-civix} -d ${POSTGRES_DB:-civix}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    profiles: [prod]
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    profiles: [prod]
+    image: minio/minio:latest  # pin a release tag you have tested
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  buckets:
+    profiles: [prod]
+    image: minio/mc:latest
+    depends_on:
+      minio: {condition: service_healthy}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    # The report photos bucket stays private; the app hands out short signed links.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        && mc mb -p local/civix-private local/civix-public
+        && mc anonymous set none local/civix-private
+    restart: "no"
+
+  migrate:
+    profiles: [prod]
+    build: {context: .., dockerfile: Dockerfile.prod}
+    image: civix-ai:prod
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-env
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    profiles: [prod]
+    image: civix-ai:prod
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      # Inside the container the replay rain lives at /replay-rain (host side: REPLAY_RAIN_DIR).
+      REPLAY_RAIN_DIR: /replay-rain
+    volumes:
+      # Historical rain for /replay, fetched once on the host (docs/demo-replay.md). Read-only.
+      - ${REPLAY_RAIN_DIR:-../data/replay-rain}:/replay-rain:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      buckets: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  worker:
+    profiles: [prod]
+    image: civix-ai:prod
+    restart: unless-stopped
+    # app.celery_entry: the outbox, rain, photo AI and alert jobs, with beat in the same process.
+    command: ["celery", "-A", "app.celery_entry.celery_app", "worker", "--loglevel=INFO", "--beat", "--schedule=/tmp/celerybeat-schedule", "--concurrency=2"]
+    environment:
+      <<: *app-env
+      CIVIX_DAMAGE_MODEL: ${CIVIX_DAMAGE_MODEL:-}
+    volumes:
+      - ${CIVIX_MODEL_DIR:-../models}:/models:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.celery_entry.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  pgdata:
+  redis:
+  minio:

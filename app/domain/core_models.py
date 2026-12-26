@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -56,6 +57,7 @@ class Municipality(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     boundary: Mapped[object | None] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False)
     )
@@ -75,6 +77,7 @@ class Ward(Base):
     )
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
+    name_ne: Mapped[str | None] = mapped_column(String(255))
     geometry: Mapped[object] = mapped_column(
         Geometry("MULTIPOLYGON", srid=SRID_WGS84, spatial_index=False), nullable=False
     )
@@ -100,10 +103,30 @@ class User(Base):
     email_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     mfa_enrolled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: A staff account limited to the wards in ``staff_wards``. Stored, so an account
+    #: whose wards are all deleted keeps no access rather than gaining its whole
+    #: municipality; only an administrator can make an account municipality-wide.
+    ward_limited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class StaffWard(Base):
+    """A ward of a ward-limited staff account (``users.ward_limited``)."""
+
+    __tablename__ = "staff_wards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    ward_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wards.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class MediaAsset(Base):
@@ -121,6 +144,12 @@ class MediaAsset(Base):
     privacy_processing_state: Mapped[str] = mapped_column(
         String(64), nullable=False, default="PENDING"
     )
+    #: Staff chose to show this photo to the public (migration 0022). Off by default.
+    shown_publicly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    shown_publicly_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    shown_publicly_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -134,6 +163,33 @@ class ObservationMedia(Base):
         ForeignKey("media_assets.id", ondelete="RESTRICT"), primary_key=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # How, when and where the app says the photo was taken (``app/photocapture``).
+    # Recorded by the app, not proof. Deleted with the photo's link row.
+    capture_source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="upload", server_default=text("'upload'")
+    )
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    capture_latitude: Mapped[float | None] = mapped_column(Float)
+    capture_longitude: Mapped[float | None] = mapped_column(Float)
+    capture_accuracy_m: Mapped[float | None] = mapped_column(Float)
+    capture_heading: Mapped[float | None] = mapped_column(Float)
+    #: When the server received the photo with its report.
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: ``ok``, ``sent_later``, ``mismatch`` or ``unknown`` (no time recorded).
+    capture_time_check: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="unknown", server_default=text("'unknown'")
+    )
+    #: Metres between where the photo was taken and the report's pin.
+    capture_distance_m: Mapped[float | None] = mapped_column(Float)
+    #: Farther from the pin than 100 m plus the phone's accuracy: for staff to look at.
+    capture_far_from_pin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: The named road and ward at the photo's position, from the imported map.
+    capture_road_name: Mapped[str | None] = mapped_column(String(255))
+    capture_ward_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("wards.id", ondelete="SET NULL")
+    )
 
 
 class IncidentObservation(Base):

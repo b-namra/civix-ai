@@ -67,23 +67,6 @@ export interface PublicAlert {
   zoneId: string;
   read: boolean;
 }
-export interface ReportActivity {
-  id: string;
-  title: string;
-  locationName: string;
-  submittedAt: string;
-  status:
-    | "SUBMITTED"
-    | "AI_ANALYZED"
-    | "UNDER_REVIEW"
-    | "VERIFIED"
-    | "ACKNOWLEDGED"
-    | "ASSIGNED"
-    | "IN_PROGRESS"
-    | "RESOLVED";
-  linkedIncidentId?: string;
-  strengthenedCount?: number;
-}
 export interface SavedArea {
   id: string;
   label: string;

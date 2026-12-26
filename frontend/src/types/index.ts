@@ -30,9 +30,10 @@ export interface Incident {
   location: GeoPoint;
   status: string;
   severity: Severity;
-  severityScore: number;
-  priorityScore: number;
-  confidence: number;
+  /** null until the incident has been scored; never shown as 0. */
+  severityScore: number | null;
+  priorityScore: number | null;
+  confidence: number | null;
   firstDetected: string;
   updatedAt: string;
   observationCount: number;

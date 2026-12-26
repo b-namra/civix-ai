@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.incident_access import load_incident
 from app.application.core_schemas import (
     AlertCreate,
     ApprovalCommand,
     IncidentAssignmentCreate,
     IncidentResolutionCreate,
     IncidentReviewCreate,
+    StartWorkCreate,
     VisibilityDecisionCreate,
 )
 from app.application.publication import (
@@ -26,7 +29,10 @@ from app.application.review_policy import ConsequenceAwareReviewPolicy, ReviewCo
 from app.domain.core_models import (
     Alert,
     AuditLog,
+    IncidentObservation,
     IncidentReview,
+    MediaAsset,
+    ObservationMedia,
     PublicVisibilityDecision,
 )
 from app.domain.enums import (
@@ -40,23 +46,18 @@ from app.domain.models import Incident, IncidentEvent
 from app.infrastructure.database import get_db
 from app.security.auth import require_permission
 from app.security.rbac import Permission, Principal, assert_same_municipality
+from app.services import lifecycle
 from app.services.workflows import enqueue_domain_event
 
 router = APIRouter(tags=["municipal-operations"])
 
+#: States in which a human review is what moves the incident on to VERIFIED.
+_AWAITING_VERIFICATION = frozenset(
+    {IncidentStatus.DETECTED, IncidentStatus.UNVERIFIED, IncidentStatus.REOPENED}
+)
 
-async def _incident(session: AsyncSession, incident_id: str, principal: Principal) -> Incident:
-    result = await session.execute(select(Incident).where(Incident.id == incident_id))
-    incident = result.scalars().first()
-    if incident is None:
-        raise HTTPException(status_code=404, detail="Incident not found")
-    if incident.municipality_id is None:
-        raise HTTPException(status_code=409, detail="Incident is not assigned to a municipality")
-    try:
-        assert_same_municipality(principal, incident.municipality_id)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return incident
+
+_incident = load_incident
 
 
 def _audit(
@@ -92,6 +93,8 @@ async def review_incident(
     principal: Principal = Depends(require_permission(Permission.VERIFY_INCIDENT)),
 ) -> dict[str, Any]:
     incident = await _incident(session, incident_id, principal)
+    if incident.status is IncidentStatus.DISMISSED:
+        raise HTTPException(status_code=409, detail="A dismissed incident cannot be reviewed")
     previous = {
         "category": incident.canonical_category.value,
         "severity": incident.severity_score,
@@ -106,8 +109,16 @@ async def review_incident(
             raise HTTPException(status_code=403, detail="Missing severity permission")
         incident.severity_score = payload.severity_correction
     if payload.decision in {ReviewDecision.CONFIRMED, ReviewDecision.CORRECTED}:
-        incident.status = IncidentStatus.VERIFIED
-        incident.public_verification_status = PublicVerificationState.HUMAN_VERIFIED
+        # Only an incident still waiting for verification moves to VERIFIED. One that is
+        # further along (assigned, in progress, resolved) keeps its status; the review is
+        # still recorded.
+        if incident.status in _AWAITING_VERIFICATION:
+            try:
+                lifecycle.move(incident, IncidentStatus.VERIFIED)
+            except lifecycle.IllegalTransition as exc:  # pragma: no cover - guarded above
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if incident.status is IncidentStatus.VERIFIED:
+            incident.public_verification_status = PublicVerificationState.HUMAN_VERIFIED
 
     review = IncidentReview(
         incident_id=incident.id,
@@ -349,43 +360,44 @@ async def assign_incident(
     principal: Principal = Depends(require_permission(Permission.ASSIGN_INCIDENT)),
 ) -> dict[str, str]:
     incident = await _incident(session, incident_id, principal)
-    if incident.status not in {
-        IncidentStatus.VERIFIED,
-        IncidentStatus.ACKNOWLEDGED,
-        IncidentStatus.REOPENED,
-        IncidentStatus.ASSIGNED,
-    }:
-        raise HTTPException(status_code=409, detail="Incident is not ready for assignment")
     previous = incident.status
-    if incident.status is IncidentStatus.VERIFIED:
-        session.add(
-            IncidentEvent(
-                incident_id=incident.id,
+    try:
+        # VERIFIED must be acknowledged first; ASSIGNED may be reassigned to another team.
+        if incident.status is IncidentStatus.VERIFIED:
+            lifecycle.move(incident, IncidentStatus.ACKNOWLEDGED)
+            lifecycle.record(
+                session,
+                incident,
                 event_type="incident_acknowledged",
                 previous_state=IncidentStatus.VERIFIED.value,
                 new_state=IncidentStatus.ACKNOWLEDGED.value,
                 actor_user_id=principal.user_id,
-                actor=str(principal.user_id),
                 explanation="Acknowledged during response assignment",
             )
-        )
-        incident.status = IncidentStatus.ACKNOWLEDGED
-    incident.status = IncidentStatus.ASSIGNED
+        if incident.status is not IncidentStatus.ASSIGNED:
+            before_assign = incident.status
+            lifecycle.move(incident, IncidentStatus.ASSIGNED)
+        else:
+            before_assign = IncidentStatus.ASSIGNED
+    except lifecycle.IllegalTransition as exc:
+        raise HTTPException(status_code=409, detail="Incident is not ready for assignment") from exc
     incident.operational_status = "ASSIGNED"
     incident.assigned_entity = payload.team
     if payload.priority is not None:
         incident.priority_score = payload.priority
-    session.add(
-        IncidentEvent(
-            incident_id=incident.id,
-            event_type="incident_assigned",
-            previous_state=previous.value,
-            new_state=IncidentStatus.ASSIGNED.value,
-            actor_user_id=principal.user_id,
-            actor=str(principal.user_id),
-            explanation=payload.notes,
-            event_metadata={"team": payload.team, "due_at": payload.due_at.isoformat()},
-        )
+    lifecycle.record(
+        session,
+        incident,
+        event_type="incident_assigned",
+        previous_state=before_assign.value,
+        new_state=IncidentStatus.ASSIGNED.value,
+        actor_user_id=principal.user_id,
+        explanation=payload.notes,
+        metadata={
+            "team": payload.team,
+            "due_at": payload.due_at.isoformat(),
+            "notes": payload.notes,
+        },
     )
     _audit(
         session,
@@ -402,7 +414,11 @@ async def assign_incident(
         aggregate_type="incident",
         aggregate_id=incident.id,
         event_type="incident.assigned",
-        payload={"team": payload.team, "due_at": payload.due_at.isoformat()},
+        payload={
+            "team": payload.team,
+            "due_at": payload.due_at.isoformat(),
+            "notes": payload.notes,
+        },
     )
     await session.commit()
     return {
@@ -410,6 +426,72 @@ async def assign_incident(
         "status": incident.status.value,
         "assigned_team": payload.team,
     }
+
+
+@router.post("/incidents/{incident_id}/start-work")
+async def start_work(
+    incident_id: str,
+    payload: StartWorkCreate,
+    session: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.RESOLVE_INCIDENT)),
+) -> dict[str, str]:
+    """ASSIGNED -> IN_PROGRESS. Without this step an incident can never be resolved."""
+    incident = await _incident(session, incident_id, principal)
+    if incident.status is not IncidentStatus.ASSIGNED:
+        raise HTTPException(status_code=409, detail="Only an assigned incident can be started")
+    try:
+        previous = lifecycle.move(incident, IncidentStatus.IN_PROGRESS)
+    except lifecycle.IllegalTransition as exc:  # pragma: no cover - guarded above
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    incident.operational_status = "IN_PROGRESS"
+    lifecycle.record(
+        session,
+        incident,
+        event_type="work_started",
+        previous_state=previous.value,
+        new_state=IncidentStatus.IN_PROGRESS.value,
+        actor_user_id=principal.user_id,
+        explanation=payload.notes,
+    )
+    _audit(
+        session,
+        principal,
+        action="incident.start_work",
+        resource_type="incident",
+        resource_id=incident_id,
+        previous={"status": previous.value},
+        new={"status": IncidentStatus.IN_PROGRESS.value},
+        reason=payload.notes,
+    )
+    await enqueue_domain_event(
+        session,
+        aggregate_type="incident",
+        aggregate_id=incident.id,
+        event_type="incident.work_started",
+        payload={},
+    )
+    await session.commit()
+    return {"incident_id": incident_id, "status": incident.status.value}
+
+
+async def _check_after_photo(session: AsyncSession, incident: Incident, asset_id: UUID) -> None:
+    if await session.get(MediaAsset, asset_id) is None:
+        raise HTTPException(status_code=422, detail="Unknown after-photo")
+    used_in_reports = await session.scalar(
+        select(ObservationMedia.media_asset_id)
+        .join(
+            IncidentObservation,
+            IncidentObservation.observation_id == ObservationMedia.observation_id,
+        )
+        .where(
+            IncidentObservation.incident_id == incident.id,
+            ObservationMedia.media_asset_id == asset_id,
+        )
+    )
+    if used_in_reports is not None:
+        raise HTTPException(
+            status_code=422, detail="The after-photo must be a new photo, not one from the reports"
+        )
 
 
 @router.post("/incidents/{incident_id}/resolution")
@@ -420,35 +502,36 @@ async def resolve_incident(
     principal: Principal = Depends(require_permission(Permission.RESOLVE_INCIDENT)),
 ) -> dict[str, str]:
     incident = await _incident(session, incident_id, principal)
-    if not incident.status.can_transition_to(IncidentStatus.RESOLVED):
+    if incident.status is not IncidentStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="Only an in-progress incident can be resolved")
+    await _check_after_photo(session, incident, payload.after_photo_media_asset_id)
     previous = incident.status
-    incident.status = IncidentStatus.RESOLVED
+    lifecycle.move(incident, IncidentStatus.RESOLVED)
+    now = datetime.now(UTC)
+    confirm_until = now + lifecycle.CONFIRMATION_WINDOW
     incident.operational_status = "RESOLVED_PENDING_COMMUNITY_CONFIRMATION"
-    incident.resolved_at = datetime.now(UTC)
+    incident.resolved_at = now
     incident.public_verification_status = PublicVerificationState.RESOLUTION_PENDING
     if incident.public_visibility_status not in {
         PublicVisibilityState.PRIVATE_REVIEW,
         PublicVisibilityState.SUPPRESSED,
     }:
         incident.public_visibility_status = PublicVisibilityState.RESOLVED_PUBLIC
-    session.add(
-        IncidentEvent(
-            incident_id=incident.id,
-            event_type="incident_resolved",
-            previous_state=previous.value,
-            new_state=IncidentStatus.RESOLVED.value,
-            actor_user_id=principal.user_id,
-            actor=str(principal.user_id),
-            explanation=payload.notes,
-            event_metadata={
-                "resolution_type": payload.resolution_type,
-                "evidence_media_asset_ids": [
-                    str(value) for value in payload.evidence_media_asset_ids
-                ],
-                "community_confirmation_requested": True,
-            },
-        )
+    lifecycle.record(
+        session,
+        incident,
+        event_type="incident_resolved",
+        previous_state=previous.value,
+        new_state=IncidentStatus.RESOLVED.value,
+        actor_user_id=principal.user_id,
+        explanation=payload.notes,
+        metadata={
+            "resolution_type": payload.resolution_type,
+            "after_photo_media_asset_id": str(payload.after_photo_media_asset_id),
+            "evidence_media_asset_ids": [str(value) for value in payload.evidence_media_asset_ids],
+            "community_confirmation_requested": True,
+            "confirm_until": confirm_until.isoformat(),
+        },
     )
     _audit(
         session,
@@ -475,6 +558,7 @@ async def resolve_incident(
         "incident_id": incident_id,
         "status": incident.status.value,
         "public_verification": incident.public_verification_status.value,
+        "reporter_can_respond_until": confirm_until.isoformat(),
     }
 
 
@@ -486,38 +570,17 @@ async def reopen_incident(
     principal: Principal = Depends(require_permission(Permission.REOPEN_INCIDENT)),
 ) -> dict[str, str]:
     incident = await _incident(session, incident_id, principal)
-    if not incident.status.can_transition_to(IncidentStatus.REOPENED):
-        raise HTTPException(status_code=409, detail="Only a resolved incident can be reopened")
-    incident.status = IncidentStatus.REOPENED
-    incident.operational_status = "REOPENED_FROM_CONTRADICTING_EVIDENCE"
-    incident.resolved_at = None
-    session.add(
-        IncidentEvent(
-            incident_id=incident.id,
-            event_type="incident_reopened",
-            previous_state=IncidentStatus.RESOLVED.value,
-            new_state=IncidentStatus.REOPENED.value,
+    try:
+        await lifecycle.reopen(
+            session,
+            incident,
             actor_user_id=principal.user_id,
-            actor=str(principal.user_id),
-            explanation=payload.explanation,
+            reason=payload.explanation,
+            operational_status="REOPENED_FROM_CONTRADICTING_EVIDENCE",
         )
-    )
-    _audit(
-        session,
-        principal,
-        action="incident.reopen",
-        resource_type="incident",
-        resource_id=incident_id,
-        previous={"status": IncidentStatus.RESOLVED.value},
-        new={"status": IncidentStatus.REOPENED.value},
-        reason=payload.explanation,
-    )
-    await enqueue_domain_event(
-        session,
-        aggregate_type="incident",
-        aggregate_id=incident.id,
-        event_type="incident.reopened",
-        payload={"reason": payload.explanation},
-    )
+    except lifecycle.IllegalTransition as exc:
+        raise HTTPException(
+            status_code=409, detail="Only a resolved incident can be reopened"
+        ) from exc
     await session.commit()
     return {"incident_id": incident_id, "status": incident.status.value}

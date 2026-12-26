@@ -193,17 +193,25 @@ async def test_public_heatmap_uses_only_public_incident_contributors(
     session.add(alert)
     await session.commit()
 
-    response = await client.get(
-        "/api/v1/public/map/heatmap?latitude=27.717&longitude=85.324&radius_m=3000"
-    )
-    assert response.status_code == 200
-    rows = response.json()
-    assert [row["id"] for row in rows] == [str(public.id)]
-    assert rows[0]["components"]
-    assert rows[0]["score_version"] == "civic-pressure-v1"
+    try:
+        response = await client.get(
+            "/api/v1/public/map/heatmap?latitude=27.717&longitude=85.324&radius_m=3000"
+        )
+        assert response.status_code == 200
+        rows = response.json()
+        assert [row["id"] for row in rows] == [str(public.id)]
+        assert rows[0]["components"]
+        assert rows[0]["score_version"] == "civic-pressure-v1"
 
-    alerts = await client.get(
-        "/api/v1/public/alerts?latitude=27.717&longitude=85.324&radius_m=3000"
-    )
-    assert alerts.status_code == 200
-    assert [row["incident_id"] for row in alerts.json()] == [str(public.id)]
+        alerts = await client.get(
+            "/api/v1/public/alerts?latitude=27.717&longitude=85.324&radius_m=3000"
+        )
+        assert alerts.status_code == 200
+        assert [row["incident_id"] for row in alerts.json()] == [str(public.id)]
+    finally:
+        # Public rows would show up in every later public-map query.
+        for row in (alert, public, private):
+            await session.delete(row)
+            await session.flush()
+        await session.delete(municipality)
+        await session.commit()
