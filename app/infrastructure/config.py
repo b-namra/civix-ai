@@ -242,6 +242,8 @@ class Settings(BaseSettings):
     photo_ai_batch: int = 20
     #: Alerts: how often the worker looks for road changes and rain to alert about.
     alerts_poll_seconds: float = 30.0
+    #: How often the job scores new or changed incidents (suggested severity and priority).
+    priority_suggest_poll_seconds: float = 60.0
     #: Where live alerts travel between the worker and API processes. ``redis`` (default)
     #: uses ``redis_url``; ``memory`` only reaches listeners in the same process (tests).
     alert_stream_store: Literal["redis", "memory"] = "redis"

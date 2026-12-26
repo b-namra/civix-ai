@@ -56,9 +56,15 @@ async def run_once() -> Outcome | None:
     factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     try:
         board = RoadEvidenceBoard(SqlRepository(factory))
-        return await assess_pending(
+        outcome = await assess_pending(
             factory, status.detector, fetch_from_storage, board, batch=settings.photo_ai_batch
         )
+        if outcome.assessed or outcome.failed:
+            # New photo results change the suggested severity: score those incidents now.
+            from app.triage.suggest import refresh_with
+
+            await refresh_with(factory)
+        return outcome
     finally:
         await engine.dispose()
 
