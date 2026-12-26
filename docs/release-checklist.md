@@ -56,8 +56,14 @@ before the API starts. Check it:
 ```
 C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod --profile prod"
 $C ps                                        # db, redis, minio, api, worker healthy
-$C run --rm api alembic current              # 0024_staff_wards (head)
+$C run --rm api alembic current              # 0025_ward_access (head)
+$C logs migrate | grep "Ward access"         # "0 account(s) need review" on a fresh database
 ```
+
+On a database that already has staff accounts, `0025_ward_access` keeps every account's
+access and lists any it couldn't classify ("Ward access needs review: account …"). Open
+each one in Admin (`ward_access_review` on the account) and set its wards or make it
+municipality-wide before handing the system over.
 
 A fresh database now migrates end to end (step `0022` failed on an empty database
 before PR #46).
@@ -109,7 +115,18 @@ $C run --rm -v /path/to/kathmandu-valley.osm.gz:/map.osm.gz:ro api \
   python scripts/import_places.py --osm-file /map.osm.gz
 ```
 
-The running API picks up a new road import within a minute. For the map background,
+Before the first start, create the road map copy folder and give it to uid 10001, as in
+`docs/deploy.md` ("Road map copy folder"), and set `ROUTING_NETWORK_CACHE_DIR`. Check it
+after the API has loaded the map:
+
+```
+$C exec api sh -c 'ls -l "$ROUTING_NETWORK_CACHE_DIR"'
+$C logs api | grep -i "prepared road network"
+```
+
+The folder should hold one `road-network-*.pickle` owned by `civix`, and the log
+should not say "Could not save". The running API picks up a new road import within a
+minute. For the map background,
 build or copy `kathmandu.pmtiles` and serve it as in `docs/basemap.md`.
 
 ## 7. Fetch the risk table and the replay rain

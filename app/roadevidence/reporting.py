@@ -64,8 +64,9 @@ class RateLimiterUnavailable(RuntimeError):
 
 
 class RateLimiter(Protocol):
-    async def hit(self, key: str, limit: int, window_seconds: int) -> int | None:
-        """Count one request. Returns None if allowed, else seconds until it would be."""
+    async def hit(self, key: str, limit: int, window_seconds: int, amount: int = 1) -> int | None:
+        """Count ``amount`` (one request by default). Returns None if allowed, else
+        seconds until it would be."""
         ...
 
 
@@ -76,13 +77,13 @@ class MemoryRateLimiter:
         self.clock = clock
         self._counts: dict[str, tuple[int, float]] = defaultdict(lambda: (0, 0.0))
 
-    async def hit(self, key: str, limit: int, window_seconds: int) -> int | None:
+    async def hit(self, key: str, limit: int, window_seconds: int, amount: int = 1) -> int | None:
         now = self.clock()
         bucket = math.floor(now / window_seconds)
         count, seen = self._counts[key]
         if seen != bucket:
             count = 0
-        count += 1
+        count += amount
         self._counts[key] = (count, bucket)
         if count > limit:
             return max(1, int(math.ceil((bucket + 1) * window_seconds - now)))
@@ -101,11 +102,11 @@ class RedisRateLimiter:
 
         return cls(redis.from_url(url))  # type: ignore[no-untyped-call]
 
-    async def hit(self, key: str, limit: int, window_seconds: int) -> int | None:
+    async def hit(self, key: str, limit: int, window_seconds: int, amount: int = 1) -> int | None:
         name = f"{self.prefix}:{key}"
         try:
             async with self.client.pipeline(transaction=True) as pipe:
-                pipe.incr(name)
+                pipe.incrby(name, amount)
                 pipe.expire(name, window_seconds, nx=True)
                 pipe.ttl(name)
                 count, _, ttl = await pipe.execute()

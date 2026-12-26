@@ -69,11 +69,28 @@ class Principal:
     external_subject: str | None = None
     #: When the account was created; used to give brand-new accounts less weight.
     account_created_at: datetime | None = None
-    #: Wards a staff account is limited to; empty means its whole municipality.
+    #: Wards a staff account is limited to (when ``ward_limited``).
     ward_ids: frozenset[UUID] = frozenset()
+    #: The account is limited to ``ward_ids``. False means its whole municipality.
+    ward_limited: bool = False
+
+    @property
+    def wards_missing(self) -> bool:
+        """Limited to wards, but none are left: it may not act until an admin sets them."""
+        return self.ward_limited and not self.ward_ids
 
     def can(self, permission: Permission) -> bool:
+        if self.wards_missing:
+            return False
         return permission in ROLE_PERMISSIONS[self.role]
+
+
+#: The answer to a ward-limited account with no wards left, wherever it tries to act.
+NO_WARDS_DETAIL = {
+    "code": "NO_WARDS",
+    "message": "Your account is limited to wards and has none now. "
+    "Ask an administrator to set your wards.",
+}
 
 
 def staff_only(guard: Any) -> Any:
@@ -96,6 +113,7 @@ def assert_same_municipality(principal: Principal, resource_municipality_id: UUI
 
 __all__ = [
     "Permission",
+    "NO_WARDS_DETAIL",
     "Principal",
     "ROLE_PERMISSIONS",
     "assert_same_municipality",

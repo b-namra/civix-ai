@@ -13,7 +13,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database import get_db
-from app.security.rbac import Permission, Principal
+from app.security.rbac import NO_WARDS_DETAIL, Permission, Principal
 from app.security.sessions import OfficialIdentity, get_identity, resolve_token
 
 
@@ -54,6 +54,8 @@ def require_permission(permission: Permission) -> Callable[..., Awaitable[Princi
     async def dependency(
         principal: Principal = Depends(get_principal),  # noqa: B008
     ) -> Principal:
+        if principal.wards_missing:
+            raise HTTPException(status_code=403, detail=NO_WARDS_DETAIL)
         if not principal.can(permission):
             raise HTTPException(status_code=403, detail=f"Missing permission: {permission.value}")
         return principal

@@ -41,6 +41,31 @@ Start-up order: the database, Redis and MinIO become healthy; `buckets` creates 
 private and public buckets; `migrate` runs `alembic upgrade head`; then `api` and
 `worker` start. Every long-running service has a health check (`ps` shows it).
 
+### Road map copy folder
+
+The API keeps a prepared copy of the road graph on disk so a restart doesn't rebuild
+it (about a minute for the valley). It holds only the static map: closures and every
+other live fact always come from the database. The copy is replaced by itself after a
+new road import, or when the graph code or a routing setting changes.
+
+The API runs as user `civix` (uid 10001), and `/app` in the image belongs to root, so
+the default folder (`.cache/civix` under `/app`) can't be written. Point
+`ROUTING_NETWORK_CACHE_DIR` in `deploy/.env.prod` at a folder that user can write.
+To keep the copy across container rebuilds, use a host folder:
+
+```
+sudo mkdir -p /srv/civix/road-cache
+sudo chown 10001:10001 /srv/civix/road-cache && sudo chmod 700 /srv/civix/road-cache
+```
+
+Mount it read-write into `api` (for example `- /srv/civix/road-cache:/var/cache/civix`)
+and set `ROUTING_NETWORK_CACHE_DIR=/var/cache/civix`. Without a volume,
+`/home/civix/.cache/civix` works too, but the copy is rebuilt after each new container.
+Keep the folder private to that user: the file is a Python pickle, so nobody else may
+be able to write it. If the folder can't be written, the API logs "Could not save the
+prepared road network" and carries on without the copy. `ROUTING_NETWORK_CACHE_DIR=`
+(empty) turns the copy off.
+
 ## 4. Seed
 
 ```

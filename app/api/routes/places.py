@@ -4,13 +4,23 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.infrastructure.config import settings
 from app.infrastructure.database import get_db
 from app.places.describe import MAX_POINTS, describe_points
 from app.places.search import PlaceHit, nearest_place, place_count, search_places
+from app.roadevidence.reporting import (
+    RateLimiter,
+    RateLimiterUnavailable,
+    client_address,
+    get_report_limiter,
+    keyed_hash,
+)
+from app.security.auth import optional_principal
+from app.security.rbac import Principal
 
 router = APIRouter(tags=["places"])
 
@@ -87,14 +97,50 @@ class DescribeRequest(BaseModel):
     points: list[DescribePoint] = Field(min_length=1, max_length=MAX_POINTS)
 
 
+async def _check_describe_limit(
+    request: Request, principal: Principal | None, limiter: RateLimiter, points: int
+) -> None:
+    """Count points, not calls: a call's cost grows with its points."""
+    if principal is not None:
+        key = f"describe:acct:{principal.user_id}"
+        limit = settings.places_describe_points_per_account
+    else:
+        key = f"describe:addr:{keyed_hash(client_address(request), 'describe') or 'unknown'}"
+        limit = settings.places_describe_points_per_address
+    try:
+        retry = await limiter.hit(key, limit, settings.places_describe_window_seconds, points)
+    except RateLimiterUnavailable as exc:  # fail closed, like the other limits
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "PLACES_UNAVAILABLE",
+                "message": "Place names are unavailable for a moment. Try again shortly.",
+            },
+        ) from exc
+    if retry is not None:
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "RATE_LIMITED", "message": "Too many place lookups. Try again later."},
+            headers={"Retry-After": str(retry)},
+        )
+
+
 @router.post("/places/describe")
 async def places_describe(
-    body: DescribeRequest, db: AsyncSession = Depends(get_db)
+    body: DescribeRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    principal: Principal | None = Depends(optional_principal),
+    limiter: RateLimiter = Depends(get_report_limiter),
 ) -> list[dict[str, object]]:
     """Where each point is: its road, else the nearest named road, municipality and ward.
 
     Names come only from the imported map. ``name_ne`` is present only when the map has it.
+    At most ``MAX_POINTS`` points a call (422 past it). Points are counted per signed-in
+    account, or per network address when signed out (429 ``RATE_LIMITED`` with
+    ``Retry-After``; 503 ``PLACES_UNAVAILABLE`` if the counter can't be reached).
     """
+    await _check_describe_limit(request, principal, limiter, len(body.points))
     found = await describe_points(db, [(p.lat, p.lon) for p in body.points])
     return [
         {

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.alerts.live import sse
 from app.domain.core_models import Ward
 from app.infrastructure.database import get_db, get_session_factory
-from app.security.rbac import Permission, Principal, staff_only
+from app.security.rbac import NO_WARDS_DETAIL, Permission, Principal, staff_only
 from app.security.sessions import resolve_token
 from app.security.ward_scope import require_ward
 from app.staff import events
@@ -66,6 +66,8 @@ async def _staff(
             detail={"code": "SESSION_EXPIRED", "message": "Your session has ended. Sign in again."},
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if identity.principal.wards_missing:
+        raise HTTPException(status_code=403, detail=NO_WARDS_DETAIL)
     if not identity.principal.can(Permission.VIEW_INTERNAL_OBSERVATIONS):
         raise HTTPException(status_code=403, detail="Staff only")
     return identity.principal
@@ -129,6 +131,7 @@ async def staff_events(
             and identity.principal.role is principal.role
             and identity.principal.municipality_id == principal.municipality_id
             and identity.principal.ward_ids == principal.ward_ids
+            and identity.principal.ward_limited == principal.ward_limited
         )
 
     async def stream() -> AsyncIterator[str]:
