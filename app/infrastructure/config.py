@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     routing_max_snap_distance_m: float = 500.0
     #: Seconds between checks for a newer imported road network.
     routing_network_refresh_seconds: float = 60.0
+    #: Folder for the prepared copy of the road network (rebuilt only when a new import
+    #: arrives). Empty turns the copy off. Road closures never come from it.
+    routing_network_cache_dir: str = ".cache/civix"
     routing_default_evidence_ttl_minutes: int = 120
     #: Another stretch counts as the same physical road as a closed stretch when
     #: at least ``routing_overlap_min_length_m`` of it lies within

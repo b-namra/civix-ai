@@ -339,6 +339,22 @@ class SqlRiskSource:
         async with self.session_factory() as db:
             return sorted((await db.execute(query)).scalars().all())
 
+    async def latest_many(self) -> dict[str, RiskReading]:
+        """The newest reading of every stretch, in one query (not one query per stretch)."""
+        query = (
+            select(RoadStretchRisk)
+            .distinct(RoadStretchRisk.road_stretch_id)
+            .order_by(RoadStretchRisk.road_stretch_id, RoadStretchRisk.assessed_at.desc())
+        )
+        async with self.session_factory() as db:
+            rows = (await db.execute(query)).scalars().all()
+        return {
+            row.road_stretch_id: RiskReading(
+                row.road_stretch_id, row.risk, row.confidence, row.assessed, row.assessed_at
+            )
+            for row in rows
+        }
+
     async def latest(self, stretch_id: str) -> RiskReading | None:
         async with self.session_factory() as db:
             row = (

@@ -19,7 +19,6 @@ from app.overview.areas import AreaBook, incident_counts, locate, render
 from app.overview.forecast import get_forecast_cache
 from app.overview.heatmap import OPEN_PUBLIC_STATES, WINDOWS, Grid
 from app.roadevidence.rules import DEFAULT_PARAMS, Params
-from app.routing.network import RoutingError
 from app.routing.service import get_routing_service
 
 #: Official closures starting within this time are listed as upcoming.
@@ -29,13 +28,6 @@ DISCLAIMER = (
     f"{heatmap.MIN_CELL_COUNT} are hidden. Road statuses and rain warnings are estimates "
     "from reports, official updates and forecasts; they don't say a road is safe."
 )
-
-
-async def _network() -> Any:
-    try:
-        return await get_routing_service().network()
-    except RoutingError:
-        return None
 
 
 def _risk_status(risk: Any) -> dict[str, Any]:
@@ -99,7 +91,11 @@ async def build(
     now = now or datetime.now(UTC)
     service = get_routing_service()
     board = service.evidence_board
-    network = await _network()
+    # The overview never waits for the road map. While it loads, everything that comes
+    # from the database (closures, alerts, incidents) is still answered, and the road
+    # figures are marked as loading so no one reads them as "no closures".
+    network = service.network_now()
+    roads_loading = network is None and service.network_loading()
     forecast_task = asyncio.create_task(get_forecast_cache().get(params))
 
     # --- heatmap
@@ -114,11 +110,14 @@ async def build(
     states, flood = roads.combine(official, verdicts, flood)
 
     def length(stretch: str) -> float | None:
+        if network is None:
+            return None
         index = network.stretch_index.get(stretch)
         return network.stretches[index].length_m if index is not None else None
 
     road_summary: dict[str, Any] = {
         "network_available": network is not None,
+        "loading": roads_loading,
         "statuses": roads.summary(states, flood, length if network else None, rain),
         "verdict_max_age_hours": params.trip_alert_verdict_max_age.total_seconds() / 3600,
         "layer": roads.layer(network, states) if network is not None and include_layer else None,
@@ -251,7 +250,8 @@ class OverviewCache:
             if found and time.monotonic() - found[0] < settings.overview_cache_seconds:
                 return found[1]
             value: dict[str, Any] = await make()
-            self._entries[key] = (time.monotonic(), value)
+            if not value.get("roads", {}).get("loading"):  # a "still loading" answer is not kept
+                self._entries[key] = (time.monotonic(), value)
             return value
 
     def clear(self) -> None:
