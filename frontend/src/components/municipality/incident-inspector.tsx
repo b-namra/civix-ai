@@ -17,7 +17,7 @@ import { useWhere } from "@/hooks/use-where";
 import { TriagePanel } from "@/features/staff/triage-panel";
 import { getIncidentTriage, points, sourceWord, triageWord } from "@/lib/api/triage";
 import { areaText, roadText } from "@/lib/where";
-import { severityWord, statusWord } from "@/lib/staff-labels";
+import { severityWord, stateWord, statusWord } from "@/lib/staff-labels";
 import { InspectorOfficial } from "@/features/staff/inspector-official";
 
 const TEAMS = ["Ward rapid response", "Road repair crew", "Drainage crew", "Sanitation team"];
@@ -81,7 +81,7 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
   };
 
   return <aside className="inspector" aria-label="Incident inspector">
-    <header><div><div className="flex flex-wrap gap-2"><StatePill label={severityWord(lang, incident.severity)} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={reviewState} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} className="deco" aria-hidden /><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector" title={t("closeInspector")}><X /></button></header>
+    <header><div><div className="flex flex-wrap gap-2"><StatePill label={severityWord(lang, incident.severity)} tone={incident.severity === "critical" ? "danger" : "warning"} /><StatePill label={stateWord(lang, reviewState)} tone={reviewState === "VERIFIED" ? "success" : "neutral"} /></div><h2>{incident.title}</h2><p><MapPin size={15} className="deco" aria-hidden /><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} line coordinates={false} /></p></div><button onClick={() => setSelectedIncidentId(undefined)} className="icon-button" aria-label="Close incident inspector" title={t("closeInspector")}><X /></button></header>
     {notice && <div className="action-notice" role="status"><Check size={16} className="deco" aria-hidden />{notice}</div>}
     <div className="inspector-scroll">
       <InspectorSection title={t("inspOverview")}>
@@ -135,9 +135,9 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
         <InspectorOfficial incidentId={incident.id} enabled={canPublish} onDone={act} />
       </InspectorSection></div>}
       <InspectorSection title={t("inspVisibility")} icon={Eye}>
-        <div className="public-state"><span>{t("insPublicState")}</span><strong>{publicState.replaceAll("_", " ")}</strong></div>
+        <div className="public-state"><span>{t("insPublicState")}</span><strong>{stateWord(lang, publicState)}</strong></div>
         <div className="citizen-preview"><small>{t("insCitizensSee")}</small><strong>{publicState === "PRIVATE_REVIEW" || publicState === "SUPPRESSED" ? t("insNotPublic") : `${incident.title} · ${reviewState === "VERIFIED" ? t("insVerifiedByMun") : t("insNotVerified")}`}</strong></div>
-        <label>{t("insChangePublic")}<select disabled={!canPublish} value={publicState} onChange={(event) => { const value = event.target.value as typeof publicState; if (value === "SUPPRESSED") setSuppressOpen(true); else setPublicState(value); }}><option>PRIVATE_REVIEW</option><option>COMMUNITY_REPORTED</option><option>AI_PROVISIONAL</option><option>VERIFIED_PUBLIC</option><option>PUBLIC_ALERT</option><option>SUPPRESSED</option><option>RESOLVED</option></select></label>
+        <label>{t("insChangePublic")}<select disabled={!canPublish} value={publicState} onChange={(event) => { const value = event.target.value as typeof publicState; if (value === "SUPPRESSED") setSuppressOpen(true); else setPublicState(value); }}><option>PRIVATE_REVIEW</option><option>COMMUNITY_REPORTED</option><option value="AI_PROVISIONAL">{stateWord(lang, "AI_PROVISIONAL")}</option><option>VERIFIED_PUBLIC</option><option>PUBLIC_ALERT</option><option>SUPPRESSED</option><option>RESOLVED</option></select></label>
         {suppressOpen && <div className="form-panel danger-form"><label>{t("insSuppressReason")}<select value={reason} onChange={(event) => setReason(event.target.value)}><option value="">{t("insSelectReason")}</option><option value="PRIVACY">{t("insPrivacy")}</option><option value="DUPLICATE">{t("insDuplicate")}</option><option value="PUBLIC_SAFETY">{t("insPublicSafety")}</option></select></label><label>{t("insPublicExplanation")}<textarea value={explanation} onChange={(event) => setExplanation(event.target.value)} placeholder={t("insExplainPlaceholder")} /></label><button disabled={!reason || explanation.trim().length < 8} onClick={suppress}>{t("insRecordSuppression")}</button></div>}
       </InspectorSection>
       <InspectorSection title={t("inspResponse")} icon={Navigation}>

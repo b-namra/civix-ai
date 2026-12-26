@@ -15,3 +15,12 @@ describe("suggested priority words", () => {
     expect(bandWord("weird", "en")).toBe("");
   });
 });
+
+import { stateWord } from "@/lib/staff-labels";
+describe("review state words", () => {
+  it("never calls a not-yet-confirmed incident AI", () => {
+    expect(stateWord("en", "AI_PROVISIONAL")).toBe("Not confirmed yet");
+    expect(stateWord("ne", "AI_PROVISIONAL")).toBe("अझै पुष्टि भएको छैन");
+    expect(stateWord("en", "VERIFIED_PUBLIC")).toBe("VERIFIED PUBLIC");
+  });
+});
