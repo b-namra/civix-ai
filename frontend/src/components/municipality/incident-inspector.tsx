@@ -14,6 +14,8 @@ import type { Incident, Observation } from "@/types";
 import { useT } from "@/lib/i18n";
 import { PlaceText } from "@/components/ui/place-text";
 import { useWhere } from "@/hooks/use-where";
+import { TriagePanel } from "@/features/staff/triage-panel";
+import { getIncidentTriage, points, sourceWord, triageWord } from "@/lib/api/triage";
 import { areaText, roadText } from "@/lib/where";
 import { severityWord, statusWord } from "@/lib/staff-labels";
 import { InspectorOfficial } from "@/features/staff/inspector-official";
@@ -44,6 +46,7 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
   const [splitReason, setSplitReason] = useState("");
   const [splitting, setSplitting] = useState(false);
   const where = useWhere(incident.location.latitude, incident.location.longitude);
+  const triage = useQuery({ queryKey: ["triage", incident.id], queryFn: () => getIncidentTriage(incident.id), enabled: !isDemoData, retry: false, staleTime: 15_000 });
   const photoQuery = useQuery({ queryKey: ["inspector-photos", incident.id], queryFn: () => getInspectorReports(incident.id), enabled: !isDemoData, retry: false, staleTime: 15_000 });
   const photos = photoQuery.data ? allPhotos(photoQuery.data) : [];
   const canWrite = writeRoles.has(role);
@@ -82,7 +85,7 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
     {notice && <div className="action-notice" role="status"><Check size={16} className="deco" aria-hidden />{notice}</div>}
     <div className="inspector-scroll">
       <InspectorSection title={t("inspOverview")}>
-        <div className="metric-grid"><Metric label={t("metricPriority")} value={incident.priorityScore == null ? t("notScored") : `${Math.round(incident.priorityScore * 100)}`} /><Metric label={t("metricConfidence")} value={incident.confidence == null ? t("notScored") : `${Math.round(incident.confidence * 100)}%`} /><Metric label={t("metricEvidence")} value={`${incident.observationCount}`} /><Metric label={t("metricStatus")} value={statusWord(lang, incident.status)} /></div>
+        <div className="metric-grid"><Metric label={t("metricPriority")} value={triage.data ? (triage.data.priority.value == null ? triageWord("notScored", lang) : `${points(triage.data.priority.value)} · ${sourceWord(triage.data.priority, lang)}`) : incident.priorityScore == null ? t("notScored") : `${Math.round(incident.priorityScore * 100)}`} /><Metric label={t("metricConfidence")} value={incident.confidence == null ? t("notScored") : `${Math.round(incident.confidence * 100)}%`} /><Metric label={t("metricEvidence")} value={`${incident.observationCount}`} /><Metric label={t("metricStatus")} value={statusWord(lang, incident.status)} /></div>
         <dl className="details"><dt>{t("insLocation")}</dt><dd><PlaceText lat={incident.location.latitude} lon={incident.location.longitude} /></dd><dt>{t("insFirstSeen")}</dt><dd>{new Date(incident.firstDetected).toLocaleString()}</dd><dt>{t("insLastConfirmed")}</dt><dd>{new Date(incident.updatedAt).toLocaleString()}</dd><dt>{t("insRoad")}</dt><dd>{where.data?.road ? roadText(where.data.road, lang) : where.data?.near_road ? `${t("insNearRoad")} ${roadText(where.data.near_road, lang)}` : incident.road ?? t("insNoNamedRoad")}</dd></dl>
       </InspectorSection>
       {(incident.evidence?.length ?? 0) > 0 && <InspectorSection title={t("inspEvidence")} icon={FileImage}>
@@ -119,10 +122,10 @@ export function IncidentInspector({ incident, reports = [] }: { incident: Incide
       <InspectorSection title={t("inspContext")}>
         <div className="context-list"><p data-testid="inspector-admin-area"><strong>{(where.data && areaText(where.data, lang)) || incident.ward || (where.isLoading ? "…" : t("insAreaUnknown"))}</strong><span>{t("insAdminArea")}</span></p><p><strong>{incident.nearbyFacilities.join(", ") || t("insNoFacilities")}</strong><span>{t("insNearby")}</span></p><p><strong>{incident.roadImpact?.state ?? t("insNoRestriction")}</strong><span>{t("insRoadAccess")} · {incident.roadImpact?.confidence ? t("insPctConfidence", { p: Math.round(incident.roadImpact.confidence * 100) }) : t("insNotAffected")}</span></p></div>
       </InspectorSection>
-      {incident.priorityScore != null && incident.riskFactors.length > 0 && <InspectorSection title={t("inspWhy")}>
+      {isDemoData ? (incident.priorityScore != null && incident.riskFactors.length > 0 && <InspectorSection title={t("inspWhy")}>
         {incident.riskFactors.map((factor, index) => <div className="priority-factor" key={factor}><span>{factor}</span><div><i style={{ width: `${Math.max(42, 92 - index * 17)}%` }} /></div></div>)}
         <p className="policy-note">{t("insPolicy")}</p>
-      </InspectorSection>}
+      </InspectorSection>) : <InspectorSection title={t("metricPriority")}><TriagePanel incidentId={incident.id} lang={lang} canSet={canWrite} /></InspectorSection>}
       <InspectorSection title={t("inspReview")} icon={ShieldCheck}>
         {!canWrite && <p className="permission-note"><ShieldCheck size={15} className="deco" aria-hidden />{t("readOnlyRole")}</p>}
         <div className="button-grid"><button disabled={!canWrite} onClick={verify} className="primary-action">{t("btnVerify")}</button><button disabled={!canWrite} onClick={() => setOverrideOpen(!overrideOpen)}>{t("btnModify")}</button><button disabled={!canWrite} onClick={() => document.getElementById("official-actions")?.scrollIntoView({ block: "center" })}>{t("btnReject")}</button><button disabled={!canWrite} onClick={() => execute(reviewIncident(incident.id, "NEEDS_EVIDENCE", "Additional independent evidence requested"), t("insMsgEvidence"))}>{t("insRequestEvidence")}</button></div>

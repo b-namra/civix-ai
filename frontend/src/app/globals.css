@@ -438,3 +438,19 @@ html[data-theme="dark"] .citizen-preview { background: var(--panel-raised); bord
 .map-rail .map-rail-link:hover { color: var(--text); background: var(--panel-raised); }
 @media (max-width: 760px) { .map-rail .map-rail-link { min-height: 54px; } .map-rail .map-rail-link span { display: none; } }
 .map-legend i.facility-dot { width: 10px; height: 10px; background: #fff; border: 2px solid #535353; }
+
+/* Suggested severity and priority (rules, not AI) */
+.triage-panel { display: flex; flex-direction: column; gap: 10px; }
+.triage-values { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.triage-value { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 10px; background: var(--panel-raised); }
+.triage-value span, .triage-value small { color: var(--muted); font-size: 12px; }
+.triage-value strong { font-size: 16px; }
+.triage-label { margin: 0; font-weight: 700; font-size: 13px; }
+.triage-reasons strong, .triage-missing strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.triage-reasons ul, .triage-missing ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.triage-reasons li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.triage-reasons li b { color: var(--muted); font-variant-numeric: tabular-nums; }
+.triage-missing li { font-size: 13px; color: var(--muted); }
+.triage-missing li::before { content: "• "; }
+.triage-form label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.triage-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
