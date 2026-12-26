@@ -16,7 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.core_models import Municipality, Ward
-from app.overview.areas import locate
+from app.overview.areas import locate_wards
 
 #: A point is "on" a road when a named road runs within this distance and no unnamed
 #: way is clearly closer. Beyond it the point is described as near the named road.
@@ -124,7 +124,7 @@ async def describe_points(
     if names:
         found = (await db.execute(_NAMES, {"names": sorted(names)})).mappings()
         translations = {r["name"]: r for r in found}
-    areas = await locate(db, [(str(i), lat, lon) for i, (lat, lon) in enumerate(points)])
+    areas = await locate_wards(db, [(str(i), lat, lon) for i, (lat, lon) in enumerate(points)])
     municipalities = {m.id: m for m in (await db.scalars(select(Municipality))).all()}
     wards = {w.id: w for w in (await db.scalars(select(Ward))).all()}
 
@@ -149,7 +149,7 @@ async def describe_points(
                 road = found_road
             elif distance <= NEAR_ROAD_M:
                 near = found_road
-        municipality_id, ward_id = areas.get(str(i), (None, None))
+        municipality_id, ward_id, how = areas.get(str(i), (None, None, None))
         municipality = municipalities.get(municipality_id) if municipality_id else None
         ward = wards.get(ward_id) if ward_id else None
         out.append(
@@ -170,6 +170,9 @@ async def describe_points(
                         "name": ward.name,
                         "name_ne": ward.name_ne,
                         "number": ward_number(ward.name) if ward.name else None,
+                        #: IN_WARD, or NEAREST: in a gap between ward outlines, the
+                        #: municipality's nearest ward within 300 m.
+                        "assigned": how,
                     }
                     if ward
                     else None

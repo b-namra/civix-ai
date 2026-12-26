@@ -1,4 +1,8 @@
-"""The ward each incident is in: the ward saved on it, or the one its point lies in."""
+"""The ward each incident is in.
+
+The database saves it on the incident (trigger ``incidents_ward``, migration 0027)
+whenever an incident is created or moved. ``wards_of`` still falls back to the point
+for an incident with no saved ward."""
 
 from __future__ import annotations
 
@@ -37,3 +41,13 @@ async def wards_of(db: AsyncSession, incident_ids: Iterable[uuid.UUID]) -> dict[
     for incident_id, ward in rows.tuples().all():
         found.setdefault(incident_id, ward)
     return found
+
+
+async def refresh_incident_wards(db: AsyncSession) -> int:
+    """Save on every incident the ward it is in now (``civix_ward_at``: inside a ward of
+    its municipality, else that municipality's nearest ward within 300 m). Changes only
+    the incidents whose ward would change, so it is safe to run again; run it after
+    importing ward outlines. Returns how many incidents changed. The caller commits."""
+    from sqlalchemy import text
+
+    return int(await db.scalar(text("SELECT civix_refresh_incident_wards()")) or 0)

@@ -98,8 +98,13 @@ $C run --rm api python scripts/import_boundaries.py \
 ```
 
 Expect: `18 municipalities, 227 wards`, `municipalities updated: BMC, ... KMC, ... LMC`
-and the other 15 added. KMC has 30 of its 32 wards; 24 and 25 are missing in OSM, so
-reports there go to KMC with "ward unknown".
+and the other 15 added, then `incidents whose saved ward changed: N`. KMC has 30 of its
+32 wards; 24 and 25 are missing in OSM. Their area (about 0.33 km², Basantapur among it)
+is all within 300 m of another KMC ward, so reports and incidents there take the nearest
+KMC ward, marked `NEAREST`, never a ward of another municipality. Anything farther from
+every ward would still go to KMC with "ward unknown". To save incident wards again
+without an import: `$C run --rm api python scripts/refresh_incident_wards.py` (safe to
+repeat).
 
 ## 6. Load the road network and places
 

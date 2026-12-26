@@ -22,6 +22,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy import (
     BigInteger,
     DateTime,
+    FetchedValue,
     Float,
     ForeignKey,
     Index,
@@ -151,8 +152,19 @@ class Incident(Base):
     road_segment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("road_segments.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Set by the database (trigger ``incidents_ward``, migration 0027) whenever the
+    # incident is created or its location or municipality changes; read them back from
+    # the database after such a change.
     ward_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("wards.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("wards.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        server_default=FetchedValue(),
+    )
+    #: ``IN_WARD`` (inside the ward's outline) or ``NEAREST`` (in the municipality but
+    #: in no ward outline; the nearest of its wards within 300 m).
+    ward_assignment: Mapped[str | None] = mapped_column(
+        String(8), nullable=True, server_default=FetchedValue()
     )
     public_visibility_status: Mapped[PublicVisibilityState] = mapped_column(
         nullable=False, default=PublicVisibilityState.PRIVATE_REVIEW, index=True
